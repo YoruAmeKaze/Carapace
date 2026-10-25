@@ -267,7 +267,10 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
       const text = typeof event.data?.text === 'string' ? event.data.text : ''
       return {
         id, type: 'message.received', at, source, summary: 'Message received',
-        correlationId: typeof event.data?.id === 'string' ? event.data.id : undefined,
+        correlationId: typeof event.data?.correlationId === 'string' ? event.data.correlationId : (typeof event.data?.id === 'string' ? event.data.id : undefined),
+        messageId: typeof event.data?.messageId === 'string' ? event.data.messageId : id,
+        sequence: typeof event.data?.sequence === 'number' ? event.data.sequence : undefined,
+        idempotencyKey: typeof event.data?.idempotencyKey === 'string' ? event.data.idempotencyKey : undefined,
         message: { direction: 'incoming', text },
       }
     }
@@ -275,7 +278,14 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
       const text = typeof event.data?.reply === 'string' ? event.data.reply : ''
       return {
         id, type: 'message.completed', at, source: 'orca', summary: 'Response ready',
-        correlationId: typeof event.data?.id === 'string' ? event.data.id : undefined,
+        correlationId: typeof event.data?.correlationId === 'string'
+          ? event.data.correlationId
+          : (typeof event.data?.id === 'string' ? event.data.id : undefined),
+        messageId: typeof event.data?.messageId === 'string' ? event.data.messageId : undefined,
+        sequence: typeof event.data?.sequence === 'number' ? event.data.sequence : undefined,
+        next: event.data?.next === 'continue' || event.data?.next === 'done' || event.data?.next === 'wait'
+          ? event.data.next
+          : undefined,
         message: { direction: 'outgoing', text },
       }
     }
@@ -2496,7 +2506,9 @@ document.addEventListener('DOMContentLoaded', function() {
         if (ev.type === 'message.completed' && ev.correlationId) {
           var reply = ev.message && ev.message.text || 'No response received.'
           updateActivity(ev.correlationId, '◉', 'act-av-g', esc(reply), new Date(ev.at).toLocaleTimeString('zh-CN', { hour12: false }))
-          updateChatMessage(ev.correlationId, 'orca', reply)
+          var pendingBubble = ev.correlationId && $('chat-' + ev.correlationId)
+          if (pendingBubble && pendingBubble.classList.contains('pending') && pendingBubble.parentNode) pendingBubble.parentNode.removeChild(pendingBubble)
+          if (reply) appendChatMessage(ev.messageId || ev.correlationId, 'orca', reply)
         } else if (ev.type === 'message.silent' || ev.type === 'cognition.completed' || ev.type === 'cognition.failed') {
           // Cognition may intentionally produce no reply (for example no_action).
           // End only the pending bubble associated with this dashboard request.

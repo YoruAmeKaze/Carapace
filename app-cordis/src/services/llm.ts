@@ -41,7 +41,7 @@ export class LlmClient {
     this.currentConfig = originalConfig
   }
 
-  async chat(messages: ChatMessage[]): Promise<string> {
+  async chat(messages: ChatMessage[], signal?: AbortSignal): Promise<string> {
     // Ollama 首次探测 + 可选 fallback
     if (this.currentConfig.backend === 'ollama' && !this.ollamaProbed) {
       this.ollamaProbed = true
@@ -80,6 +80,7 @@ export class LlmClient {
         temperature: this.currentConfig.temperature,
         max_tokens: this.currentConfig.maxTokens,
       }),
+      signal,
     })
     if (!res.ok) {
       const body = await res.text().catch(() => '')

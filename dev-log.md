@@ -2,6 +2,16 @@
 
 > 提交惯例（见 `guide/decisions.md` D-VER-01~04）：每 commit 升版本（MAJOR/MINOR/PATCH）、写本日志、**同步更新 AGENT.md**、commit message 带版本前缀。本条不参与版本计数。
 
+## 2026-10-25：Phase 6.B MemoryCache
+
+- `ContextAssembler` 新增局部 MemoryCache，只缓存 `MemoryStore.queryFacts()` 返回的原始 `LongMemoryFact[]`；每个规范化完整 query key 独立缓存，默认 TTL 300000ms。
+- 缓存 key 固定纳入 state/type/subject/subjectPrefix/source/category/minConfidence/limit/includeSuperseded；非法 TTL（非有限数或小于 0）回退 5 分钟默认值。
+- Provider 通过现有 Cordis `memory_changed` 事件订阅缓存失效，采用全量清空；dispose 注销订阅。相同 query 的 in-flight Promise 合并，generation 防止失效期间迟到结果回填旧缓存，失败查询不写入缓存。
+- scoring、L2/L3 冲突处理、格式化、budget、MemoryUsageTracker、InfoRecords 查询仍在每次 assemble 执行；未改动 MemoryStore 事实语义和写入流程。
+- 新增 `ORCA_MEMORY_CONTEXT_CACHE_ENABLED` / `ORCA_MEMORY_CONTEXT_CACHE_TTL_MS` 与 `smoke:memory-cache`（11 项专项测试）。
+- 验证：`npm run build`、`npm run smoke:memory-cache` 通过；其余兼容 smoke 在本次收尾阶段继续执行。
+- AGENT.md、TODO.md、`.env.example` 已同步。
+
 ## 2026-10-13：修复 no_action ActionResult 来源追踪与回流误报
 
 - `okResult`、`failResult` 和 executor 兜底错误统一透传 `sourceEventId=Decision.eventId`。
@@ -2421,3 +2431,13 @@ AttentionItem → orca/attention
 - 增加网格背景、玻璃质感模块、层级化状态条、聚焦态和 hover 反馈，并补齐 900px/560px 移动端布局与 reduced-motion 支持。
 - 使用项目内 TypeScript 编译器执行 `tsc --noEmit -p app-cordis/tsconfig.json`，检查通过。
 - AGENT.md 已同步。
+
+## 2026-10-23 逐条消息发送语义统一与可靠性收口
+
+- 统一 Dashboard 与 Feishu 的 `SendResult`：`sent`（明确成功）、`failed`（明确失败）和 `unknown`（无法确认远端状态），保留 `ok` 兼容现有续发判断。
+- Feishu `sendToChat()` 现在返回平台 `message_id`；HTTP/API 错误归为明确失败，网络异常和 10 秒超时归为未知；429、5xx、网络异常允许后续按策略重试，4xx/API 参数错误不自动重试。
+- Dashboard 首期将 EventBus `publish()` 未抛异常定义为服务端已发布；当前没有浏览器 ACK，因此不宣称浏览器已渲染。EventBus 不可用或发布异常不会写入 `conversation-reply`。
+- `conversation-reply` 只在发送明确成功后写入；发送失败不会转换为 ActionResult，也不会进入 ActionExecutor。
+- Dashboard SSE 回复携带唯一 `messageId`、`sequence`、`idempotencyKey` 和原始请求 `correlationId`；前端按 `messageId` 追加消息并移除 pending 气泡，避免同一 correlationId 覆盖历史续发消息。
+- CognitionCore 不感知具体通道；通道路由和发送结果均由 Cognition Output Plugin 处理。
+- 验证：`npm run build`、`npm run smoke:cognition-conversation`（13/13）、`node scripts/smoke-cognition-fs-read.mjs`（26/26）通过；`git diff --check` 通过。

@@ -18,8 +18,14 @@ export interface LocationSnapshot extends LocationFix {
   expiresAt: number
 }
 
+export interface ReverseGeocodeResult {
+  displayName: string
+  address?: Record<string, string>
+}
+
 export interface LocationService {
   getCurrent(): Promise<LocationSnapshot>
+  reverseGeocode(snapshot?: LocationSnapshot): Promise<ReverseGeocodeResult | undefined>
   getLatest(): LocationSnapshot | undefined
   clear(): void
 }
@@ -116,14 +122,98 @@ function validFix(fix: LocationFix): boolean {
     && Number.isFinite(fix.accuracyMeters) && fix.accuracyMeters >= 0
 }
 
+function outOfChina(latitude: number, longitude: number): boolean {
+  return longitude < 72.004 || longitude > 137.8347 || latitude < 0.8293 || latitude > 55.8271
+}
+
+function transformLatitude(x: number, y: number): number {
+  let ret = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x))
+  ret += (20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2 / 3
+  ret += (20 * Math.sin(y * Math.PI) + 40 * Math.sin(y / 3 * Math.PI)) * 2 / 3
+  ret += (160 * Math.sin(y / 12 * Math.PI) + 320 * Math.sin(y * Math.PI / 30)) * 2 / 3
+  return ret
+}
+
+function transformLongitude(x: number, y: number): number {
+  let ret = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x))
+  ret += (20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2 / 3
+  ret += (20 * Math.sin(x * Math.PI) + 40 * Math.sin(x / 3 * Math.PI)) * 2 / 3
+  ret += (150 * Math.sin(x / 12 * Math.PI) + 300 * Math.sin(x / 30 * Math.PI)) * 2 / 3
+  return ret
+}
+
+function wgs84ToGcj02(latitude: number, longitude: number): { latitude: number; longitude: number } {
+  if (outOfChina(latitude, longitude)) return { latitude, longitude }
+  const dLat = transformLatitude(longitude - 105, latitude - 35)
+  const dLon = transformLongitude(longitude - 105, latitude - 35)
+  const radLat = latitude / 180 * Math.PI
+  const magic = 1 - 0.00669342162296594323 * Math.sin(radLat) ** 2
+  const sqrtMagic = Math.sqrt(magic)
+  return {
+    latitude: latitude + (dLat * 180) / ((6335552.717000426 * (1 - 0.00669342162296594323)) / (magic * sqrtMagic) * Math.PI),
+    longitude: longitude + (dLon * 180) / (6378245 / sqrtMagic * Math.cos(radLat) * Math.PI),
+  }
+}
+
 export function createLocationService(
   config: OrcaLocationConfig,
-  options: { read?: LocationReader; now?: () => number } = {},
+  options: { read?: LocationReader; now?: () => number; reverseGeocode?: (snapshot: LocationSnapshot) => Promise<ReverseGeocodeResult | undefined> } = {},
 ): LocationService {
   const read = options.read ?? readWindowsLocation
   const now = options.now ?? Date.now
   const timeoutMs = Math.min(Math.max(config.timeoutMs || 10_000, 1_000), 30_000)
   const cacheTtlMs = Math.min(Math.max(config.cacheTtlMs || 5 * 60_000, 1_000), 15 * 60_000)
+  const reverseGeocodeTimeoutMs = Math.min(Math.max(config.reverseGeocodeTimeoutMs || 5_000, 1_000), 15_000)
+  const reverseGeocode = options.reverseGeocode ?? (async (snapshot: LocationSnapshot) => {
+    if (!config.reverseGeocodeEnabled) return undefined
+    const endpoint = config.reverseGeocodeEndpoint?.trim()
+    if (!endpoint || typeof fetch !== 'function') return undefined
+    const url = new URL(endpoint)
+    if (config.reverseGeocodeProvider === 'amap') {
+      const key = config.reverseGeocodeKey.trim()
+      if (!key) return undefined
+      const coordinate = wgs84ToGcj02(snapshot.latitude, snapshot.longitude)
+      url.searchParams.set('key', key)
+      url.searchParams.set('location', `${coordinate.longitude},${coordinate.latitude}`)
+      url.searchParams.set('extensions', 'base')
+      url.searchParams.set('output', 'JSON')
+    } else {
+      url.searchParams.set('lat', String(snapshot.latitude))
+      url.searchParams.set('lon', String(snapshot.longitude))
+      url.searchParams.set('format', 'jsonv2')
+      url.searchParams.set('addressdetails', '1')
+    }
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), reverseGeocodeTimeoutMs)
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        headers: { accept: 'application/json', 'user-agent': 'Project-ORCA/0.7 reverse-geocoder' },
+      })
+      if (!response.ok) return undefined
+      const payload = await response.json() as {
+        display_name?: unknown
+        address?: unknown
+        status?: unknown
+        regeocode?: { formatted_address?: unknown; addressComponent?: Record<string, unknown> }
+      }
+      if (config.reverseGeocodeProvider === 'amap') {
+        const displayName = payload.regeocode?.formatted_address
+        if (payload.status !== '1' || typeof displayName !== 'string' || !displayName.trim()) return undefined
+        const address = payload.regeocode?.addressComponent
+        return { displayName: displayName.trim(), address: address as Record<string, string> | undefined }
+      }
+      if (typeof payload.display_name !== 'string' || !payload.display_name.trim()) return undefined
+      const address = payload.address && typeof payload.address === 'object'
+        ? Object.fromEntries(Object.entries(payload.address as Record<string, unknown>).filter(([, value]) => typeof value === 'string')) as Record<string, string>
+        : undefined
+      return { displayName: payload.display_name.trim(), address }
+    } catch {
+      return undefined
+    } finally {
+      clearTimeout(timer)
+    }
+  })
   let latest: LocationSnapshot | undefined
 
   return {
@@ -134,6 +224,10 @@ export function createLocationService(
       const capturedAt = now()
       latest = { ...fix, capturedAt, expiresAt: capturedAt + cacheTtlMs }
       return { ...latest }
+    },
+    async reverseGeocode(snapshot = latest) {
+      if (!snapshot || now() >= snapshot.expiresAt) return undefined
+      return reverseGeocode(snapshot)
     },
     getLatest() {
       if (!latest || now() >= latest.expiresAt) {
@@ -147,11 +241,16 @@ export function createLocationService(
 }
 
 function parseNoArguments(reason: string): boolean {
+  const trimmed = reason.trim()
+  if (!trimmed) return true
   try {
-    const args: unknown = JSON.parse(reason)
+    const args: unknown = JSON.parse(trimmed)
     return typeof args === 'object' && args !== null && !Array.isArray(args) && Object.keys(args).length === 0
   } catch {
-    return false
+    // The legacy /act protocol carries a human-readable reason instead of an
+    // arguments object. location.current has no parameters, so that form is
+    // valid as long as it is not a JSON value that contains arguments.
+    return !/^[\[{"\d-]|^(?:true|false|null)\b/u.test(trimmed)
   }
 }
 
@@ -159,7 +258,7 @@ export function createCurrentLocationHandler(location: LocationService): ActionH
   return {
     name: 'location.current',
     action: 'location.current',
-    llmDescription: '获取本机当前定位，供后续需要当前位置的附近查询使用。只在用户请求涉及当前位置或附近地点时调用；无参数，JSON 参数为 {}。精确坐标不会返回给对话或写入日志。',
+    llmDescription: '获取本机当前定位，并在逆地理服务可用时返回人类可读地址，供后续附近查询使用。只在用户请求涉及当前位置或附近地点时调用；无参数，JSON 参数为 {}。精确坐标不会返回给对话或写入日志。',
     async execute(decision: Decision): Promise<ActionResult> {
       if (!parseNoArguments(decision.reason)) {
         return {
@@ -177,14 +276,23 @@ export function createCurrentLocationHandler(location: LocationService): ActionH
       try {
         const snapshot = await location.getCurrent()
         const ttlMinutes = Math.max(1, Math.round((snapshot.expiresAt - snapshot.capturedAt) / 60_000))
+        let reverseGeocode: ReverseGeocodeResult | undefined
+        try {
+          reverseGeocode = await location.reverseGeocode(snapshot)
+        } catch {
+          reverseGeocode = undefined
+        }
+        const addressMessage = reverseGeocode?.displayName
+          ? `，大致位置：${reverseGeocode.displayName}`
+          : '，暂未取得人类可读地址'
         return {
           success: true,
           action: decision.action,
           decisionId: decision.decisionId,
           sourceEventId: decision.eventId,
-          message: `已获取本机当前位置，可用于附近查询；定位精度约 ${Math.round(snapshot.accuracyMeters)} 米，有效期约 ${ttlMinutes} 分钟。精确坐标仅在内存中供后续查询使用。`,
-          data: { kind: 'location-fix', values: { accuracyMeters: Math.round(snapshot.accuracyMeters), capturedAt: snapshot.capturedAt, expiresAt: snapshot.expiresAt } },
-          metadata: { accuracyMeters: Math.round(snapshot.accuracyMeters), capturedAt: snapshot.capturedAt, expiresAt: snapshot.expiresAt },
+          message: `已获取本机当前位置${addressMessage}；定位精度约 ${Math.round(snapshot.accuracyMeters)} 米，有效期约 ${ttlMinutes} 分钟。精确坐标仅在内存中供后续查询使用。`,
+          data: { kind: 'location-fix', values: { accuracyMeters: Math.round(snapshot.accuracyMeters), capturedAt: snapshot.capturedAt, expiresAt: snapshot.expiresAt, ...(reverseGeocode ? { displayName: reverseGeocode.displayName, address: reverseGeocode.address } : {}) } },
+          metadata: { accuracyMeters: Math.round(snapshot.accuracyMeters), capturedAt: snapshot.capturedAt, expiresAt: snapshot.expiresAt, ...(reverseGeocode ? { displayName: reverseGeocode.displayName, address: reverseGeocode.address } : {}) },
           executedAt: Date.now(),
         }
       } catch (err) {

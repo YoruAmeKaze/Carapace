@@ -53,6 +53,17 @@ import {
 import { actionFingerprint, createContinuationStateService } from '../services/continuationState.js'
 import { createCapabilityHandlers } from '../services/capability-actions.js'
 
+function logActionResultDebug(ctx: Context, result: import('../types/action.js').ActionResult): void {
+  if (process.env.ORCA_COGNITION_DEBUG !== '1') return
+  ctx.logger.info(
+    '[cognition-debug] action-result action=%s decisionId=%s success=%s\n%s',
+    result.action,
+    result.decisionId,
+    String(result.success),
+    JSON.stringify(result, null, 2),
+  )
+}
+
 /**
  * ActionExecutor Cordis plugin
  *
@@ -83,7 +94,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
 
   ctx.provide('actionDescriptions', () => [
     ...(locationService ? [
-      '- location.current: 获取本机当前定位，供需要当前位置的附近查询使用。仅在相关请求需要当前位置时调用；参数 JSON 为 {}。精确坐标不会返回给对话或写入日志。',
+      '- location.current: 获取本机当前定位，并在逆地理服务可用时返回人类可读地址，供需要当前位置的附近查询使用。仅在相关请求需要当前位置时调用；参数 JSON 为 {}。精确坐标不会返回给对话或写入日志。',
     ] : []),
   ])
 
@@ -192,13 +203,15 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
         const duplicate = matching.some((entry) => entry.success) || matching.length >= 2
         if (duplicate) {
           ctx.logger.info('[action-executor] 跳过已完成或达到重试上限的重复 Action action=%s decisionId=%s sessionId=%s', decision.action, decision.decisionId, sessionId)
-          ctx.emit('orca/action-result', {
+          const duplicateResult = {
             success: matching.some((entry) => entry.success), action: decision.action, decisionId: decision.decisionId, sourceEventId: decision.eventId,
             message: matching.some((entry) => entry.success) ? '该查询已完成，复用之前的结果。' : '该查询此前失败且已达到重试上限。',
             error: matching.some((entry) => entry.success) ? undefined : '同一参数的 Action 已达到重试上限',
             errorInfo: matching.some((entry) => entry.success) ? undefined : { code: 'REMOTE_BUSINESS_ERROR', retryable: false, message: '同一参数的 Action 已达到重试上限' },
             metadata: { duplicate: true, argumentsJson: decision.reason }, executedAt: Date.now(),
-          })
+          } satisfies import('../types/action.js').ActionResult
+          logActionResultDebug(ctx, duplicateResult)
+          ctx.emit('orca/action-result', duplicateResult)
           return
         }
       }
@@ -209,6 +222,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
           if (!result.metadata && decision.reason.trim().startsWith('{')) {
             result.metadata = { argumentsJson: decision.reason }
           }
+          logActionResultDebug(ctx, result)
           ctx.emit('orca/action-result', result)
         })
         .catch((err: unknown) => {
@@ -217,14 +231,16 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
           const detail = err instanceof Error ? err.message : String(err)
           ctx.logger.warn('[action-executor] 兜底捕获异常 (decisionId=%s): %s',
             decision?.decisionId ?? '?', detail)
-          ctx.emit('orca/action-result', {
+          const fallbackResult = {
             success: false,
             action: decision?.action ?? 'unknown',
             decisionId: decision?.decisionId ?? 'unknown',
             sourceEventId: decision?.eventId,
             error: `executor threw (unexpected): ${detail}`,
             executedAt: Date.now(),
-          })
+          } satisfies import('../types/action.js').ActionResult
+          logActionResultDebug(ctx, fallbackResult)
+          ctx.emit('orca/action-result', fallbackResult)
         })
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err)

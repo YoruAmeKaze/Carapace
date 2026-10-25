@@ -25,6 +25,8 @@ import type { CognitionResult } from './types/cognition-core.js'
 import type { SkillCatalogService, SkillLoaderService } from './types/skill.js'
 import type { OrderMcpService } from './services/orderMcp.js'
 import type { ContinuationStateService } from './services/continuationState.js'
+import type { ConversationNext } from './types/conversation.js'
+import type { SendResult } from './types/conversation.js'
 
 /**
  * CognitionActionIntent —— Phase D Cognition 产生的结构化 action 意图
@@ -71,6 +73,16 @@ export interface CognitionOutput {
   output: string
   /** 'text/reply' | 'observation' | 'error' | 'action' */
   outputType: 'text/reply' | 'observation' | 'error' | 'action'
+  /** Runtime-generated identity for this visible conversation turn. */
+  conversationTurnId: string
+  /** Runtime-generated sequence within the conversation turn. */
+  sequence: number
+  /** Runtime-generated visible message identity. */
+  messageId: string
+  /** Runtime-generated deduplication key for downstream delivery. */
+  idempotencyKey: string
+  /** Model-generated continuation control for message outputs. */
+  continuation?: ConversationNext
   /** Phase D：action 类型输出时的结构化意图（仅 outputType='action' 时存在） */
   actionIntent?: CognitionActionIntent
   /** 关联的 AttentionItem IDs（用于追溯触发源）*/
@@ -129,5 +141,7 @@ declare module '@deepseek-ai/cordis' {
     'cognition/completed'(sessionId: string, result: CognitionResult): void
     'cognition/failed'(sessionId: string, error: string): void
     'orca/cognition-output'(output: CognitionOutput): void
+    'orca/cognition-sent'(output: CognitionOutput, result: SendResult): void
+    'memory_changed'(event: import('./types/memory.js').MemoryChangedEvent): void
   }
 }

@@ -10,6 +10,7 @@ interface TokenResponse {
 interface ApiResponse {
   code?: number
   msg?: string
+  data?: { message_id?: string }
 }
 
 /**
@@ -28,6 +29,7 @@ export class FeishuClient {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ app_id: this.config.appId, app_secret: this.config.appSecret }),
+      signal: AbortSignal.timeout(10_000),
     })
     if (!res.ok) throw new Error(`feishu token http ${res.status}`)
     const data = (await res.json()) as TokenResponse
@@ -46,7 +48,7 @@ export class FeishuClient {
    * 注意：用「发送消息」接口（im/v1/messages）而不是「回复消息」接口（messages/{id}/reply）——
    * 回复接口在飞书 UI 显示为引用气泡；发送接口是普通聊天消息（2026-08-25 用户要求）。
    */
-  async sendToChat(chatId: string, text: string): Promise<void> {
+  async sendToChat(chatId: string, text: string): Promise<string | undefined> {
     const token = await this.getTenantAccessToken()
     const res = await fetch(`${this.config.baseUrl}/open-apis/im/v1/messages?receive_id_type=chat_id`, {
       method: 'POST',
@@ -55,11 +57,13 @@ export class FeishuClient {
         'content-type': 'application/json',
       },
       body: JSON.stringify({ receive_id: chatId, msg_type: 'text', content: JSON.stringify({ text }) }),
+      signal: AbortSignal.timeout(10_000),
     })
     const data = (await res.json().catch(() => null)) as ApiResponse | null
     if (!res.ok || !data || data.code !== 0) {
       throw new Error(`feishu sendToChat failed: http ${res.status} code ${data?.code} ${data?.msg ?? ''}`)
     }
+    return data.data?.message_id
   }
 
   /** 主动给 open_id 发文本消息 */

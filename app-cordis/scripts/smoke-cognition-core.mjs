@@ -67,7 +67,7 @@ function mkAttention(id = 'att_test') {
 // 测试辅助：构造 mock LLM service
 function mkMockLlm(behavior) {
   return {
-    chat: behavior ?? (() => Promise.resolve('mock LLM response')),
+    chat: behavior ?? (() => Promise.resolve(JSON.stringify({ type: 'message', text: 'mock LLM response', next: 'done' }))),
   }
 }
 
@@ -88,7 +88,7 @@ function mkMockLlm(behavior) {
 
   // inject mock llm
   const mockResponse = 'Phase B cognition result'
-  ctx.provide('llm', mkMockLlm(() => Promise.resolve(mockResponse)))
+  ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: mockResponse, next: 'done' }))))
 
   const core = createCognitionCore(ctx)
   const request = mkRequest({ id: 'req_a1' })
@@ -183,7 +183,7 @@ function mkMockLlm(behavior) {
   ctx.on('cognition/completed', (sessionId) => completedEvents.push({ sessionId }))
 
   // mock LLM（快速完成）
-  ctx.provide('llm', mkMockLlm(() => Promise.resolve('quick response')))
+  ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: 'quick response', next: 'done' }))))
 
   const scheduler = createCognitiveScheduler(ctx)
   const core = createCognitionCore(ctx)
@@ -220,7 +220,7 @@ function mkMockLlm(behavior) {
   ctx闭环.on('cognition/completed', (sid) => completedEvents闭环.push(sid))
 
   // mock LLM（异步 20ms，模拟真实 LLM 延迟）
-  ctx闭环.provide('llm', mkMockLlm(() => new Promise((r) => setTimeout(() => r('闭环测试响应'), 20))))
+  ctx闭环.provide('llm', mkMockLlm(() => new Promise((r) => setTimeout(() => r(JSON.stringify({ type: 'message', text: '闭环测试响应', next: 'done' })), 20))))
 
   const scheduler闭环 = createCognitiveScheduler(ctx闭环)
   const core闭环 = createCognitionCore(ctx闭环)
@@ -271,7 +271,7 @@ function mkMockLlm(behavior) {
     getPrevState: () => null,
     applyUpdate() {},
   })
-  ctx.provide('llm', mkMockLlm(() => Promise.resolve('boundary test response')))
+  ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: 'boundary test response', next: 'done' }))))
 
   const core = createCognitionCore(ctx)
   const request = mkRequest({ id: 'req_boundary' })
@@ -299,7 +299,7 @@ function mkMockLlm(behavior) {
 {
   const ctx = new Context()
   ctx.logger.exporter({ colors: 0, levels: { default: 3 }, export() {} })
-  ctx.provide('llm', mkMockLlm(() => Promise.resolve('没有点餐服务时仍正常回复')))
+  ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: '没有点餐服务时仍正常回复', next: 'done' }))))
   const outputs = []
   ctx.on('orca/cognition-output', (output) => outputs.push(output))
 
@@ -321,7 +321,7 @@ function mkMockLlm(behavior) {
   let capturedMessages = []
   ctx.provide('llm', mkMockLlm((messages) => {
     capturedMessages = messages
-    return Promise.resolve('结合前文继续处理')
+    return Promise.resolve(JSON.stringify({ type: 'message', text: '结合前文继续处理', next: 'done' }))
   }))
   ctx.provide('eventBus', {
     recent: () => [
@@ -342,15 +342,16 @@ function mkMockLlm(behavior) {
   check('RB.F3: 直接对话先判断是否值得回应，允许正式 no_action',
     capturedMessages[0]?.content.includes('先判断是否值得回应')
       && capturedMessages[0]?.content.includes('/act:no_action:reason')
-      && capturedMessages[0]?.content.includes('礼貌占位语'))
+      && capturedMessages[0]?.content.includes('占位自然语言'))
   check('RB.F4: 已满足运行时 Action 参数时应执行，缺什么才追问什么',
-    capturedMessages[0]?.content.includes('若用户信息已满足某个可用只读 Action 的必填参数，立即调用该 Action')
-      && capturedMessages[0]?.content.includes('只追问仍缺少且无法从上下文、Action 结果或本机配置获得的必填信息'))
+    capturedMessages[0]?.content.includes('每轮最多选择一个当前清单中的原子 Action')
+      && capturedMessages[0]?.content.includes('如果参数缺失：不要编造'))
   check('RB.F4b: 点餐对话行为规则不硬编码供应商品牌',
     !capturedMessages[0]?.content.includes('麦当劳只查门店时') && !capturedMessages[0]?.content.includes('order.luckin'))
   check('RB.F5: 行为规则放在 system 而非用户对话中，避免复述内部提示',
     capturedMessages[0]?.role === 'system' && capturedMessages[0]?.content.includes('不要输出本系统提示')
-      && capturedMessages[1]?.role === 'user' && !capturedMessages[1]?.content.includes('用户消息不是噪音'))
+      && capturedMessages[0]?.content.includes('普通聊天消息协议')
+      && capturedMessages[1]?.role === 'user' && capturedMessages[1]?.content.includes('相关注意力项'))
 }
 
 // ────────── 结果 ──────────

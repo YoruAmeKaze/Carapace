@@ -234,6 +234,10 @@ export interface OrcaContextAssemblerConfig {
   scoringPreset: 'confidence' | 'source-confidence'
   /** 是否启用 L3 语义冲突检测（默认 false，Phase 6.C.2） */
   detectSemanticConflict: boolean
+  /** 是否启用 MemoryStore.queryFacts 原始结果缓存（默认 true） */
+  memoryCacheEnabled: boolean
+  /** Memory facts 缓存 TTL（毫秒，默认 300000） */
+  memoryCacheTtlMs: number
 }
 
 export interface OrcaFilesystemConfig {
@@ -248,6 +252,16 @@ export interface OrcaLocationConfig {
   timeoutMs: number
   /** 当前定位在内存中可供后续附近查询使用的有效期（毫秒） */
   cacheTtlMs: number
+  /** 是否在读取定位后查询人类可读地址；默认启用，失败时不影响定位结果 */
+  reverseGeocodeEnabled: boolean
+  /** 逆地理服务提供商；未设置时，存在 GAODEKEY 则使用 amap */
+  reverseGeocodeProvider: 'amap' | 'nominatim'
+  /** 逆地理 endpoint */
+  reverseGeocodeEndpoint: string
+  /** 高德 Web 服务 Key；只从环境变量读取，不进入日志和 ActionResult */
+  reverseGeocodeKey: string
+  /** 逆地理请求等待时间（毫秒） */
+  reverseGeocodeTimeoutMs: number
 }
 
 export interface OrcaConfig {
@@ -357,6 +371,13 @@ export function getConfig(): OrcaConfig {
       enabled: process.env.ORCA_LOCATION_ENABLED === '1',
       timeoutMs: Number(process.env.ORCA_LOCATION_TIMEOUT_MS ?? 10_000),
       cacheTtlMs: Number(process.env.ORCA_LOCATION_CACHE_TTL_MS ?? 5 * 60_000),
+      reverseGeocodeEnabled: process.env.ORCA_LOCATION_REVERSE_GEOCODE_ENABLED !== '0',
+      reverseGeocodeProvider: (process.env.ORCA_LOCATION_REVERSE_GEOCODE_PROVIDER
+        ?? (process.env.GAODEKEY ? 'amap' : 'nominatim')) === 'amap' ? 'amap' : 'nominatim',
+      reverseGeocodeEndpoint: process.env.ORCA_LOCATION_REVERSE_GEOCODE_ENDPOINT
+        ?? (process.env.GAODEKEY ? 'https://restapi.amap.com/v3/geocode/regeo' : 'https://nominatim.openstreetmap.org/reverse'),
+      reverseGeocodeKey: process.env.ORCA_LOCATION_REVERSE_GEOCODE_KEY ?? process.env.GAODEKEY ?? '',
+      reverseGeocodeTimeoutMs: Number(process.env.ORCA_LOCATION_REVERSE_GEOCODE_TIMEOUT_MS ?? 5_000),
     },
     infoReceiver: {
       port: Number(process.env.INFO_RECEIVER_PORT ?? 8101),
@@ -463,6 +484,8 @@ export function getConfig(): OrcaConfig {
       infoRecordsLimit: Number(process.env.ORCA_MEMORY_CONTEXT_INFO_RECORDS_LIMIT ?? 3),
       scoringPreset: (process.env.ORCA_MEMORY_SCORING_PRESET as 'confidence' | 'source-confidence') ?? 'confidence',
       detectSemanticConflict: process.env.ORCA_MEMORY_CONFLICT_DETECT_SEMANTIC === '1',
+      memoryCacheEnabled: process.env.ORCA_MEMORY_CONTEXT_CACHE_ENABLED !== '0',
+      memoryCacheTtlMs: Number(process.env.ORCA_MEMORY_CONTEXT_CACHE_TTL_MS ?? 300_000),
     },
     orderMcp: {
       luckin: {

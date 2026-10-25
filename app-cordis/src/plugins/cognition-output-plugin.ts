@@ -25,6 +25,10 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { OrcaConfig } from '../config.js'
 import type { Decision } from '../types/decision.js'
 import type { CognitionOutput, CognitionActionIntent } from '../context.js'
+import type { SendResult } from '../types/conversation.js'
+
+const IDEMPOTENCY_TTL_MS = 30 * 60 * 1000
+const MAX_IDEMPOTENCY_KEYS = 1024
 
 /**
  * Cognition Output Plugin
@@ -40,13 +44,15 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
     return
   }
 
-  const feishu = (ctx as { feishu?: { sendToChat(chatId: string, text: string): Promise<void> } }).feishu
+  const feishu = (ctx as { feishu?: { sendToChat(chatId: string, text: string): Promise<string | undefined> } }).feishu
+  const sentIdempotencyKeys = new Map<string, number>()
+  const inFlightIdempotencyKeys = new Set<string>()
 
   const unsubscribe = ctx.on('orca/cognition-output', (output: CognitionOutput) => {
     try {
       switch (output.outputType) {
         case 'text/reply':
-          handleTextReply(output, feishu, ctx)
+          void handleTextReply(output, feishu, ctx, sentIdempotencyKeys, inFlightIdempotencyKeys)
           break
         case 'error':
           ctx.logger.warn('[cognition-output] cognition error output: cognitionId=%s error=%s',
@@ -64,11 +70,11 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
             // silent means "do not produce a user-visible reply".
             if (output.actionIntent.action === 'silent') break
             if (output.actionIntent.action === 'no_action') {
-              handleTextReply({
+              void handleTextReply({
                 ...output,
                 outputType: 'text/reply',
                 output: output.actionIntent.reason,
-              }, feishu, ctx)
+              }, feishu, ctx, sentIdempotencyKeys, inFlightIdempotencyKeys)
               break
             }
             const executor = ctx.get('actionExecutor') as { registry?: { get(action: string): unknown } } | undefined
@@ -118,7 +124,7 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
             }
             const decision = cognitionIntentToDecision({
               ...output.actionIntent, skillId,
-              reason: output.actionIntent.arguments
+              reason: Object.prototype.hasOwnProperty.call(output.actionIntent, 'arguments')
                 ? JSON.stringify(output.actionIntent.arguments)
                 : output.actionIntent.reason,
             })
@@ -174,46 +180,91 @@ function cognitionIntentToDecision(intent: CognitionActionIntent): Decision {
  *
  * 如果 chatId 不可用（来自非飞书源的 cognition），跳过发送（避免错误路由）
  */
-function handleTextReply(
+async function handleTextReply(
   output: CognitionOutput,
-  feishu: { sendToChat(chatId: string, text: string): Promise<void> } | undefined,
+  feishu: { sendToChat(chatId: string, text: string): Promise<string | undefined> } | undefined,
   ctx: Context,
-) {
+  sentIdempotencyKeys: Map<string, number>,
+  inFlightIdempotencyKeys: Set<string>,
+): Promise<void> {
+  let result: SendResult = { status: 'unknown', ok: false, error: 'send not attempted', retryable: true }
+  const now = Date.now()
+  for (const [key, timestamp] of sentIdempotencyKeys) if (now - timestamp > IDEMPOTENCY_TTL_MS) sentIdempotencyKeys.delete(key)
+  while (sentIdempotencyKeys.size > MAX_IDEMPOTENCY_KEYS) sentIdempotencyKeys.delete(sentIdempotencyKeys.keys().next().value as string)
+  if (sentIdempotencyKeys.has(output.idempotencyKey)) {
+    ctx.emit('orca/cognition-sent', output, { status: 'sent', ok: true })
+    return
+  }
+  if (inFlightIdempotencyKeys.has(output.idempotencyKey)) {
+    ctx.emit('orca/cognition-sent', output, { status: 'unknown', ok: false, error: 'send already in flight', retryable: false })
+    return
+  }
+  inFlightIdempotencyKeys.add(output.idempotencyKey)
+  const finish = () => { inFlightIdempotencyKeys.delete(output.idempotencyKey) }
   if (output.dashboardMessageId) {
     const eventBus = ctx.get('eventBus') as
       | { publish(input: { source: string; type: string; data: Record<string, unknown>; priority?: number; sessionId?: string }): void }
       | undefined
-    eventBus?.publish({
-      source: 'orca',
-      type: 'dashboard-reply',
-      data: { id: output.dashboardMessageId, reply: output.output, sessionId: output.channelSessionId },
-      priority: 1,
-      sessionId: output.channelSessionId,
-    })
+    try {
+      if (!eventBus) {
+        result = { status: 'unknown', ok: false, error: 'Dashboard EventBus unavailable', retryable: true }
+      } else eventBus.publish({
+        source: 'orca',
+        type: 'dashboard-reply',
+        data: {
+          id: output.messageId,
+          correlationId: output.dashboardMessageId,
+          reply: output.output,
+          sessionId: output.channelSessionId,
+          messageId: output.messageId,
+          sequence: output.sequence,
+          idempotencyKey: output.idempotencyKey,
+          next: output.continuation,
+        },
+        priority: 1,
+        sessionId: output.channelSessionId,
+      })
+      if (eventBus) result = { status: 'sent', ok: true }
+    } catch (error) {
+      result = { status: 'failed', ok: false, error: error instanceof Error ? error.message : String(error), retryable: true }
+    }
     ctx.logger.info('[cognition-output] reply dispatched channel=dashboard sessionId=%s requestId=%s',
       output.channelSessionId ?? '(unknown)', output.requestId)
+    if (result.ok) sentIdempotencyKeys.set(output.idempotencyKey, Date.now())
+    finish()
+    ctx.emit('orca/cognition-sent', output, result)
     return
   }
 
   if (!output.chatId) {
     // 这个 cognition 不是由飞书消息触发的，跳过 Feishu reply
     // （后续阶段，非飞书来源的 output 可以通过其他 adapter 处理）
+    ctx.emit('orca/cognition-sent', output, { status: 'failed', ok: false, error: 'chatId unavailable', retryable: false })
     return
   }
 
   if (!feishu?.sendToChat) {
     // feishu service 不可用，跳过发送
+    ctx.emit('orca/cognition-sent', output, { status: 'unknown', ok: false, error: 'Feishu sender unavailable', retryable: true })
     return
   }
 
   // 避免空输出
   if (!output.output.trim()) {
+    ctx.emit('orca/cognition-sent', output, { status: 'failed', ok: false, error: 'empty output', retryable: false })
     return
   }
 
-  // Runtime 飞书回复也写入 EventBus 短期窗口；CognitionCore 下轮按同一 sessionId
-  // 读取，用于理解“那家/刚才那个”等多轮指代，不写入长期记忆。
-  if (output.channelSessionId) {
+  try {
+    const externalMessageId = await feishu.sendToChat(output.chatId, output.output)
+    result = { status: 'sent', ok: true, externalMessageId }
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err)
+    const httpFailure = /http \d{3}/i.test(detail)
+    result = { status: httpFailure ? 'failed' : 'unknown', ok: false, error: detail, retryable: !httpFailure || /http (408|429|5\d\d)/i.test(detail) }
+    ctx.logger.warn('[cognition-output] Feishu sendToChat failed: %s', detail)
+  }
+  if (result.ok && output.channelSessionId) {
     const eventBus = ctx.get('eventBus') as {
       publish(input: { source: string; type: string; data: Record<string, unknown>; priority?: number; sessionId?: string }): void
     } | undefined
@@ -225,12 +276,9 @@ function handleTextReply(
       sessionId: output.channelSessionId,
     })
   }
-
-  feishu.sendToChat(output.chatId, output.output).catch((err: unknown) => {
-    // 发送失败不抛异常（飞书接口问题不应该影响 cognition 本身的状态）
-    const detail = err instanceof Error ? err.message : String(err)
-  console.warn('cognition-output: Feishu sendToChat failed: %s', detail)
-  })
+  if (result.ok) sentIdempotencyKeys.set(output.idempotencyKey, Date.now())
+  finish()
+  ctx.emit('orca/cognition-sent', output, result)
   ctx.logger.info('[cognition-output] reply dispatched channel=feishu sessionId=%s requestId=%s',
     output.channelSessionId ?? '(unknown)', output.requestId)
 }

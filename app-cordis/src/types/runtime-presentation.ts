@@ -30,6 +30,10 @@ export interface RuntimePresentationEvent {
   summary: string
   /** Lets a frontend reconcile a reply or visual transition with a command. */
   correlationId?: string
+  messageId?: string
+  sequence?: number
+  idempotencyKey?: string
+  next?: 'continue' | 'done' | 'wait'
   /** Only supplied for the dashboard's own message/reply flow. */
   message?: { direction: 'incoming' | 'outgoing'; text: string }
 }

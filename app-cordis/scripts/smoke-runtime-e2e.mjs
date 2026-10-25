@@ -76,7 +76,7 @@ function mkMockFeishu() {
 
   // Mock LLM
   const llmOutput = 'Runtime cognition result for test'
-  ctx.provide('llm', mkMockLlm(() => Promise.resolve(llmOutput)))
+  ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: llmOutput, next: 'done' }))))
 
   // Mock Feishu
   const feishuMock = mkMockFeishu()
@@ -245,7 +245,7 @@ function mkMockFeishu() {
   const llmCalls = []
   ctx.provide('llm', mkMockLlm(() => {
     llmCalls.push('called')
-    return Promise.resolve('agent reply')
+    return Promise.resolve(JSON.stringify({ type: 'message', text: 'agent reply', next: 'done' }))
   }))
 
   const feishuMock = mkMockFeishu()
@@ -276,7 +276,7 @@ function mkMockFeishu() {
   // 验证：CognitionCore 可以独立创建（不注入 feishu service）
   const ctxNoFeishu = new Context()
   ctxNoFeishu.logger.exporter({ colors: 0, levels: { default: 3 }, export() {} })
-  ctxNoFeishu.provide('llm', mkMockLlm(() => Promise.resolve('no feishu test')))
+  ctxNoFeishu.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: 'no feishu test', next: 'done' }))))
 
   const coreNoFeishu = createCognitionCore(ctxNoFeishu)
 
@@ -314,7 +314,7 @@ function mkMockFeishu() {
 {
   const ctx = new Context()
   ctx.logger.exporter({ colors: 0, levels: { default: 3 }, export() {} })
-  ctx.provide('llm', mkMockLlm(() => Promise.resolve('action test')))
+  ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: 'action test', next: 'done' }))))
 
   const actionCalls = []
   ctx.on('orca/decision', (d) => actionCalls.push(d))
@@ -350,7 +350,7 @@ function mkMockFeishu() {
 {
   const ctx = new Context()
   ctx.logger.exporter({ colors: 0, levels: { default: 3 }, export() {} })
-  ctx.provide('llm', mkMockLlm(() => new Promise((r) => setTimeout(() => r('slow'), 50))))
+  ctx.provide('llm', mkMockLlm(() => new Promise((r) => setTimeout(() => r(JSON.stringify({ type: 'message', text: 'slow', next: 'done' })), 50))))
 
   const scheduler = createCognitiveScheduler(ctx)
   const core = createCognitionCore(ctx)
@@ -399,7 +399,7 @@ function mkMockFeishu() {
 {
   const ctx = new Context()
   ctx.logger.exporter({ colors: 0, levels: { default: 3 }, export() {} })
-  ctx.provide('llm', mkMockLlm(() => Promise.resolve('session id test')))
+  ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: 'session id test', next: 'done' }))))
 
   const outputs = []
   ctx.on('orca/cognition-output', (o) => outputs.push(o))

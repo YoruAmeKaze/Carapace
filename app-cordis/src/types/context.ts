@@ -34,6 +34,8 @@ export interface MemoryRetrievalQuery {
   subject?: string
   /** 前缀匹配 subject（e.g. 'girlfriend' 匹配 'girlfriend.coffee'） */
   subjectPrefix?: string
+  /** 精确匹配 fact source。 */
+  source?: 'user-explicit' | 'reflection'
   /** 默认 'active' */
   state?: 'active' | 'superseded'
   /** 最低 confidence 阈值 */
@@ -41,6 +43,8 @@ export interface MemoryRetrievalQuery {
   /** 默认 10（D-AGENT-20 §12.3.3） */
   limit?: number
   category?: Partial<CategoryPath>
+  /** 是否包含 superseded facts；默认 false。 */
+  includeSuperseded?: boolean
   /**
    * Per-call scoring override。
    * 优先级高于 Config.scoringPreset。
@@ -304,6 +308,10 @@ export interface ContextAssemblerConfig {
   scoringPreset: ScoringPreset
   /** 是否启用 L3 语义冲突检测（默认 false，Phase 6.C.2） */
   detectSemanticConflict: boolean
+  /** 是否启用 MemoryStore.queryFacts 原始结果缓存（默认 true）。 */
+  memoryCacheEnabled: boolean
+  /** Memory facts 缓存 TTL（毫秒，默认 300000）。 */
+  memoryCacheTtlMs: number
 }
 
 // ── ContextAssembler Service Interface ─────────────────────────────────────
@@ -324,4 +332,6 @@ export interface ContextAssembler {
       memoryQuery?: Partial<MemoryRetrievalQuery>
     },
   ): Promise<ContextAssemblyResult>
+  /** 清理事件订阅和局部缓存。 */
+  dispose?: () => void
 }
