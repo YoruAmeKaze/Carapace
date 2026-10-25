@@ -17,6 +17,7 @@
     "smoke:attention": "npm run build && node scripts/smoke-attention.mjs",
     "smoke:decision": "npm run build && node scripts/smoke-decision.mjs",
     "smoke:action": "npm run build && node scripts/smoke-action.mjs",
+    "smoke:phase-4f": "npm run build && node scripts/smoke-phase-4f.mjs",
     "smoke:order-mcp": "npm run build && node scripts/smoke-order-mcp.mjs",
     "verify:order-mcp-live": "npm run build && node scripts/verify-order-mcp-live.mjs",
     "smoke:notify": "npm run build && node scripts/smoke-notify.mjs",

@@ -33,6 +33,7 @@ import type {
   AttentionItem,
   AttentionPriority,
 } from './attention.js'
+import type { ActionPlan } from './action.js'
 
 /**
  * Decision 行动方向（Phase 4.A 第一版）
@@ -88,6 +89,8 @@ export interface Decision {
   eventId?: string
   /** 触发 source（从 AttentionItem 透传） */
   source?: string
+  /** 可选的执行计划；旧 Decision 不带此字段时保持原有行为。 */
+  plan?: ActionPlan
   /** 决策时间戳 */
   decidedAt: number
 }

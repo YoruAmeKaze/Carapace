@@ -49,6 +49,7 @@ import {
   createMemoryRememberHandler,
   createNotifyHandler,
   createRememberHandler,
+  createActHandler,
 } from '../services/action.js'
 import { actionFingerprint, createContinuationStateService } from '../services/continuationState.js'
 import { createCapabilityHandlers } from '../services/capability-actions.js'
@@ -128,6 +129,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
       feishu,
       eventBus,
       dryRun: _config.dryRun,
+      urgency2Enabled: process.env.ORCA_URGENCY2_ENABLED === '1',
       logger: ctx.logger,
     }))
     ctx.logger.info(
@@ -156,10 +158,42 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
 
   // 基础能力 Action：Skill 只描述能力，实际执行仍统一走 ActionHandlerRegistry。
   const filesystemRoot = _config.filesystem?.readRoot || process.env.ORCA_WORKSPACE_ROOT || process.cwd()
-  for (const handler of createCapabilityHandlers({
+  const capabilityHandlers = createCapabilityHandlers({
     workspaceRoot: filesystemRoot,
     logger: ctx.logger,
-  })) executor.registry.register(handler)
+  })
+  for (const handler of capabilityHandlers) executor.registry.register(handler)
+
+  // Real act is opt-in and can only dispatch the explicitly allowlisted
+  // capability handlers. No shell, eval, or dynamic plugin lookup is exposed.
+  if (process.env.ORCA_ACT_ENABLED === '1') {
+    const allowlist = new Set((process.env.ORCA_ACT_ALLOWLIST ?? '')
+      .split(',').map((value) => value.trim()).filter(Boolean))
+    const capabilities = capabilityHandlers
+      .filter((handler) => allowlist.has(handler.action))
+      .map((handler) => ({
+        name: handler.action,
+        execute: async (payload: unknown) => {
+          const result = await handler.execute({
+            decisionId: `act-capability-${Date.now()}`,
+            attentionId: 'act-capability',
+            ruleId: 'act-capability',
+            action: handler.action,
+            priority: 'normal',
+            reason: JSON.stringify(payload ?? {}),
+            decidedAt: Date.now(),
+          })
+          if (!result.success) throw new Error(result.error ?? 'capability failed')
+          return result.data?.values ?? result.metadata ?? {}
+        },
+      }))
+    if (capabilities.length > 0) {
+      executor.registry.register(createActHandler({ capabilities, logger: ctx.logger }))
+      ctx.logger.info('[action-executor] real act handler 已启用，allowlist=%s', [...allowlist].join(','))
+    } else {
+      ctx.logger.warn('[action-executor] ORCA_ACT_ENABLED=1 但 ORCA_ACT_ALLOWLIST 为空；act-stub 保留')
+    }
+  }
 
   // 2.8 注入 system.info handler（Phase E；只读系统环境）
   if (_config.filesystem?.readRoot) {

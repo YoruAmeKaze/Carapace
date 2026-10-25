@@ -19,6 +19,7 @@
 
 import type { OrcaEvent } from './event.js'
 import type { WorldState } from './worldState.js'
+import type { ActionPlan } from './action.js'
 
 /** 建议采取的行为方向（Phase 4 Decision 实际执行；当前仅 emit 不执行） */
 export const ORCA_ATTENTION_ACTIONS = [
@@ -86,6 +87,8 @@ export interface AttentionItem {
   sessionId?: string
   /** 输入适配器观测到的客户端设备类别 */
   device?: string
+  /** 可选执行计划，由规则显式提供并透传到 Decision。 */
+  plan?: ActionPlan
   source?: string
   stateSnapshot: WorldState
   evaluatedAt: number

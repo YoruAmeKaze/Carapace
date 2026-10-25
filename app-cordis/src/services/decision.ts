@@ -76,6 +76,7 @@ export function createDecisionEngine(): DecisionEngineService {
       reason: item.reason,
       eventId: item.eventId,
       source: item.source,
+      plan: item.plan,
       decidedAt: Date.now(),
     }
   }

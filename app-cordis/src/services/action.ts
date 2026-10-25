@@ -41,6 +41,7 @@ import type {
   ActionHandler,
   ActionHandlerRegistry,
   ActionResult,
+  ActionPlan,
   DeferredActionEntry,
   DeferredActionStore,
 } from '../types/action.js'
@@ -369,6 +370,56 @@ export interface ActActionContext {
   logger?: { warn(msg: string, ...args: unknown[]): void }
 }
 
+/** Explicitly registered side-effect capability for the real act handler. */
+export interface ActCapability {
+  name: string
+  execute(payload: unknown): Promise<unknown> | unknown
+}
+
+export interface RealActActionContext {
+  capabilities: readonly ActCapability[]
+  maxPayloadBytes?: number
+  logger?: { warn(msg: string, ...args: unknown[]): void }
+}
+
+function actionPlan(decision: Decision): ActionPlan {
+  if (decision.plan) return decision.plan
+  if (!decision.reason.trim().startsWith('{')) return {}
+  try {
+    const value = JSON.parse(decision.reason) as Record<string, unknown>
+    return (value.plan && typeof value.plan === 'object' ? value.plan : value) as ActionPlan
+  } catch { return {} }
+}
+
+/** Real act handler: only invokes explicitly registered capabilities. */
+export function createActHandler(ctx: RealActActionContext): ActionHandler {
+  const capabilities = new Map(ctx.capabilities.map((entry) => [entry.name, entry]))
+  const maxPayloadBytes = ctx.maxPayloadBytes ?? 32 * 1024
+  return {
+    name: 'act-allowlist',
+    action: 'act',
+    async execute(decision: Decision): Promise<ActionResult> {
+      const plan = actionPlan(decision)
+      const payload = plan.payload
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return failResult(decision, 'act payload must be an object')
+      const input = payload as Record<string, unknown>
+      const operation = typeof input.operation === 'string' ? input.operation : typeof input.action === 'string' ? input.action : undefined
+      const capability = operation ? capabilities.get(operation) : undefined
+      if (!capability) return failResult(decision, `act operation not allowlisted: ${operation ?? '(missing)'}`)
+      const args = input.args ?? input.payload ?? {}
+      if (JSON.stringify(args).length > maxPayloadBytes) return failResult(decision, 'act payload exceeds size limit')
+      try {
+        const result = await capability.execute(args)
+        return { ...okResult(decision), data: { kind: 'act', values: { operation, result } }, metadata: { operation } }
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err)
+        ctx.logger?.warn('[action:act] capability=%s failed: %s', operation, detail)
+        return failResult(decision, `act capability failed: ${detail}`)
+      }
+    },
+  }
+}
+
 /**
  * actStubHandler —— act action 的默认 stub handler
  *
@@ -434,6 +485,9 @@ export interface NotifyActionContext {
   feishu: NotifyFeishuLike
   eventBus: NotifyEventBusLike
   dryRun: boolean
+  bark?: { send(target: string, text: string): Promise<void> }
+  email?: { send(target: string, text: string): Promise<void> }
+  urgency2Enabled?: boolean
   logger?: {
     info(msg: string, ...args: unknown[]): void
     warn(msg: string, ...args: unknown[]): void
@@ -504,6 +558,8 @@ export function createNotifyHandler(ctx: NotifyActionContext): ActionHandler {
     name: 'notify',
     action: 'notify',
     async execute(decision: Decision): Promise<ActionResult> {
+      const plan = actionPlan(decision)
+      if (plan.urgency === 2 && !ctx.urgency2Enabled) return failResult(decision, 'urgency=2 notification is disabled')
       // 1. eventId 必须存在（state-only 触发没源事件）
       if (!decision.eventId) {
         return failResult(decision, 'no source event for state-only trigger')
@@ -515,17 +571,15 @@ export function createNotifyHandler(ctx: NotifyActionContext): ActionHandler {
         return failResult(decision, 'event evicted from window')
       }
 
-      // 3. 仅支持 feishu source
-      if (event.source !== 'feishu') {
+      const channel = plan.channel ?? 'feishu'
+      if (channel === 'feishu') {
+        if (event.source !== 'feishu') return failResult(decision, `unsupported source for notify: ${event.source}`)
+        if (!isFeishuEventData(event.data)) return failResult(decision, 'feishu event missing chat context')
+      } else if (event.source !== channel && event.source !== 'feishu') {
         return failResult(decision, `unsupported source for notify: ${event.source}`)
       }
 
-      // 4. narrow event.data 到 FeishuEventData（type guard；不使用 any）
-      if (!isFeishuEventData(event.data)) {
-        return failResult(decision, 'feishu event missing chat context')
-      }
-
-      const chatId = event.data.chatId
+      const chatId = typeof event.data.chatId === 'string' ? event.data.chatId : ''
       const originalText = typeof event.data.text === 'string' ? event.data.text : ''
 
       // 5. 构造通知文本（第一版最小化）
@@ -538,6 +592,21 @@ export function createNotifyHandler(ctx: NotifyActionContext): ActionHandler {
       }
       const text = lines.join('\n')
 
+      const target = plan.target ?? chatId
+      if (!target) return failResult(decision, `notify target missing for ${channel}`)
+      if (channel !== 'feishu') {
+        if (ctx.dryRun) return okResult(decision, { dryRun: true, channel, target, textPreview: text.slice(0, 80) })
+        try {
+          if (channel === 'bark' && ctx.bark) await ctx.bark.send(target, text)
+          else if (channel === 'email' && ctx.email) await ctx.email.send(target, text)
+          else return failResult(decision, `notification channel not configured: ${channel}`)
+          return okResult(decision, { channel, target })
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err)
+          return failResult(decision, `${channel} notification failed: ${detail}`)
+        }
+      }
+
       // 6. dryRun 拦截：仅记录日志，不发送
       if (ctx.dryRun) {
         ctx.logger?.info(
@@ -546,19 +615,19 @@ export function createNotifyHandler(ctx: NotifyActionContext): ActionHandler {
         )
         return okResult(decision, {
           dryRun: true,
-          chatId,
+          chatId: target,
           textPreview: text.slice(0, 80),
         })
       }
 
       // 7. 真实发送
       try {
-        await ctx.feishu.sendToChat(chatId, text)
+        await ctx.feishu.sendToChat(target, text)
         ctx.logger?.info(
           '[action:notify] 发送成功。chatId=%s decisionId=%s',
-          chatId, decision.decisionId,
+          target, decision.decisionId,
         )
-        return okResult(decision, { chatId })
+        return okResult(decision, { chatId: target })
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err)
         ctx.logger?.warn(

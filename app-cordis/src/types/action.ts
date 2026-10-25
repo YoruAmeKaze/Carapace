@@ -29,6 +29,18 @@
 
 import type { Decision, DecisionAction } from './decision.js'
 
+/** Action 的执行细节。Decision 只描述动作方向，plan 描述如何安全落地。 */
+export interface ActionPlan {
+  /** 传给已注册 capability 或通知模板的数据 */
+  payload?: unknown
+  /** 通知通道；未指定时由事件 source 推导 */
+  channel?: 'feishu' | 'bark' | 'email'
+  /** 通道目标，例如 chatId、Bark endpoint 或邮件地址 */
+  target?: string
+  /** 0 静默，1 普通，2 紧急；2 需要显式开启 */
+  urgency?: 0 | 1 | 2
+}
+
 /**
  * ActionHandler —— 单个 action 的具体实现
  *
