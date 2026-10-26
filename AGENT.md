@@ -90,7 +90,7 @@ app-cordis/                    # ★ Cordis/TypeScript 版（唯一主线）
 │   ├── src/
 │   │   ├── index.ts           # 入口：loadEnv → Context → 插件装配
 │   │   ├── config.ts          # .env 加载（根 .env + app-cordis/.env 覆盖）；全部配置键
-│   │   ├── persona.ts         # Orca 人设（平级称呼 + "淡淡死感"）
+│   │   ├── persona.ts         # 可切换语言表现（ORCA_PERSONA_ID）；固定身份见 resources/self-profile.md
 │   │   ├── context.ts         # Cordis Context 类型增强（feishu/llm/vision/sessions/info*/eventBus/worldState/attention/decision）
 │   │   ├── session.ts         # SessionStore：内存会话
 │   │   ├── agents/            # 信息获取框架：types/registry（闭集）/store（档案室 JSONL）/executor（Pull）/router（R0+R1）/builtins/food-log.ts（food-agent）
@@ -133,6 +133,7 @@ dev-log.md / TODO.md / README.md
 - **EpisodeEngine**（services/episodeEngine.ts + plugins/episode-engine.ts，Phase 5.1）：**Short Memory 生成引擎**——监听 EventBus 事件和 WorldState 变化，生成 Episode 写入 MemoryStore。两类 Episode（确定性规则，无 LLM）：`message.burst`（同 sender 在 90s 内发送 ≥3 条消息，产生一条摘要 Episode，sourceEventIds 保留全部消息 id）和 `state.transition`（WorldState user.status 状态转换，如 away→active / sleeping→active，产生一条摘要 Episode，importance=high 当 sleeping→active/busy）。Burst 追踪：内存 Map（senderId → session），session 达到阈值后标记 done 防止重复生成；session 计数满后重置（下一个 burst 可重新计数）。`episodeEnginePlugin` 订阅 `orca/event`（EventBus）和 `orca/state_changed`（WorldState），挂载在 Runtime 之后。
 - **system.info（Phase E，2026-09-14）**：新增只读系统环境 ActionHandler，直接注册到 ActionExecutor；通过 Node os/statfs API 返回 cpu/memory/disk/process/environment，参数复用 Decision.reason（可选 scope 数组），不执行 shell、不修改 WorldState；由 filesystem.readRoot 作为磁盘查询路径。
 - **Dashboard Runtime 输入（2026-09-20）**：新增 `plugins/input-adapters/dashboard-adapter.ts`，将 `dashboard/message` 翻译为 `dashboard:message` OrcaEvent；Dashboard HTTP 端点不再直接依赖 EventBus。新增 `dashboard-message` AttentionRule，Runtime 开启时由 CognitionCore 处理并通过 `orca:dashboard-reply` 回 Dashboard SSE；legacy Runtime 关闭时保留原 Dashboard Agent 路径。Dashboard 消息不伪装为 Feishu，不新增 WorldState reducer。
+- **Persona 解耦（2026-10-26）**：`resources/self-profile.md` 保持 Orca 固定身份资料；`src/persona.ts` 仅承载语言表现、语气和表达风格，并通过 `ORCA_PERSONA_ID` 选择。`plugins/agent.ts` 与 `services/cognition-core.ts` 继续共享该语言表现入口；能力、Action、权限和输出协议仍由各自 Runtime prompt 区块负责。切换语言表现不修改身份或执行边界。
 - **Frontend Runtime Presentation Contract（2026-09-20）**：`types/runtime-presentation.ts` 定义稳定的 `RuntimePresentationState` 与 `RuntimePresentationEvent`，只表达 Runtime 的可视状态和可表现事件，不暴露 reducer、AttentionRule、Scheduler 或 ActionHandler 内部模型。`plugins/dashboard.ts` 提供 `GET /api/runtime/state`、`GET /api/runtime/events`、`GET /api/runtime/stream`（SSE）和 `POST /api/runtime/commands`；不同视觉前端应只消费该契约和命令端点。该层为薄投影，不保存第二份 Runtime 状态、不参与 Agent 推导；现有内嵌 Dashboard 已迁移到该契约，旧 API 只为兼容和调试保留。
 - **受控技能与有限 ReAct（D-REACT-01，2026-10-12）**：`SkillCatalog` 只检索已注册闭集技能，`SkillLoader` 只读取受控 `SKILL.md`；CognitionCore 将候选摘要/说明、JSON Action 意图和兼容 `/act` 解析接入同一条 `Decision → ActionExecutor` 链路。每次 cognition 最多 4 轮、2 分钟、同一 Action 2 次；ActionResult 只进入当前 WorkingMemory。`no_action` 是正式 Action，模型在判断无需回应时只输出 `/act:no_action:reason`，不得用“嗯/哦/收到”等占位回复。写操作确认闭环仍未开放。
 - **Memory 与技能分类（D-ORG-01，2026-10-12 实现）**：`types/category.ts` 提供受控分类词表和 `uncategorized` 兼容；Memory 分类是可选元数据，不能改变 `(type, subject)` identity、forget fingerprint、审计或写入权威。Dashboard 通过 `/api/runtime/skills` 提供只读技能目录。

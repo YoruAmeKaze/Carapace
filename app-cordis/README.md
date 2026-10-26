@@ -59,6 +59,7 @@ npm run dev
 |----|------|------|
 | `CORDIS_PORT` | 8100 | 飞书通道端口 |
 | `ORCA_DRY_RUN` | — | 1 = AI 回复只写日志，不发飞书 |
+| `ORCA_FEISHU_ENABLED` | 1 | 0 = 关闭飞书 webhook；本地 Dashboard/QQ 入口仍可用 |
 | `ORCA_COGNITION_DEBUG` | — | 1 = 在日志中记录 CognitionCore 发给 LLM 的完整 prompt 和模型返回内容（包含用户上下文，调试后应关闭） |
 | `ORCA_HISTORY_TURNS` | 10 | 每会话保留轮数 |
 | `INFO_RECORDS_DIR` | `data/records` | 档案室 JSONL 目录（每 namespace 一文件） |
@@ -68,6 +69,10 @@ npm run dev
 | `ORCA_CHAT_BINDINGS` | 空 | JSON `{"<chat_id>":"<agent>"}` 会话绑定路由（D-AGENT-15）；未绑定会话 → 默认 Orca 主管线 |
 | `ORCA_VISION_BACKEND` | `dashscope` | 视觉后端：`ollama`（本地 Ollama，免 key，用 `OLLAMA_HOST`+`OLLAMA_VL_MODEL`）或 `dashscope`（云端，用 `QWEN_API_*`） |
 | `OLLAMA_VL_MODEL` | `qwen2.5vl:3b` | 本地视觉模型（推荐 `qwen3-vl:4b`；纯文本模型不能识图） |
+
+### 本地通道模式
+
+当前仓库根 `.env` 关闭飞书 webhook，Dashboard 与 QQ HTTP bridge 走本地入口。文本 LLM 可以继续使用云端配置；视觉后端和 LLM 后端分别由 `ORCA_VISION_BACKEND`、`ORCA_LLM_BACKEND` 决定。点餐 MCP 与高德逆地理已开启，由本机直接访问公网 endpoint；外部 Push 仍关闭。
 
 ## 目录结构
 

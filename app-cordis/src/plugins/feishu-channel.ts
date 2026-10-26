@@ -45,6 +45,10 @@ interface FeishuPayload {
  * text 消息 → 'feishu/message'；image 消息 → 'feishu/image'（D-AGENT-13 通道①）。
  */
 export function feishuChannel(ctx: Context, config: OrcaConfig) {
+  if (!config.feishuEnabled) {
+    ctx.logger.info('[feishu-channel] 已关闭，ORCA_FEISHU_ENABLED=0')
+    return
+  }
   const recentEvents = new Map<string, number>()
 
   const isDuplicate = (id: string): boolean => {

@@ -2441,3 +2441,9 @@ AttentionItem → orca/attention
 - Dashboard SSE 回复携带唯一 `messageId`、`sequence`、`idempotencyKey` 和原始请求 `correlationId`；前端按 `messageId` 追加消息并移除 pending 气泡，避免同一 correlationId 覆盖历史续发消息。
 - CognitionCore 不感知具体通道；通道路由和发送结果均由 Cognition Output Plugin 处理。
 - 验证：`npm run build`、`npm run smoke:cognition-conversation`（13/13）、`node scripts/smoke-cognition-fs-read.mjs`（26/26）通过；`git diff --check` 通过。
+## 2026-10-26 本机运行模式切换
+
+- 根 `.env` 的通道入口切换为本地 Dashboard 与 QQ HTTP bridge；文本 LLM 保留云端配置，视觉后端继续按独立开关选择。
+- 增加 `ORCA_FEISHU_ENABLED` 开关；当前设为 `0`，飞书 webhook 不启动。
+- 外部 Push token 保持关闭；瑞幸/麦当劳 MCP 与高德逆地理改为本机直接访问公网 endpoint。
+- 验证：`npm run build`、`npm run smoke:dashboard-runtime`、`node scripts/smoke-runtime-e2e.mjs`、`npm run smoke:conversation-protocol`、`npm run smoke:cognition-conversation`、`node scripts/smoke-im-qq-adapter.mjs` 均通过。
