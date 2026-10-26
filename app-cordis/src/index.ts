@@ -94,7 +94,12 @@ if (config.memory.enabled) {
 }
 
 // 插件装配
-ctx.plugin(feishuChannel, config)
+if (config.feishuEnabled) {
+  ctx.plugin(feishuChannel, config)
+  ctx.logger.info('[orca-cordis] 飞书 webhook 已启用')
+} else {
+  ctx.logger.info('[orca-cordis] 飞书 webhook 已关闭，ORCA_FEISHU_ENABLED=0')
+}
 ctx.plugin(infoAgents, config) // 信息获取框架（InfoAgent 注册表 + 档案室；内部 provide infoAgents/infoExecutor/infoStore）
 ctx.plugin(infoReceiver, config) // 外部 App Push 通道（POST /info/records）
 
@@ -192,8 +197,8 @@ if (config.runtime.enabled) {
 
   // IM Bridge（IM-1.0 Phase；mock 模式）
   if (config.runtime.im.enabled) {
-    const imRuntimeAdapter = imAdapter(ctx, config)
-    runtimeAdapters.push(imRuntimeAdapter)
+    // 通过 Cordis plugin + inject[eventBus] 挂载，确保 EventBus 已由 orcaRuntime 提供。
+    ctx.plugin(imAdapter, config)
     ctx.logger.info('[orca-cordis] IM adapter 已启用，IM-1.0，platform=%s', config.runtime.im.platform)
   } else {
     ctx.logger.info('[orca-cordis] IM adapter 未启用，ORCA_IM_ENABLED=0 或未配置；IM-1.0 仅 mock')

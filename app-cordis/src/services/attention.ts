@@ -245,6 +245,39 @@ const ruleDashboardMessage: AttentionRule = {
   }),
 }
 
+/** QQ 入站消息交由 CognitionCore 处理；回复只投递到 Dashboard，不回发 QQ。 */
+const ruleQQMessage: AttentionRule = {
+  id: 'qq-message',
+  description: 'QQ 入站消息交由 CognitionCore，并通过 Dashboard 展示回复',
+  predicate: ({ event }) => event?.source === 'im.qq' && event.type === 'im.message.received' &&
+    typeof event.data?.envelope === 'object' && event.data.envelope !== null,
+  produce: ({ event }) => {
+    const envelope = event?.data?.envelope as Record<string, unknown> | undefined
+    const messageId = typeof envelope?.messageId === 'string' ? envelope.messageId : event?.id
+    const conversationId = typeof envelope?.conversationId === 'string' ? envelope.conversationId : undefined
+    const metadata = envelope?.metadata && typeof envelope.metadata === 'object'
+      ? envelope.metadata as Record<string, unknown>
+      : undefined
+    const isGroup = metadata?.isGroup === true
+    const senderId = String(envelope?.senderId ?? '')
+    const senderName = typeof metadata?.senderName === 'string' && metadata.senderName.trim()
+      ? metadata.senderName.trim()
+      : senderId
+    const origin = isGroup
+      ? `来自 QQ 群聊 ${conversationId ?? '未知群'}，发送者 ${senderName}（QQ ${senderId}）`
+      : `来自 QQ 用户 ${senderName}（QQ ${senderId}）`
+    return {
+      priority: 'normal',
+      reason: `${origin}：${String(envelope?.content ?? '收到一条消息')}`,
+      action: 'ignore',
+      eventId: event?.id,
+      // Dashboard SSE 使用此关联键展示 ORCA 回复；不代表 QQ 出站发送。
+      dashboardMessageId: messageId,
+      sessionId: conversationId ? `qq:${conversationId}` : `qq:${messageId}`,
+    }
+  },
+}
+
 /** User-facing internal Action results return to CognitionCore in the originating conversation. */
 const ruleInternalActionResult: AttentionRule = {
   id: 'internal-action-result',
@@ -287,6 +320,7 @@ registerRule(ruleAwayArrival)
 registerRule(ruleFocusInterrupt)
 registerRule(ruleFeishuMessage)
 registerRule(ruleDashboardMessage)
+registerRule(ruleQQMessage)
 registerRule(ruleInternalActionResult)
 
 // ── AttentionEngine 服务 ────────────────────────────────────────────────

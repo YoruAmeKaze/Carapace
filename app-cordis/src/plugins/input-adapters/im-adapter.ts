@@ -50,7 +50,7 @@ function createIMRuntimeAdapter(
         onEnvelope(envelope: MessageEnvelope) {
           bus.publish({
             source: envelope.source as 'im.qq' | 'im.wechat',
-            type: 'im.message.received',
+            type: envelope.direction === 'out' ? 'im.message.sent' : 'im.message.received',
             data: { envelope },
             priority: 1,
           })
@@ -61,6 +61,9 @@ function createIMRuntimeAdapter(
         httpPort: config.qq.httpPort,
         accessToken: config.qq.accessToken,
         platform: config.platform,
+        selfId: config.qq.selfId,
+        callbackPath: config.qq.callbackPath,
+        maxBodyBytes: config.qq.maxBodyBytes,
       },
       logger,
     )
@@ -77,7 +80,7 @@ function createIMRuntimeAdapter(
  * @param config OrcaConfig
  * @returns RuntimeAdapter
  */
-export function imAdapter(ctx: Context, config: OrcaConfig): RuntimeAdapter {
+export function imAdapter(ctx: Context, config: OrcaConfig): (() => void) | undefined {
   const imConfig: OrcaIMConfig = {
     enabled: config.runtime.im?.enabled ?? false,
     platform: config.runtime.im?.platform ?? 'im.qq',
@@ -89,12 +92,12 @@ export function imAdapter(ctx: Context, config: OrcaConfig): RuntimeAdapter {
   const bus = ctx.eventBus
   if (!bus) {
     ctx.logger.warn('[im-adapter] eventBus 未注入，跳过（Orca Runtime 未启用？）')
-    return { start() {}, stop() {} }
+    return undefined
   }
 
   if (!imConfig.enabled) {
     ctx.logger.info('[im-adapter] 未启用，ORCA_IM_ENABLED=0 或未配置')
-    return { start() {}, stop() {} }
+    return undefined
   }
 
   const mode = imConfig.mode ?? 'mock'
@@ -114,5 +117,11 @@ export function imAdapter(ctx: Context, config: OrcaConfig): RuntimeAdapter {
 
   const adapter = createIMRuntimeAdapter(bus, imConfig, ctx.logger)
   adapter.start()
-  return adapter
+  return () => {
+    adapter.stop()
+    ctx.logger.info('[im-adapter] 已停止')
+  }
 }
+
+// orcaRuntime 先提供 eventBus，Cordis 再激活本插件，避免直接调用时序竞态。
+imAdapter.inject = ['eventBus']

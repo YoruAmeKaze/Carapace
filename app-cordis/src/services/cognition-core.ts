@@ -503,7 +503,10 @@ export function createCognitionCore(ctx: Context) {
         if (a.ruleId === 'internal-action-result') {
           return `优先级 ${a.priority}。内部 Action 执行结果，来源 ${source}。请据此继续原请求或回复用户：\n${a.reason}`
         }
-        return `优先级 ${a.priority}。用户消息：${a.reason}。来源 ${source}，设备 ${device}，规则 ${a.ruleId}`
+        const originHint = a.ruleId === 'qq-message'
+          ? '。这是来自 QQ 的消息；请保留 QQ 来源、发送者和群聊/私聊语义，不要误认为 Dashboard 用户输入'
+          : ''
+        return `优先级 ${a.priority}。用户消息：${a.reason}。来源 ${source}，设备 ${device}，规则 ${a.ruleId}${originHint}`
       })
       .join('\n')
 

@@ -17,6 +17,7 @@ import http from 'node:http'
 import { createQQAdapter } from '../dist/services/qq-adapter.js'
 import { EventBus } from '../dist/services/eventBus.js'
 import { createIMObservationAdapter } from '../dist/services/im-observation-adapter.js'
+import { normalizeQQEvent } from '../dist/services/qq-adapter.js'
 
 const results = []
 function check(name, cond, detail = '') {
@@ -29,6 +30,24 @@ function mkLogger() {
 }
 
 function tick() { return new Promise(r => setImmediate(r)) }
+
+// ── N1：归一化安全边界 ─────────────────────────────────────────────────
+{
+  const event = makeOneBotEvent('message', {
+    self_id: 20001,
+    message_type: 'group',
+    group_id: 50002,
+    message: [
+      { type: 'at', data: { qq: '20001' } },
+      { type: 'text', data: { text: '请看' } },
+      { type: 'image', data: { url: 'https://example.invalid/a.png' } },
+    ],
+  })
+  const env = normalizeQQEvent(event, 'im.qq', '20001')
+  check('N1. @自己识别', env?.metadata?.mentionedMe === true)
+  check('N1. 附件归一化', env?.metadata?.attachments?.[0]?.kind === 'image')
+  check('N1. 群会话映射', env?.conversationId === '50002' && env?.metadata?.isGroup === true)
+}
 
 /**
  * 构造一个模拟的 IncomingMessage-like HTTP request body (直接测试 normalize)

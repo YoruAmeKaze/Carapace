@@ -274,6 +274,30 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
         message: { direction: 'incoming', text },
       }
     }
+    if (source === 'im.qq' && event.type === 'im.message.received') {
+      const envelope = event.data?.envelope && typeof event.data.envelope === 'object'
+        ? event.data.envelope as Record<string, unknown>
+        : undefined
+      const metadata = envelope?.metadata && typeof envelope.metadata === 'object'
+        ? envelope.metadata as Record<string, unknown>
+        : undefined
+      const isGroup = metadata?.isGroup === true
+      const conversationId = String(envelope?.conversationId ?? '')
+      const senderId = String(envelope?.senderId ?? '')
+      const senderName = typeof metadata?.senderName === 'string' && metadata.senderName.trim()
+        ? metadata.senderName.trim()
+        : senderId
+      const origin = isGroup
+        ? `来自 QQ 群聊 ${conversationId}，发送者 ${senderName}（QQ ${senderId}）`
+        : `来自 QQ 用户 ${senderName}（QQ ${senderId}）`
+      const text = typeof envelope?.content === 'string' ? envelope.content : ''
+      return {
+        id, type: 'message.received', at, source, summary: origin,
+        correlationId: typeof envelope?.messageId === 'string' ? envelope.messageId : id,
+        messageId: typeof envelope?.messageId === 'string' ? envelope.messageId : id,
+        message: { direction: 'incoming', text },
+      }
+    }
     if (source === 'orca' && event.type === 'dashboard-reply') {
       const text = typeof event.data?.reply === 'string' ? event.data.reply : ''
       return {

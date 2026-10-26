@@ -28,6 +28,12 @@ export interface QQAdapterConfig {
   httpPort: number
   accessToken?: string
   platform: string
+  /** QQ 登录账号 ID；用于识别 @自己和过滤自发消息 */
+  selfId?: string
+  /** NapCat 反向 HTTP 推送路径；默认 / */
+  callbackPath?: string
+  /** 单次 webhook 最大请求体，默认 256 KiB */
+  maxBodyBytes?: number
 }
 
 // ── OneBot v11 类型 ─────────────────────────────────────────────────────
@@ -60,6 +66,21 @@ function extractText(message: Array<{ type: string; data: Record<string, unknown
     .join('')
 }
 
+function extractAttachments(message: Array<{ type: string; data: Record<string, unknown> }>): Array<{ kind: string; ref: string }> {
+  return message
+    .filter(seg => ['image', 'file', 'record', 'video'].includes(seg.type))
+    .map(seg => ({
+      kind: seg.type === 'record' ? 'audio' : seg.type,
+      ref: String(seg.data['url'] ?? seg.data['file'] ?? seg.data['path'] ?? ''),
+    }))
+    .filter(item => item.ref.length > 0)
+}
+
+function mentionsSelf(message: Array<{ type: string; data: Record<string, unknown> }>, selfId?: string): boolean {
+  if (!selfId) return false
+  return message.some(seg => seg.type === 'at' && String(seg.data['qq'] ?? seg.data['user_id'] ?? '') === selfId)
+}
+
 function isGroupEvent(event: OneBotMessageEvent): boolean {
   return event.message_type === 'group'
 }
@@ -76,7 +97,7 @@ function isMessageEvent(e: OneBotEvent): e is OneBotMessageEvent {
 
 // ── OneBot → MessageEnvelope ─────────────────────────────────────────────
 
-function normalize(event: OneBotEvent, direction: 'in' | 'out', platform: string): MessageEnvelope | null {
+export function normalizeQQEvent(event: OneBotEvent, platform: string, selfId?: string): MessageEnvelope | null {
   if (!isMessageEvent(event)) return null
 
   const msgEvent = event
@@ -85,6 +106,7 @@ function normalize(event: OneBotEvent, direction: 'in' | 'out', platform: string
   const conversationId = buildConversationId(msgEvent)
   const text = extractText(msgEvent.message ?? [])
 
+  const attachments = extractAttachments(msgEvent.message ?? [])
   return {
     messageId: String(msgEvent.message_id ?? `${platform}-${Date.now()}`),
     source: platform,
@@ -96,6 +118,9 @@ function normalize(event: OneBotEvent, direction: 'in' | 'out', platform: string
     metadata: {
       senderName: msgEvent.sender?.nickname,
       isGroup: isGroupEvent(msgEvent),
+      mentionedMe: mentionsSelf(msgEvent.message ?? [], selfId ?? String(msgEvent.self_id ?? '')),
+      ...(attachments.length > 0 ? { attachments } : {}),
+      selfId: String(msgEvent.self_id ?? ''),
     },
   }
 }
@@ -111,10 +136,13 @@ export function createQQAdapter(
 ): RuntimeAdapter {
   let disposed = false
   let server: ReturnType<typeof http.createServer> | null = null
+  const seen = new Map<string, number>()
+  const maxBodyBytes = config.maxBodyBytes ?? 256 * 1024
+  const callbackPath = config.callbackPath ?? '/'
 
   function verifyToken(req: IncomingMessage): boolean {
     if (!config.accessToken) return true
-    const token = req.headers['authorization'] ?? req.headers['Authorization']
+    const token = req.headers['authorization']
     if (!token) return false
     const bearer = typeof token === 'string' && token.startsWith('Bearer ') ? token.slice(7) : token
     return bearer === config.accessToken
@@ -133,6 +161,12 @@ export function createQQAdapter(
       return
     }
 
+    if ((req.url ?? '/').split('?')[0] !== callbackPath) {
+      res.writeHead(404)
+      res.end('Not Found')
+      return
+    }
+
     if (!verifyToken(req)) {
       logger.warn('[qq-adapter] 未授权的请求')
       res.writeHead(401)
@@ -141,15 +175,38 @@ export function createQQAdapter(
     }
 
     let body = ''
-    req.on('data', chunk => { body += chunk })
+    let bodyBytes = 0
+    let tooLarge = false
+    req.on('data', chunk => {
+      bodyBytes += Buffer.byteLength(chunk)
+      if (bodyBytes > maxBodyBytes) {
+        tooLarge = true
+        return
+      }
+      if (!tooLarge) body += chunk
+    })
     req.on('end', () => {
+      if (tooLarge) {
+        res.writeHead(413)
+        res.end('Payload Too Large')
+        return
+      }
       try {
         const raw = JSON.parse(body)
         const events: OneBotEvent[] = Array.isArray(raw) ? raw : [raw]
 
         for (const rawEvent of events) {
-          const envelope = normalize(rawEvent, 'in', config.platform)
+          const envelope = normalizeQQEvent(rawEvent, config.platform, config.selfId)
           if (envelope) {
+            // 某些桥接层会把自己的消息以 message 事件回放；接收链路必须丢弃，避免回环。
+            if (envelope.direction === 'in' && config.selfId && envelope.senderId === config.selfId) continue
+            const dedupKey = `${envelope.source}:${envelope.messageId}:${envelope.direction}`
+            if (seen.has(dedupKey)) continue
+            seen.set(dedupKey, Date.now())
+            if (seen.size > 2000) {
+              const cutoff = Date.now() - 10 * 60 * 1000
+              for (const [key, at] of seen) if (at < cutoff) seen.delete(key)
+            }
             handlers.onEnvelope(envelope)
             logger.info(
               '[qq-adapter] message → source=%s senderId=%s content=%s',

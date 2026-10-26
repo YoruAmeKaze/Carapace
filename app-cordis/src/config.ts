@@ -73,6 +73,9 @@ export interface OrcaIMConfig {
     httpHost: string
     httpPort: number
     accessToken?: string
+    selfId?: string
+    callbackPath?: string
+    maxBodyBytes?: number
   }
 }
 
@@ -268,6 +271,8 @@ export interface OrcaConfig {
   host: string
   port: number
   feishu: FeishuConfig
+  /** 是否启动飞书 webhook 通道 */
+  feishuEnabled: boolean
   llm: LlmConfig
   qwen: QwenConfig
   dryRun: boolean
@@ -357,6 +362,7 @@ export function getConfig(): OrcaConfig {
       appSecret: process.env.FEISHU_APP_SECRET ?? '',
       baseUrl: (process.env.FEISHU_API_URL ?? 'https://open.feishu.cn').replace(/\/$/, ''),
     },
+    feishuEnabled: process.env.ORCA_FEISHU_ENABLED !== '0',
     llm: buildLlmConfig(rawApiUrl),
     qwen: buildVisionConfig(),
     dryRun: process.env.ORCA_DRY_RUN === '1',
@@ -436,6 +442,9 @@ export function getConfig(): OrcaConfig {
           httpHost: process.env.ORCA_IM_QQ_HTTP_HOST ?? '127.0.0.1',
           httpPort: Number(process.env.ORCA_IM_QQ_PORT ?? 3000),
           accessToken: process.env.ORCA_IM_QQ_ACCESS_TOKEN || undefined,
+          selfId: process.env.ORCA_IM_QQ_SELF_ID || undefined,
+          callbackPath: process.env.ORCA_IM_QQ_CALLBACK_PATH ?? '/',
+          maxBodyBytes: Number(process.env.ORCA_IM_QQ_MAX_BODY_BYTES ?? 256 * 1024),
         },
       },
       // IM Observation（IM-1.5A Phase；默认 disabled）
