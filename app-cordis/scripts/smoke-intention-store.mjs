@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict'
+import { appendFile, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createIntentionStore } from '../dist/services/intentionStore.js'
+
+const dir = await mkdtemp(join(tmpdir(), 'orca-intention-'))
+try {
+  const options = { dataDir: dir, ttlMs: 5000, compactThreshold: 100 }
+  const store = createIntentionStore(options)
+  await store.load()
+  const base = { source: 'cognition', priority: 'normal', status: 'pending', summary: 'first' }
+  const first = store.create({ ...base, pendingAction: { action: 'test', arguments: { value: 1 }, requiresConfirmation: false } })
+  assert.equal(first.expiresAt, first.createdAt + 5000)
+  first.pendingAction.arguments.value = 2
+  assert.equal(store.get(first.intentionId).pendingAction.arguments.value, 1)
+  const urgent = store.create({ ...base, priority: 'urgent', channelSessionId: 'test:1' })
+  const stale = store.create({ ...base, expiresAt: 1 })
+  assert.equal(store.activate(stale.intentionId), undefined)
+  assert.equal(store.update(stale.intentionId, { status: 'active' }), undefined)
+  assert.deepEqual(store.query({ excludeExpired: true }).map(x => x.intentionId), [urgent.intentionId, first.intentionId])
+  const future = store.create({ ...base, status: 'deferred', deferUntil: Date.now() + 10000 })
+  assert.equal(store.activate(future.intentionId), undefined)
+  assert.equal(store.update(future.intentionId, { status: 'active' }), undefined)
+  assert.equal(store.query({ source: 'cognition', priority: 'urgent', channelSessionId: 'test:1', status: ['pending'], limit: 1 }).length, 1)
+  assert.equal(store.query({ limit: 0 }).length, 0)
+  const confirmAction = { action: 'write', arguments: {}, requiresConfirmation: true }
+  const protectedItem = store.create({ ...base, pendingAction: confirmAction })
+  assert.equal(store.activate(protectedItem.intentionId), undefined)
+  assert.equal(store.update(protectedItem.intentionId, { status: 'active' }), undefined)
+  assert.equal(store.update(protectedItem.intentionId, { pendingAction: undefined }), undefined)
+  const awaiting = store.create({ ...base, status: 'pending_confirm' })
+  assert.equal(store.activate(awaiting.intentionId), undefined)
+  assert.equal(store.update(awaiting.intentionId, { status: 'pending' }), undefined)
+  const protectedWaiting = store.update(protectedItem.intentionId, { status: 'pending_confirm' })
+  assert.ok(protectedWaiting)
+  for (const patch of [
+    { pendingAction: { ...confirmAction, arguments: { changed: true } } },
+    { channelSessionId: 'qq:attacker' }, { summary: 'changed' }, {},
+    { status: 'cancelled', pendingAction: undefined },
+  ]) assert.equal(store.update(protectedItem.intentionId, patch), undefined)
+  assert.deepEqual(store.get(protectedItem.intentionId), protectedWaiting)
+  assert.equal(store.update(protectedItem.intentionId, { status: 'cancelled', reason: 'rejected' }).status, 'cancelled')
+  const expiredConfirmation = store.create({ ...base, status: 'pending_confirm', expiresAt: 1, pendingAction: confirmAction })
+  assert.equal(store.expireStale(10), 2)
+  assert.equal(store.get(expiredConfirmation.intentionId).status, 'cancelled')
+  assert.throws(() => store.create({ ...base, status: 'active', pendingAction: confirmAction }))
+  assert.equal(store.update('missing', { summary: 'none' }), undefined)
+  store.update(first.intentionId, { summary: 'updated', intentionId: 'forbidden' })
+  assert.equal(store.get(first.intentionId).summary, 'updated')
+  assert.equal(store.resolve(first.intentionId), undefined)
+  assert.equal(store.activate(first.intentionId).status, 'active')
+  assert.equal(store.resolve(first.intentionId, 'done').status, 'resolved')
+  assert.ok(store.get(first.intentionId).resolvedAt)
+  assert.equal(store.defer(urgent.intentionId, 10).status, 'deferred')
+  assert.equal(store.wakeDeferred(9), 0)
+  assert.equal(store.wakeDeferred(10), 1)
+  assert.equal(store.get(urgent.intentionId).deferUntil, undefined)
+  assert.equal(store.expireStale(10), 0)
+  assert.equal(store.get(stale.intentionId).status, 'expired')
+  await store.persist()
+  store.activate(urgent.intentionId)
+  const restarted = createIntentionStore(options)
+  await restarted.load()
+  assert.equal(restarted.get(first.intentionId).status, 'resolved')
+  assert.equal(restarted.get(urgent.intentionId).status, 'pending')
+  assert.equal(restarted.get(urgent.intentionId).deferUntil, undefined)
+  const again = createIntentionStore(options)
+  await again.load()
+  assert.equal(again.get(urgent.intentionId).status, 'pending')
+
+  const compact = createIntentionStore({ ...options, compactThreshold: 1 })
+  await compact.load()
+  const logPath = join(dir, 'intentions.jsonl')
+  const oldLog = await readFile(logPath)
+  await compact.persist()
+  assert.equal((await readFile(logPath, 'utf8')).length, 0)
+  const restored = createIntentionStore(options)
+  await restored.load()
+  assert.equal(restored.get(stale.intentionId), undefined)
+  assert.equal(restored.get(first.intentionId).status, 'resolved')
+  // Simulate a crash after snapshot replacement but before log truncation.
+  await writeFile(logPath, oldLog)
+  const interrupted = createIntentionStore(options)
+  await interrupted.load()
+  assert.equal(interrupted.get(stale.intentionId), undefined)
+  assert.equal(interrupted.get(first.intentionId).status, 'resolved')
+
+  const autoDir = join(dir, 'auto')
+  const auto = createIntentionStore({ dataDir: autoDir, compactThreshold: 1 })
+  const autoItem = auto.create(base)
+  auto.update(autoItem.intentionId, { summary: 'auto compacted' })
+  assert.equal(await readFile(join(autoDir, 'intentions.jsonl'), 'utf8'), '')
+  const autoRestored = createIntentionStore({ dataDir: autoDir })
+  await autoRestored.load()
+  assert.equal(autoRestored.get(autoItem.intentionId).summary, 'auto compacted')
+
+  const damagedDir = join(dir, 'damaged')
+  const damaged = createIntentionStore({ dataDir: damagedDir })
+  const before = damaged.create(base)
+  await appendFile(join(damagedDir, 'intentions.jsonl'), '{"op":"create","intention":')
+  const recovered = createIntentionStore({ dataDir: damagedDir })
+  await recovered.load()
+  const after = recovered.create({ ...base, summary: 'after truncated record' })
+  const replayed = createIntentionStore({ dataDir: damagedDir })
+  await replayed.load()
+  assert.equal(replayed.get(before.intentionId).summary, 'first')
+  assert.equal(replayed.get(after.intentionId).summary, 'after truncated record')
+  console.log('smoke-intention-store: PASS')
+} finally {
+  await rm(dir, { recursive: true, force: true })
+}

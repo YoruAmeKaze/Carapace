@@ -5,15 +5,13 @@
  * - 创建 ActionExecutor 实例（含 ActionHandlerRegistry + DeferredActionStore）
  * - 注册内置 handler：noop / remember(store-dep) / defer / act-stub（默认）
  * - Phase 4.C 注册真实 notify handler（依赖 feishu + eventBus；缺失则保留 notify-stub）
- * - 订阅 'orca/decision'（decision-engine emit 的产物）
- * - 每个 Decision → executor.execute() → ctx.emit('orca/action-result')
+ * - 接收 CognitionOutput/DeferredScheduler 提交的 ActionExecution
  * - 提供 ctx.actionExecutor service（便于外部直接调用）
  * - 返回 dispose 钩子（unsubscribe）
  *
  * 关键设计（严格分层）：
- * - **不阻塞原始 Decision publisher**（ctx.on 是 listener；不影响 orca/decision emit）
- * - **不重新评估 Attention 规则 / priority / Decision**
- * - **不修改 Decision / AttentionItem / WorldState**
+ * - **不重新评估 Attention 规则 / priority**
+ * - **不修改 AttentionItem / WorldState**
  * - **handler 异常隔离**：handler.execute 抛错被 catch 转化为 ActionResult.success=false
  *
  * 安全约束（用户决策，2026-08-27）：
@@ -26,7 +24,7 @@
  * - emit 使用 ctx.emit（与现有事件机制一致）
  *
  * 挂载时序：
- * - ActionExecutor 必须在 DecisionEngine 之后挂载（依赖 orca/decision emit）
+ * - ActionExecutor 只依赖 EventBus 和注册的 ActionHandler
  * - remember handler 需要 infoStore；infoAgents plugin 已先挂（infoStore 已 provide）
  * - notify handler 需要 feishu + eventBus；index.ts 已先 provide feishu（line 45）+ orcaRuntime provide eventBus
  *
@@ -36,14 +34,16 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { randomUUID } from 'node:crypto'
 import type { OrcaConfig } from '../config.js'
-import type { Decision } from '../types/decision.js'
 import type { ActionExecutorService } from '../types/action.js'
 import { createCurrentLocationHandler, createLocationService } from '../services/location.js'
-import { createSkillCatalog, createSkillLoader, defaultSkillsRoot } from '../services/skillCatalog.js'
+import { createSkillCatalog } from '../services/skillCatalog.js'
 import {
   createActionExecutor,
   createFilesystemReadHandler,
+  createDocumentReadHandler,
+  createQQFileDownloadHandler,
   createSystemInfoHandler,
   createMemoryForgetHandler,
   createMemoryRememberHandler,
@@ -51,8 +51,8 @@ import {
   createRememberHandler,
   createActHandler,
 } from '../services/action.js'
-import { actionFingerprint, createContinuationStateService } from '../services/continuationState.js'
 import { createCapabilityHandlers } from '../services/capability-actions.js'
+import { createListActionsHandler, createSelfPrinciplesHandler } from '../services/selfPrinciples.js'
 
 function logActionResultDebug(ctx: Context, result: import('../types/action.js').ActionResult): void {
   if (process.env.ORCA_COGNITION_DEBUG !== '1') return
@@ -70,17 +70,17 @@ function logActionResultDebug(ctx: Context, result: import('../types/action.js')
  *
  * EventBus 是 ActionResult 回流 CognitionCore 的必需依赖，使用 Cordis inject
  * 门控确保插件激活时已处于正确的 runtime fiber。其他服务仍按需获取。
- * 订阅 ctx.on('orca/decision') 不阻塞 emit（ctx.on 注册的是 listener；emit 是 sync 派发所有 listener）。
+ * ActionExecution 由认知输出边界或 DeferredScheduler 直接提交，执行结果经 action-result 事件回流。
  */
 export function actionExecutor(ctx: Context, _config: OrcaConfig) {
   // 1. 创建 ActionExecutor（含 registry + deferred store）
   const executor: ActionExecutorService = createActionExecutor()
   ctx.provide('actionExecutor', executor)
-  const continuation = createContinuationStateService()
-  ctx.provide('continuationState', continuation)
+  const continuation = ctx.get('taskState') as any
   const skillCatalog = createSkillCatalog(() => executor.registry.list())
   ctx.provide('skillCatalog', skillCatalog)
-  ctx.provide('skillLoader', createSkillLoader(defaultSkillsRoot(), skillCatalog))
+  executor.registry.register(createSelfPrinciplesHandler())
+  executor.registry.register(createListActionsHandler(() => executor.registry.list()))
 
   const locationService = _config.location?.enabled
     ? createLocationService(_config.location)
@@ -181,6 +181,9 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
             action: handler.action,
             priority: 'normal',
             reason: JSON.stringify(payload ?? {}),
+            actionExecutionId: `act-capability-${Date.now()}`,
+            arguments: payload && typeof payload === 'object' ? payload as Record<string, unknown> : {},
+            conversationId: 'orca-main',
             decidedAt: Date.now(),
           })
           if (!result.success) throw new Error(result.error ?? 'capability failed')
@@ -201,6 +204,19 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
     ctx.logger.info('[action-executor] system.info handler 已挂载，只读系统快照')
   }
 
+  // QQ file download is intentionally invisible to the model until explicitly enabled.
+  if (process.env.ORCA_QQ_FILE_ACTION_ENABLED === '1') {
+    const downloadRoot = process.env.ORCA_QQ_FILE_DOWNLOAD_ROOT || `${_config.filesystem.readRoot}/data/qq-files`
+    executor.registry.register(createQQFileDownloadHandler({
+      downloadRoot,
+      maxBytes: Number(process.env.ORCA_QQ_FILE_MAX_BYTES ?? 32 * 1024 * 1024),
+      logger: ctx.logger,
+    }))
+    ctx.logger.info('[action-executor] qq.file.download 已启用，root=%s', downloadRoot)
+  } else {
+    ctx.logger.info('[action-executor] qq.file.download 未注册（ORCA_QQ_FILE_ACTION_ENABLED!=1）')
+  }
+
   // 2.7 注入 filesystem.read handler（Phase D；依赖 config.filesystem.readRoot）
   if (_config.filesystem?.readRoot) {
     executor.registry.register(createFilesystemReadHandler({
@@ -208,6 +224,11 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
       logger: ctx.logger,
     }))
     ctx.logger.info('[action-executor] filesystem.read handler 已挂载，readRoot=%s', _config.filesystem.readRoot)
+    executor.registry.register(createDocumentReadHandler({
+      allowedRoot: _config.filesystem.readRoot,
+      logger: ctx.logger,
+    }))
+    ctx.logger.info('[action-executor] document.read handler 已挂载，readRoot=%s', _config.filesystem.readRoot)
   } else {
     ctx.logger.info(
       '[action-executor] filesystem.readRoot 未配置；filesystem.read handler 未挂载',
@@ -219,71 +240,9 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
     executor.registry.list().map((h) => `${h.action}=${h.name}`).join(', '),
   )
 
-  // 3. 订阅 'orca/decision'：每个 Decision → execute → emit 'orca/action-result'
-  // - listener try/catch 包裹（异常不崩其他 listener；cordis quirk 防护）
-  // - handler.execute 是 async（Promise）；fire-and-forget 不阻塞 emit
-  // - disposed 闸门（Phase 4.B Review 修复）：dispose 后 in-flight execute 完成时
-  //   不再 emit / 不再 logger.warn（避免 disposed ctx 仍被回调）
+  // ActionExecution is submitted directly by CognitionOutput and DeferredScheduler.
   let disposed = false
-  const unsubscribe = ctx.on('orca/decision', (decision: Decision) => {
-    try {
-      const source = decision.eventId ? ctx.eventBus.get(decision.eventId) : undefined
-      const sessionId = source?.sessionId
-      if (sessionId && decision.reason.trim().startsWith('{')) {
-        let args: Record<string, unknown> = {}
-        try { args = JSON.parse(decision.reason) as Record<string, unknown> } catch { /* handler reports malformed args */ }
-        const task = continuation.get(sessionId)
-        const matching = task?.completedActions.filter((entry) => entry.argsFingerprint === actionFingerprint(task.id, decision.action, args)) ?? []
-        const duplicate = matching.some((entry) => entry.success) || matching.length >= 2
-        if (duplicate) {
-          ctx.logger.info('[action-executor] 跳过已完成或达到重试上限的重复 Action action=%s decisionId=%s sessionId=%s', decision.action, decision.decisionId, sessionId)
-          const duplicateResult = {
-            success: matching.some((entry) => entry.success), action: decision.action, decisionId: decision.decisionId, sourceEventId: decision.eventId,
-            message: matching.some((entry) => entry.success) ? '该查询已完成，复用之前的结果。' : '该查询此前失败且已达到重试上限。',
-            error: matching.some((entry) => entry.success) ? undefined : '同一参数的 Action 已达到重试上限',
-            errorInfo: matching.some((entry) => entry.success) ? undefined : { code: 'REMOTE_BUSINESS_ERROR', retryable: false, message: '同一参数的 Action 已达到重试上限' },
-            metadata: { duplicate: true, argumentsJson: decision.reason }, executedAt: Date.now(),
-          } satisfies import('../types/action.js').ActionResult
-          logActionResultDebug(ctx, duplicateResult)
-          ctx.emit('orca/action-result', duplicateResult)
-          return
-        }
-      }
-      // 异步执行；结果通过 emit 派发
-      void executor.execute(decision)
-        .then((result) => {
-          if (disposed) return
-          if (!result.metadata && decision.reason.trim().startsWith('{')) {
-            result.metadata = { argumentsJson: decision.reason }
-          }
-          logActionResultDebug(ctx, result)
-          ctx.emit('orca/action-result', result)
-        })
-        .catch((err: unknown) => {
-          if (disposed) return
-          // executor.execute 内部已 try/catch，这里只是兜底；不应触发
-          const detail = err instanceof Error ? err.message : String(err)
-          ctx.logger.warn('[action-executor] 兜底捕获异常 (decisionId=%s): %s',
-            decision?.decisionId ?? '?', detail)
-          const fallbackResult = {
-            success: false,
-            action: decision?.action ?? 'unknown',
-            decisionId: decision?.decisionId ?? 'unknown',
-            sourceEventId: decision?.eventId,
-            error: `executor threw (unexpected): ${detail}`,
-            executedAt: Date.now(),
-          } satisfies import('../types/action.js').ActionResult
-          logActionResultDebug(ctx, fallbackResult)
-          ctx.emit('orca/action-result', fallbackResult)
-        })
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err)
-      ctx.logger.warn('[action-executor] listener 异常 (decisionId=%s): %s',
-        decision?.decisionId ?? '?', detail)
-    }
-  })
-
-  // 4. ActionResult → EventBus bridge（Phase D）
+  // ActionResult → EventBus bridge
   // 末端分发：所有 ActionResult 都进入 EventBus，但不修改 WorldState。
   // bridge 不参与调度/重试/路由，只负责事件分发。
   const actionResultBus = ctx.eventBus as
@@ -315,15 +274,15 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
         // 工具结果作为内部事件进入 EventBus；Attention → Scheduler → CognitionCore
         // 负责把结果转成 Orca 回复。这里不直接把函数结果展示到 Dashboard/Feishu。
         const sourceEvent = result.sourceEventId ? actionResultBus.get(result.sourceEventId) : undefined
-        const sessionId = sourceEvent?.sessionId
+        const sessionId = sourceEvent?.sessionId ?? result.channelSessionId
         if (sessionId) {
           let args: Record<string, unknown> = {}
           try { args = JSON.parse(result.metadata?.argumentsJson as string ?? '{}') as Record<string, unknown> } catch { /* metadata is optional */ }
-          const recorded = continuation.recordAction({ channelSessionId: sessionId, action: result.action, args, success: result.success, resultRef: result.decisionId, resultSummary: result.message ?? result.error })
-          if (!result.success && result.errorInfo && !result.errorInfo.retryable) recorded.state.status = 'failed'
+          const taskState = continuation?.getActive('orca-main')
+          const recorded = taskState ? continuation.recordAction(taskState.taskId, result.action, args, result.success, result.message ?? result.error) : undefined
           if (result.success && result.data) {
             for (const [name, value] of Object.entries(result.data.values)) {
-              continuation.setSlot(sessionId, name, { value, sourceAction: result.action, sourceEventId: result.sourceEventId })
+              if (taskState) continuation.setSlot(taskState.taskId, name, value)
             }
           }
         }
@@ -352,6 +311,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
           type: 'action-result',
           data: {
             action: result.action,
+            intentionIds: result.intentionIds,
             success: result.success,
             decisionId: result.decisionId,
             message: result.message,
@@ -383,7 +343,6 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
   return () => {
     ctx.logger.info('[action-executor] 关闭，disposed=true + unsubscribe + registry.clear + deferredStore.clear')
     disposed = true  // 必须在 unsubscribe 之前置位（in-flight .then/.catch 才会短路）
-    unsubscribe()
     unsubscribeActionResult()
     executor.registry.clear()
     executor.deferredStore.clear()

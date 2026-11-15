@@ -14,7 +14,6 @@ import { dashboard } from './plugins/dashboard.js'
 import { orcaRuntime } from './plugins/orca-runtime.js'
 import { worldStateUpdater } from './plugins/world-state-updater.js'
 import { attentionEngine } from './plugins/attention-engine.js'
-import { decisionEngine } from './plugins/decision-engine.js'
 import { cognitiveSchedulerPlugin } from './plugins/cognitive-scheduler-plugin.js'
 import { cognitionCorePlugin } from './plugins/cognition-core-plugin.js'
 import { cognitionOutputPlugin } from './plugins/cognition-output-plugin.js'
@@ -35,6 +34,11 @@ import { episodeEnginePlugin } from './plugins/episode-engine.js'
 import { memoryAttentionAdapter } from './plugins/memory-attention-adapter.js'
 import { reflectionEnginePlugin } from './plugins/reflection-engine.js'
 import { contextAssemblerProvider } from './plugins/context-assembler-provider.js'
+import { createConversationStore } from './services/conversationStore.js'
+import { createTaskStateService } from './services/taskState.js'
+import { createIntentionStore } from './services/intentionStore.js'
+import { createWorkingMemoryVersions } from './services/workingMemoryVersions.js'
+import { shortTermMemoryPlugin } from './plugins/short-term-memory.js'
 
 loadOrcaEnv()
 const config = getConfig()
@@ -57,6 +61,47 @@ console.log(
 )
 
 const ctx = new Context()
+
+type StartupFiber = {
+  name: string
+  await: () => Promise<unknown>
+}
+
+const startupFibers: StartupFiber[] = []
+
+/**
+ * Keep plugin registration in one place so the CLI can report a reliable
+ * startup summary after Cordis has settled each plugin's current lifecycle.
+ */
+function registerPlugin(plugin: unknown, pluginConfig?: unknown): unknown {
+  const candidate = plugin as { name?: string; apply?: { name?: string } }
+  const name = candidate.name || candidate.apply?.name || 'anonymous-plugin'
+  const fiber = ctx.plugin(plugin, pluginConfig) as unknown as StartupFiber
+  startupFibers.push({ name, await: fiber.await.bind(fiber) })
+  return fiber
+}
+
+async function printStartupSummary(): Promise<void> {
+  const failures: string[] = []
+  await Promise.all(startupFibers.map(async (fiber) => {
+    try {
+      await fiber.await()
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error)
+      failures.push(`${fiber.name}: ${detail}`)
+    }
+  }))
+
+  console.log('========================================')
+  console.log('插件')
+  if (failures.length === 0) {
+    console.log(`插件已启动（${startupFibers.length} 个）`)
+  } else {
+    console.log(`插件部分出错（${failures.length}/${startupFibers.length} 个）`)
+    for (const failure of failures) console.log(`- ${failure}`)
+  }
+  console.log('========================================')
+}
 
 // 控制台日志 exporter（fork 版 LoggerService 默认只装内存缓冲 exporter，不打印到终端）
 // 注意 fork 语义：exporter.levels 是导出阈值上限，level ≤ 阈值才导出（ERROR=0/INFO=1/WARN=2/DEBUG=3）。
@@ -81,6 +126,15 @@ ctx.provide('feishu', new FeishuClient(config.feishu))
 ctx.provide('llm', new LlmClient(config.llm))
 ctx.provide('vision', new VisionClient(config.qwen))
 ctx.provide('sessions', new JsonlSessionStore(config.historyTurns, config.sessionsDir))
+// Canonical runtime domains: channel routing remains separate from the single Orca conversation.
+ctx.provide('conversationStore', createConversationStore(2000, `${config.sessionsDir}/conversation.jsonl`))
+ctx.provide('taskState', createTaskStateService())
+ctx.provide('workingMemoryVersions', createWorkingMemoryVersions())
+if (config.intention.enabled) {
+  const intentionStore = createIntentionStore(config.intention)
+  await intentionStore.load()
+  ctx.provide('intentionStore', intentionStore)
+}
 // Phase 5.0：MemoryStore（LongMemory mutation authority；所有写必须经过此接口）
 if (config.memory.enabled) {
   // Phase 5.4.B: 将 ctx.emit 绑定为 memory_changed 事件发射器
@@ -93,76 +147,75 @@ if (config.memory.enabled) {
   ctx.logger.info('[orca-cordis] MemoryStore 未启用，ORCA_MEMORY_ENABLED=0 关闭')
 }
 
+console.log('========================================')
+console.log('本体')
+console.log('本体已启动')
+console.log('========================================')
+
 // 插件装配
 if (config.feishuEnabled) {
-  ctx.plugin(feishuChannel, config)
+  registerPlugin(feishuChannel, config)
   ctx.logger.info('[orca-cordis] 飞书 webhook 已启用')
 } else {
   ctx.logger.info('[orca-cordis] 飞书 webhook 已关闭，ORCA_FEISHU_ENABLED=0')
 }
-ctx.plugin(infoAgents, config) // 信息获取框架（InfoAgent 注册表 + 档案室；内部 provide infoAgents/infoExecutor/infoStore）
-ctx.plugin(infoReceiver, config) // 外部 App Push 通道（POST /info/records）
+registerPlugin(infoAgents, config) // 信息获取框架（InfoAgent 注册表 + 档案室；内部 provide infoAgents/infoExecutor/infoStore）
+registerPlugin(infoReceiver, config) // 外部 App Push 通道（POST /info/records）
 
 // Phase 6.A：ContextAssembler（CEO Context Assembly）
 // 通过独立 plugin + inject[memory, infoStore] 依赖 Cordis DI 同步解析，
 // 避免顶层 ctx.get('infoStore') 抢时机的异步问题（cordis v4 ctx.plugin() 是异步 Fiber 激活）
-ctx.plugin(contextAssemblerProvider, config)
+registerPlugin(contextAssemblerProvider, config)
 
 // Phase 7.1A：RuntimeAdapters 统一生命周期管理（GPT Review Phase 7.0）
 // 在 if (runtime.enabled) 外部声明，以便在 shutdown handler 中引用
 const runtimeAdapters: { stop(): void | Promise<void> }[] = []
 
-ctx.plugin(imageRouter, config) // 图片事件路由层（D-AGENT-15：chat_id → agent 工位分配；food 管线由路由接收）
-ctx.plugin(dashboard, config)    // Orca 仪表盘（状态监控 UI）
+registerPlugin(imageRouter, config) // 图片事件路由层（D-AGENT-15：chat_id → agent 工位分配；food 管线由路由接收）
+registerPlugin(dashboard, config)    // Orca 仪表盘（状态监控 UI）
 // Orca Persistent Context Runtime（默认关闭；ORCA_RUNTIME_ENABLED=1 启用，挂载在 agent 之前以便订阅 feishu 事件）
 if (config.runtime.enabled) {
-  ctx.plugin(orcaRuntime, config)
+  registerPlugin(orcaRuntime, config)
   ctx.logger.info('[orca-cordis] Persistent Context Runtime 已启用')
+  registerPlugin(shortTermMemoryPlugin, config)
   // Phase 2.A：WorldStateUpdater 必须在 orcaRuntime 之后（依赖 eventBus Service）
   if (config.runtime.worldState.enabled) {
-    ctx.plugin(worldStateUpdater, config)
+    registerPlugin(worldStateUpdater, config)
     ctx.logger.info('[orca-cordis] WorldState 已启用')
   } else {
     ctx.logger.info('[orca-cordis] WorldState 未启用，ORCA_WORLD_STATE_ENABLED=0 关闭')
   }
   // Phase 3：Attention Engine 必须在 WorldState 之后（依赖 worldState service）
   if (config.runtime.attention.enabled) {
-    ctx.plugin(attentionEngine, config)
+    registerPlugin(attentionEngine, config)
     ctx.logger.info('[orca-cordis] Attention Engine 已启用')
     // Phase A：Cognitive Scheduler 在 Attention 之后（订阅 orca/attention，维护 pending 队列）
-    ctx.plugin(cognitiveSchedulerPlugin, config)
+    registerPlugin(cognitiveSchedulerPlugin, config)
     ctx.logger.info('[orca-cordis] Cognitive Scheduler 已启用')
     // Phase B：CognitionCore 在 Scheduler 之后（消费 orca/cognition-request）
-    ctx.plugin(cognitionCorePlugin, config)
+    registerPlugin(cognitionCorePlugin, config)
     ctx.logger.info('[orca-cordis] CognitionCore 已启用')
     // Phase C：Cognition Output 在 CognitionCore 之后（消费 orca/cognition-output，路由 text/reply → Feishu）
-    ctx.plugin(cognitionOutputPlugin, config)
+    registerPlugin(cognitionOutputPlugin, config)
     ctx.logger.info('[orca-cordis] Cognition Output Handler 已启用')
-    // Phase 4.A：Decision Engine 必须在 Attention 之后（订阅 orca/attention emit）
-    if (config.runtime.decision.enabled) {
-      ctx.plugin(decisionEngine, config)
-      ctx.logger.info('[orca-cordis] Decision Engine 已启用')
-      // Phase 4.B：Action Executor 必须在 Decision 之后（订阅 orca/decision emit）
+    // ActionExecutor is the sole Runtime Action boundary. Legacy DecisionEngine is not mounted.
       if (config.runtime.action.enabled) {
-        ctx.plugin(actionExecutor, config)
+        registerPlugin(actionExecutor, config)
         ctx.logger.info('[orca-cordis] Action Executor 已启用')
         if (config.orderMcp.luckin.enabled || config.orderMcp.mcd.enabled) {
-          ctx.plugin(orderMcpActions, config)
+          registerPlugin(orderMcpActions, config)
           ctx.logger.info('[orca-cordis] 点餐 MCP 只读 Action 初始化中')
         }
         if (config.windowsMcp.enabled) {
-          ctx.plugin(windowsMcpActions, config)
+          registerPlugin(windowsMcpActions, config)
           ctx.logger.info('[orca-cordis] Windows-MCP 只读 Action 初始化中')
         }
         // Phase 4.D：Deferred Scheduler 必须在 Action Executor 之后（依赖 ctx.actionExecutor.deferredStore）
-        ctx.plugin(deferredScheduler, config)
+        registerPlugin(deferredScheduler, config)
         ctx.logger.info('[orca-cordis] Deferred Scheduler 已启用')
       } else {
         ctx.logger.info('[orca-cordis] Action Executor 未启用，ORCA_ACTION_ENABLED=0 关闭；默认安全')
       }
-    } else {
-      ctx.logger.info('[orca-cordis] Decision Engine 未启用，ORCA_DECISION_ENABLED=0 关闭')
-    }
   } else {
     ctx.logger.info('[orca-cordis] Attention Engine 未启用，ORCA_ATTENTION_ENABLED=0 关闭')
   }
@@ -198,17 +251,17 @@ if (config.runtime.enabled) {
   // IM Bridge（IM-1.0 Phase；mock 模式）
   if (config.runtime.im.enabled) {
     // 通过 Cordis plugin + inject[eventBus] 挂载，确保 EventBus 已由 orcaRuntime 提供。
-    ctx.plugin(imAdapter, config)
+    registerPlugin(imAdapter, config)
     ctx.logger.info('[orca-cordis] IM adapter 已启用，IM-1.0，platform=%s', config.runtime.im.platform)
   } else {
     ctx.logger.info('[orca-cordis] IM adapter 未启用，ORCA_IM_ENABLED=0 或未配置；IM-1.0 仅 mock')
   }
 
   // IM Observation（IM-1.5A Phase；订阅 EventBus im.* 事件，生成 CommunicationSignal）
-  ctx.plugin(imObservationAdapter, config)
+  registerPlugin(imObservationAdapter, config)
 
   // Phase 7.1B：ScheduledRuleRegistry（订阅 scheduler:tick，评估 rules，发射 business events）
-  ctx.plugin(scheduledRuleRegistry)
+  registerPlugin(scheduledRuleRegistry)
   // Phase 7.2：Rule Factory——根据配置注册 enabled 的规则
   const scheduledRules = createScheduledRulesFromConfig(config.runtime.scheduler?.scheduledRules)
   if (scheduledRules.length > 0) {
@@ -223,19 +276,21 @@ if (config.runtime.enabled) {
 
   // Phase 5.1：EpisodeEngine（依赖 EventBus + WorldState，仅在 Runtime 启用时挂载）
   if (config.memory.enabled) {
-    ctx.plugin(episodeEnginePlugin, config)
+    registerPlugin(episodeEnginePlugin, config)
     ctx.logger.info('[orca-cordis] EpisodeEngine 已启用，message.burst + state.transition')
     // Phase 5.3：ReflectionEngine（依赖 ctx.memory）
-    ctx.plugin(reflectionEnginePlugin, config)
+    registerPlugin(reflectionEnginePlugin, config)
     ctx.logger.info('[orca-cordis] ReflectionEngine 已启用，deterministic rule only')
     // Phase 5.4.A：MemoryAttentionAdapter（依赖 ctx.memory；通过 ctx.emit 注入 AttentionItems）
-    ctx.plugin(memoryAttentionAdapter, config)
+    registerPlugin(memoryAttentionAdapter, config)
     ctx.logger.info('[orca-cordis] MemoryAttentionAdapter 已挂载，Memory → Attention')
   }
 } else {
   ctx.logger.info('[orca-cordis] Persistent Context Runtime 未启用，ORCA_RUNTIME_ENABLED=1 启用')
 }
-ctx.plugin(agent, config)
+registerPlugin(agent, config)
+
+await printStartupSummary()
 
 ctx.logger.info(
   '[orca-cordis] 骨架已启动，host=%s port=%d model=%s dryRun=%s',

@@ -2,6 +2,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { OrcaConfig } from '../../config.js'
+import type { ConversationStore } from '../../types/orca-domain.js'
 
 export interface DashboardMessageEvent {
   id: string
@@ -26,6 +27,8 @@ export function dashboardAdapter(ctx: Context, _config: OrcaConfig) {
   const unsubscribe = ctx.on('dashboard/message', (msg: DashboardMessageEvent) => {
     try {
       const sessionId = `dashboard:${msg.sessionId || 'default'}`
+      const store = ctx.get('conversationStore') as ConversationStore | undefined
+      store?.append({ messageId: msg.id, conversationId: 'orca-main', channelSessionId: sessionId, direction: 'user', text: msg.text, source: 'dashboard', visibility: 'channel', deliveryStatus: 'received', timestamp: Date.now() })
       ctx.logger.info('[dashboard-adapter] input received channel=dashboard sessionId=%s requestId=%s', sessionId, msg.id)
       bus.publish({
         id: msg.id,

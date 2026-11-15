@@ -3,85 +3,61 @@ chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 
-rem =====================================================
-rem  Orca (Cordis) launcher: service + public tunnels
-rem  8000 (feishu webhook) -> localhost:8100
-rem  8101 (direct upload)  -> localhost:8101
-rem  Public: http://47.76.188.165:8000 / :8101
-rem  Stop: close the windows (Orca-Cordis-QQ / Orca-Tunnel-* / Orca-Ollama)
-rem =====================================================
+rem Orca local launcher: Cordis + Dashboard + QQ bridge.
+rem Cloud LLM/MCP/reverse-geocode use direct public endpoints.
+rem Feishu and SSH reverse tunnels are intentionally not started.
+rem Running this file again cleans the previous local Orca instance first.
 
 set NODE=D:\node\node.exe
-set SSH=C:\Windows\System32\OpenSSH\ssh.exe
-set KEY=D:\Keys\AliyunKey11.pem
-set SERVER=root@47.76.188.165
 set TSC=app-cordis\node_modules\typescript\bin\tsc
 set OLLAMA_EXE=C:\Users\ASUS\AppData\Local\Programs\Ollama\ollama.exe
 set OLLAMA_MODELS_DIR=D:\Ollama
+set ORCA_QQ_BRIDGE_DIR=%~dp0qq-bridge-orca
 
 if not exist "%NODE%" (echo [ERROR] node not found: %NODE% & pause & exit /b 1)
-if not exist "%SSH%"  (echo [ERROR] ssh not found: %SSH% & pause & exit /b 1)
-if not exist "%KEY%"  (echo [ERROR] ssh key not found: %KEY% & pause & exit /b 1)
 
 echo ============================================
-echo   Orca (Cordis) - Start
+echo   Orca (Cordis) - Local Start / Restart
 echo ============================================
 
-rem [1/5] Kill stale local windows (previous runs)
-echo [1/5] Cleaning stale local windows...
-taskkill /f /fi "WINDOWTITLE eq Orca-Cordis-QQ"   >nul 2>&1
-taskkill /f /fi "WINDOWTITLE eq Orca-Cordis"      >nul 2>&1
-taskkill /f /fi "WINDOWTITLE eq Orca-Tunnel-8000" >nul 2>&1
-taskkill /f /fi "WINDOWTITLE eq Orca-Tunnel-8101" >nul 2>&1
-taskkill /f /fi "WINDOWTITLE eq Orca-Ollama"      >nul 2>&1
-
-rem Kill anything still holding Orca's own local ports (3000 QQ / 8100 Cordis / 8101 receiver / 8200 Dashboard / 11434 Ollama).
-rem NOTE: 8000 is left alone (CampusPilot/other projects may use it).
-for %%P in (3000 8100 8101 8200 11434) do (
+rem Clean stale local windows and listeners. This makes repeated launches safe.
+echo [1/3] Cleaning stale local Orca processes...
+taskkill /f /fi "WINDOWTITLE eq Orca-Cordis-QQ" >nul 2>&1
+taskkill /f /fi "WINDOWTITLE eq Orca-QQ-Bridge" >nul 2>&1
+taskkill /f /fi "WINDOWTITLE eq Orca-Ollama" >nul 2>&1
+rem Window-title cleanup does not always terminate child Node processes. Match
+rem the actual Orca command lines as a second cleanup path.
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$root=[regex]::Escape('%~dp0'); $self=$PID; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $self -and (($_.CommandLine -match ($root + 'app-cordis') -and $_.CommandLine -match 'tsx|src[\\/]index|node_modules') -or ($_.CommandLine -match ($root + 'qq-bridge-orca') -and $_.CommandLine -match 'bridge\.js|node\.exe') -or ($_.Name -eq 'ollama.exe' -and $_.CommandLine -match 'serve')) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+for %%P in (8100 8101 8200 11434) do (
   for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":%%P " ^| findstr "LISTENING"') do (
     taskkill /f /pid %%a >nul 2>&1
   )
 )
+timeout /t 1 /nobreak >nul
 
-rem [2/5] Build (keep dist in sync with src)
-echo [2/5] Building app-cordis...
+echo [2/3] Building app-cordis...
 "%NODE%" "%TSC%" -p app-cordis\tsconfig.json
 if errorlevel 1 (echo [ERROR] build failed & pause & exit /b 1)
 
-rem [3/5] Start Ollama (local LLM backend; ORCA_LLM_BACKEND=ollama)
-echo [3/5] Starting Ollama (models=%OLLAMA_MODELS_DIR%)...
+echo [3/3] Starting local services...
 if not exist "%OLLAMA_EXE%" (
-  echo [WARN] Ollama not found at %OLLAMA_EXE% - Orca will fallback to DeepSeek
+  echo [WARN] Ollama not found at %OLLAMA_EXE% - local vision will be unavailable.
 ) else (
-  rem path has spaces; put dir on PATH so `ollama` resolves without quoting
-  for %%A in ("%OLLAMA_EXE%") do set "OLLAMA_DIR=%%~dpA"
-  set "PATH=%OLLAMA_DIR%;%PATH%"
- start "Orca-Ollama" /min cmd /k "set OLLAMA_MODELS=%OLLAMA_MODELS_DIR%&&set OLLAMA_HOST=127.0.0.1:11434&&ollama serve"
+  start "Orca-Ollama" /min cmd /k "set OLLAMA_MODELS=%OLLAMA_MODELS_DIR%&&set OLLAMA_HOST=127.0.0.1:11434&&call \"%OLLAMA_EXE%\" serve"
   timeout /t 2 /nobreak >nul
-  echo   ollama startup kicked off - check Orca-Ollama window for Listening line
 )
 
-rem [4/5] Clean stale tunnel forwards on the server (best effort)
-echo [4/5] Cleaning server tunnel ports...
-"%SSH%" -i %KEY% -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o ConnectTimeout=10 %SERVER% "fuser -k 8000/tcp 8101/tcp 2>/dev/null; exit 0"
-
-rem [5/5] Start tunnels + service (minimized windows)
-echo [5/5] Starting tunnels + ORCA QQ service (tsx watch mode)...
-start "Orca-Tunnel-8000" /min cmd /c ""%SSH%" -R 0.0.0.0:8000:localhost:8100 -i %KEY% -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -N %SERVER%"
-start "Orca-Tunnel-8101" /min cmd /c ""%SSH%" -R 0.0.0.0:8101:localhost:8101 -i %KEY% -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -N %SERVER%"
-rem One dedicated window owns the Node/tsx process, Dashboard (8200), and QQ adapter (3000).
-rem Press Ctrl+C in this window to stop the complete local ORCA runtime cleanly.
 start "Orca-Cordis-QQ" cmd /k "title Orca-Cordis-QQ && cd /d %~dp0app-cordis && %NODE% node_modules\tsx\dist\cli.cjs watch src/index.ts"
+if not exist "%ORCA_QQ_BRIDGE_DIR%\config.json" copy /y "%ORCA_QQ_BRIDGE_DIR%\config.example.json" "%ORCA_QQ_BRIDGE_DIR%\config.json" >nul
+start "Orca-QQ-Bridge" cmd /k "title Orca-QQ-Bridge && cd /d %ORCA_QQ_BRIDGE_DIR% && %NODE% src\bridge.js"
 
 echo.
 echo Orca started. Windows:
-echo   Orca-Ollama       - local LLM (11434)
-echo   Orca-Cordis-QQ    - Node/tsx service (3000 QQ + 8100 Cordis + 8200 Dashboard + 8101 receiver)
-echo   Orca-Tunnel-8000  - public 8000 -feishu webhook
-echo   Orca-Tunnel-8101  - public 8101 - direct upload
-echo Public: http://47.76.188.165:8000/feishu/webhook | http://47.76.188.165:8101
-echo If a tunnel window shows "remote port forwarding failed", the server still
-echo has a stale forward - rerun this script or kill it server-side, then rerun.
-echo If ollama fails to start, Orca will fallback to DeepSeek automatically.
+echo   Orca-Ollama       - local vision backend (11434)
+echo   Orca-Cordis-QQ    - Cordis + Dashboard (8100 / 8200)
+echo   Orca-QQ-Bridge    - local QQ bridge ingress
+echo Dashboard: http://127.0.0.1:8200/dashboard
+echo Feishu webhook and SSH reverse tunnels are disabled in local mode.
+echo Cloud LLM, MCP and reverse-geocode calls use configured public endpoints directly.
 echo.
 pause

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve } from 'node:path'
-import type { Decision } from '../types/decision.js'
+import type { ActionExecution } from '../types/action.js'
 import type { ActionHandler, ActionResult } from '../types/action.js'
 
 interface LoggerLike { info?(msg: string, ...args: unknown[]): void; warn?(msg: string, ...args: unknown[]): void }
@@ -97,7 +97,7 @@ export function createWebSearchHandler(ctx: CapabilityActionContext): ActionHand
   }
 }
 
-function parseReason<T>(decision: Decision): T {
+function parseReason<T>(decision: ActionExecution): T {
   const parsed: unknown = JSON.parse(decision.reason)
   if (!parsed || typeof parsed !== 'object') throw new Error('INVALID_ACTION_INPUT')
   return parsed as T
@@ -146,6 +146,6 @@ function parseBing(html: string): Array<{ title: string; url: string; snippet: s
 function stripHtml(value: string): string { return decodeHtml(value.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()) }
 function decodeHtml(value: string): string { return value.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>') }
 function hash(data: Buffer): string { return createHash('sha256').update(data).digest('hex') }
-function ok(decision: Decision, metadata: Record<string, unknown>): ActionResult { return { success: true, action: decision.action, decisionId: decision.decisionId, sourceEventId: decision.eventId, executedAt: Date.now(), metadata } }
-function fail(decision: Decision, error: string): ActionResult { return { success: false, action: decision.action, decisionId: decision.decisionId, sourceEventId: decision.eventId, executedAt: Date.now(), error } }
+function ok(decision: ActionExecution, metadata: Record<string, unknown>): ActionResult { return { success: true, action: decision.action, decisionId: decision.decisionId, sourceEventId: decision.eventId, executedAt: Date.now(), metadata } }
+function fail(decision: ActionExecution, error: string): ActionResult { return { success: false, action: decision.action, decisionId: decision.decisionId, sourceEventId: decision.eventId, executedAt: Date.now(), error } }
 function errorCode(err: unknown, fallback: string): string { const message = err instanceof Error ? err.message : String(err); return message && /^[A-Z][A-Z0-9_]+$/.test(message) ? message : `${fallback}: ${message}` }

@@ -1,5 +1,5 @@
 import type { ActionHandler, ActionResult } from '../types/action.js'
-import type { Decision } from '../types/decision.js'
+import type { ActionExecution } from '../types/action.js'
 import type { LocationService } from './location.js'
 
 export interface OrderMcpProviderConfig {
@@ -417,7 +417,7 @@ function classifyOrderError(message: string): NonNullable<ActionResult['errorInf
   return { code, retryable: code === 'TIMEOUT', message }
 }
 
-function fail(decision: Decision, message: string): ActionResult {
+function fail(decision: ActionExecution, message: string): ActionResult {
   return {
     success: false, action: decision.action, decisionId: decision.decisionId,
     sourceEventId: decision.eventId, error: message,

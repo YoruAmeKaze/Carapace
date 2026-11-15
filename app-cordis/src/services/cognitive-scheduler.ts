@@ -47,6 +47,8 @@ export function createCognitiveScheduler(ctx: Context): CognitiveSchedulerServic
   // Ephemeral state（Scheduler 私有，不进 WorldState）
   const pendingAttentions = new Map<string, AttentionItem>()
   let activeCognitionId: string | null = null
+  const generations = new Map<string, number>()
+  const taskIds = new Map<string, string>()
 
   /**
    * 订阅 cognition 生命周期事件，维护 activeCognitionId 状态。
@@ -105,15 +107,29 @@ export function createCognitiveScheduler(ctx: Context): CognitiveSchedulerServic
     // 不把不同通道会话的回复合并到同一个 cognition；未携带 sessionId
     // 的历史/测试 attention 仍保持原有批处理行为。
     const firstSessionId = attentions[0]?.sessionId
-    const batch = firstSessionId === undefined
-      ? attentions
-      : attentions.filter((attention) => attention.sessionId === firstSessionId)
+    const first = attentions[0]
+    const correlated = (attention: AttentionItem) => !!attention.metadata?.intentionId || !!attention.metadata?.intentionIds?.length
+    const batch = first && correlated(first) ? [first] : firstSessionId === undefined
+      ? attentions.filter((attention) => !correlated(attention))
+      : attentions.filter((attention) => attention.sessionId === firstSessionId && !correlated(attention))
+    const sessionKey = firstSessionId ?? 'runtime'
+    const generation = (generations.get(sessionKey) ?? 0) + 1
+    generations.set(sessionKey, generation)
+    const taskService = ctx.get('taskState') as { getActive(conversationId: string): { taskId: string } | undefined; create(conversationId: string, goal: string): { taskId: string } } | undefined
+    const taskId = taskIds.get(sessionKey) ?? taskService?.getActive('orca-main')?.taskId ?? taskService?.create('orca-main', batch.map((a) => a.reason).join(' ').slice(0, 500)).taskId ?? randomUUID()
+    taskIds.set(sessionKey, taskId)
+    const hasActionResult = batch.some((attention) => attention.ruleId === 'internal-action-result')
+    const hasUserMessage = batch.some((attention) => attention.ruleId === 'conversation' || attention.ruleId === 'message' || attention.source === 'dashboard' || attention.source === 'feishu')
     const request: CognitiveRequest = {
       id: randomUUID(),
       attentions: batch,
       createdAt: Date.now(),
       trigger: `pending=${batch.length} items, cognition available`,
       sessionId: firstSessionId,
+      conversationId: 'orca-main',
+      generation,
+      taskId,
+      priority: hasUserMessage ? 'user' : hasActionResult ? 'action-result' : 'observation',
     }
 
     // 清空 pending
@@ -126,6 +142,7 @@ export function createCognitiveScheduler(ctx: Context): CognitiveSchedulerServic
 
   return {
     enqueue(attention: AttentionItem): void {
+      ctx.get('workingMemoryVersions')?.advance(attention.sessionId ?? 'runtime')
       pendingAttentions.set(attention.id, attention)
       ctx.logger.debug('[cognitive-scheduler] enqueue attention (id=%s, ruleId=%s, pending=%d)',
         attention.id, attention.ruleId, pendingAttentions.size)

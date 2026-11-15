@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { createCognitionCore } from '../dist/services/cognition-core.js'
-import { createContinuationStateService } from '../dist/services/continuationState.js'
+import { createTaskStateService } from '../dist/services/taskState.js'
 import { getInitialState } from '../dist/services/worldState.js'
 import { createCapabilityHandlers } from '../dist/services/capability-actions.js'
 
@@ -9,18 +9,19 @@ const prompts = []
 const ctx = new Context()
 ctx.logger.exporter({ colors: 0, levels: { default: 3 }, export() {} })
 ctx.provide('llm', { chat: async (messages) => {
-  prompts.push(messages.find((message) => message.role === 'system')?.content ?? '')
+  prompts.push(messages.map((message) => `${message.role}: ${message.content}`).join('\n'))
   return JSON.stringify({ type: 'message', text: '已确认当前上下文。', next: 'done' })
 } })
 ctx.provide('actionExecutor', {
   registry: {
     list: () => [
+      { action: 'orca.self_principles', llmDescription: '查看 Orca 当前身份。' },
+      { action: 'orca.list_actions', llmDescription: '列出当前可用 Action。' },
       { action: 'system.info', llmDescription: '读取当前系统快照。' },
       ...createCapabilityHandlers({ workspaceRoot: process.cwd() }),
     ],
   },
 })
-ctx.provide('actionDescriptions', () => ['- location.current: 读取当前位置（参数：{}）。'])
 ctx.provide('skillCatalog', {
   search: () => [{
     id: 'system-info',
@@ -33,17 +34,11 @@ ctx.provide('skillCatalog', {
     keywords: ['系统'],
   }],
 })
-ctx.provide('skillLoader', { load: () => '# system-info\n仅用于说明，不是执行入口。', loadedCount: () => 1 })
-const continuation = createContinuationStateService()
-continuation.getOrCreate('feishu:prompt-test', '查询系统状态')
-continuation.setSlot('feishu:prompt-test', 'scope', {
-  value: 'memory', sourceAction: 'system.info', confidence: 1,
-})
-continuation.recordAction({
-  channelSessionId: 'feishu:prompt-test', action: 'system.info', args: { scope: ['memory'] },
-  success: true, resultRef: 'result-1', resultSummary: 'memory available',
-})
-ctx.provide('continuationState', continuation)
+const taskState = createTaskStateService()
+const task = taskState.getOrCreate('orca-main', '查询系统状态')
+taskState.setSlot(task.taskId, 'scope', 'memory')
+taskState.recordAction(task.taskId, 'system.info', { scope: ['memory'] }, true, 'memory available')
+ctx.provide('taskState', taskState)
 
 const core = createCognitionCore(ctx)
 core.onCognitionRequest({
@@ -51,6 +46,7 @@ core.onCognitionRequest({
   trigger: '查询系统状态',
   createdAt: Date.now(),
   sessionId: 'feishu:prompt-test',
+  conversationId: 'orca-main', taskId: task.taskId, generation: 1,
   attentions: [{
     id: 'prompt-attention-1', ruleId: 'dashboard-message', priority: 'normal',
     reason: '用户问：当前系统状态如何？', action: 'remember_only',
@@ -65,36 +61,40 @@ const prompt = prompts[0]
 assert.match(prompt, /# Identity/u)
 assert.match(prompt, /# Role/u)
 assert.match(prompt, /# Mission/u)
-assert.match(prompt, /语言表现：default/u)
-assert.match(prompt, /与用户保持平等、直接的交流方式/u)
-assert.match(prompt, /Skill 只提供 Action 组织和使用说明，不是执行对象/u)
-assert.match(prompt, /ActionHandler 是实现，ActionExecutor 是统一调度入口/u)
-assert.match(prompt, /当前可用 Action 只来自本轮 Runtime 注入的清单/u)
-assert.match(prompt, /名称、说明、schema、风险和确认要求以清单为唯一依据/u)
-assert.match(prompt, /每轮最多选择一个当前清单中的原子 Action/u)
-assert.match(prompt, /ActionResult 是当前观察，不自动成为 WorldState/u)
-assert.match(prompt, /本轮运行时上下文开始/u)
+assert.doesNotMatch(prompt, /语言表现：default|用户人格配置/u)
+assert.match(prompt, /Orca 身份与任务/u)
+assert.match(prompt, /当前轮步骤/u)
+assert.match(prompt, /每轮最多输出一个 Action/u)
+assert.match(prompt, /区分已确认事实、当前不可确认内容和设计建议/u)
+assert.match(prompt, /本轮输入/u)
 assert.match(prompt, /本轮运行时上下文结束/u)
-assert.match(prompt, /registry\.list\(\) 只是 Runtime 构造本轮清单/u)
-assert.match(prompt, /当前只是静态 Action 清单注入，不等于运行时分层 capability discovery/u)
-assert.match(prompt, /当前轮决策规则/u)
-assert.match(prompt, /已确认事实、当前不可确认、设计建议/u)
+assert.match(prompt, /本轮输入/u)
+assert.match(prompt, /Action 输出/u)
+assert.match(prompt, /事件来源与对外边界/u)
+assert.match(prompt, /来源：Dashboard 用户\/会话/u)
+assert.match(prompt, /用户可见性：通常需要判断是否回复当前会话/u)
+assert.match(prompt, /外部事件只是 Orca 收到的事实/u)
+assert.match(prompt, /与当前用户有直接关系/u)
+assert.match(prompt, /外部聊天中其他人的聊天内容不得转述/u)
+assert.match(prompt, /无法确认事件与当前用户存在直接关系时/u)
+assert.match(prompt, /no_action 不会通知用户/u)
+assert.match(prompt, /没有用户可见影响时不要回复/u)
 assert.match(prompt, /WorkingMemory：当前 cognition 短期信息/u)
-assert.match(prompt, /ContinuationState：跨 cognition 任务状态/u)
-assert.match(prompt, /system\.info/u)
-assert.match(prompt, /location\.current/u)
-assert.match(prompt, /filesystem\.read/u)
-assert.match(prompt, /workspaceRoot 内的文件内容/u)
-assert.match(prompt, /filesystem\.edit/u)
-assert.match(prompt, /必须先取得用户批准/u)
-assert.match(prompt, /web\.search/u)
-assert.match(prompt, /通过 Bing 公开网页搜索/u)
-assert.match(prompt, /不要假设 capability\.list、capability\.describe/u)
-assert.doesNotMatch(prompt, /system-info.*action/u)
-assert.ok(prompt.indexOf('固定执行协议') < prompt.indexOf('本轮运行时上下文开始'))
-assert.ok(prompt.indexOf('本轮运行时上下文开始') >= 0)
+assert.match(prompt, /TaskState：跨 cognition 任务状态/u)
+assert.match(prompt, /orca\.self_principles/u)
+assert.match(prompt, /orca\.list_actions/u)
+assert.doesNotMatch(prompt, /order\.luckin/u)
+assert.doesNotMatch(prompt, /order\.mcd/u)
+assert.doesNotMatch(prompt, /location\.current/u)
+assert.doesNotMatch(prompt, /filesystem\.read/u)
+assert.doesNotMatch(prompt, /filesystem\.edit/u)
+assert.doesNotMatch(prompt, /web\.search/u)
+assert.doesNotMatch(prompt, /capability\.list|capability\.describe/u)
+assert.doesNotMatch(prompt, /固定执行协议/u)
+assert.ok(prompt.indexOf('Orca 身份与任务') < prompt.indexOf('运行时可用 Action'))
 assert.ok(prompt.indexOf('运行时可用 Action') >= 0)
-assert.ok(prompt.indexOf('匹配的受控技能') >= 0)
-assert.ok(prompt.indexOf('ContinuationState') >= 0)
+assert.doesNotMatch(prompt, /受控说明/u)
+assert.doesNotMatch(prompt, /runtime-action:/u)
+assert.ok(prompt.indexOf('TaskState') >= 0)
 assert.ok(prompt.indexOf('WorkingMemory') >= 0)
 console.log('smoke-cognition-prompt: PASS')

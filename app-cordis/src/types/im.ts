@@ -53,7 +53,7 @@ export interface MessageEnvelope {
     /** 是否在群聊中 @ 了 Orca */
     mentionedMe?: boolean
     /** 附件列表 */
-    attachments?: Array<{ kind: string; ref: string }>
+    attachments?: Array<{ kind: string; ref: string; name?: string }>
     /** 平台原始sender名称 */
     senderName?: string
     /** 是否是群聊消息 */
@@ -95,7 +95,7 @@ export type OrcaIMEventType = (typeof ORCA_IM_EVENT_TYPES)[number]
  * IM Adapter 工厂函数签名
  *
  * 遵循 Phase 7.1A RuntimeAdapter 统一接口 { start(), stop() }。
- * 真实 adapter 由具体协议实现（NapCatQQ / WCF 等），本文件只定义接口。
+ * 真实 adapter 由具体协议实现（SnowLuma OneBot WebSocket / 兼容 HTTP 等），本文件只定义接口。
  *
  * @param bus EventBus 实例
  * @param config IM 配置

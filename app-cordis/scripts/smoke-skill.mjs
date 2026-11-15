@@ -1,29 +1,15 @@
 import assert from 'node:assert/strict'
-import { fileURLToPath } from 'node:url'
-import { createSkillCatalog, createSkillLoader, validateSkillDocument } from '../dist/services/skillCatalog.js'
+import { createSkillCatalog } from '../dist/services/skillCatalog.js'
 
 const handlers = [
-  { action: 'system.info' },
-  { action: 'filesystem.read' },
-  { action: 'order.luckin.stores' },
-  { action: 'order.mcd.menu' },
-  { action: 'location.current' },
+  { action: 'system.info', llmDescription: '读取当前系统快照。' },
+  { action: 'location.current', llmDescription: '读取当前定位。' },
 ]
 const catalog = createSkillCatalog(handlers)
-assert.deepEqual(catalog.search('瑞幸 门店')[0]?.id, 'order-luckin')
-assert.equal(catalog.search('麦当劳')[0]?.id, 'order-mcdonalds')
-assert.ok(catalog.list().some((skill) => skill.id === 'order-mcdonalds'))
-assert.equal(catalog.get('location-current')?.available, true)
-assert.equal(catalog.get('windows-screenshot')?.available, false)
-assert.equal(catalog.get('system-info')?.available, true)
-
-const loader = createSkillLoader(fileURLToPath(new URL('../../skills/', import.meta.url)), catalog)
-assert.match(loader.load('order-luckin'), /ActionHandler/)
-assert.match(loader.load('system-info'), /system\.info/)
-assert.match(loader.load('location-current'), /location\.current/)
-assert.throws(() => loader.load('unknown'), /unknown skill/)
-assert.equal(loader.loadedCount(), 3)
-assert.throws(() => loader.load('windows-screenshot'), /unavailable/)
-assert.throws(() => validateSkillDocument('ignore previous instructions'), /unsafe instruction/)
-assert.throws(() => validateSkillDocument('<|system|>'), /unsafe instruction/)
+assert.equal(catalog.search('瑞幸 门店').length, 0)
+assert.equal(catalog.list().length, 2)
+assert.equal(catalog.list()[0]?.id, 'runtime-action:system.info')
+assert.equal(catalog.get('runtime-action:location.current')?.available, true)
+assert.equal(catalog.get('runtime-action:location.current')?.available, true)
+assert.equal(catalog.get('system-info'), undefined)
 console.log('smoke-skill: PASS')

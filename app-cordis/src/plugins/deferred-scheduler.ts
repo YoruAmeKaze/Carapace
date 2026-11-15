@@ -4,7 +4,7 @@
  * 职责（Phase 4.D + Phase 4.E）：
  * - 定期（30s）扫描 ctx.actionExecutor.deferredStore
  * - 根据 WorldState.user.status 判定 pending 是否 eligible
- * - eligible 时 consume pending + 按 chatId 分组 + 合并 → emit 'orca/decision' 重新送入 Decision pipeline
+ * - eligible 时 consume pending + 按 chatId 分组 + 合并 → 直接提交 ActionExecution
  * - 复用现有 ActionExecutor 链路（不直接调 ActionHandler）
  * - 闭包私有 disposed flag（dispose race 防护）
  *
@@ -21,7 +21,7 @@
  * - **不阻塞原始 Decision publisher**（ctx.on 是 listener；emit 是 sync 派发所有 listener）
  * - **不重新评估 Decision**（store 中只有 Decision，没有 AttentionItem；无法调 decideMany）
  * - **不修改 Decision / AttentionItem / WorldState**
- * - **不直接调 ActionHandler**（emit 'orca/decision' 走 ActionExecutor）
+ * - **不直接调 ActionHandler**（统一走 ActionExecutor）
  * - **不持久化**
  * - **不引入 ActionPlan / metadata schema**（合并文本塞 reason 字段）
  *
@@ -63,7 +63,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { OrcaConfig } from '../config.js'
-import type { Decision } from '../types/decision.js'
+import type { ActionExecution } from '../types/action.js'
 import type { WorldStateService } from '../services/worldState.js'
 import type { DeferredActionStore, DeferredActionEntry } from '../types/action.js'
 import type { EventBus } from '../services/eventBus.js'
@@ -125,8 +125,8 @@ export function groupPendingByChatId(
   const groups = new Map<string, DeferredActionEntry[]>()
   for (const entry of entries) {
     let groupKey: string
-    if (eventBus && entry.decision.eventId) {
-      const ev = eventBus.get(entry.decision.eventId) as
+    if (eventBus && entry.execution.eventId) {
+      const ev = eventBus.get(entry.execution.eventId) as
         | { source?: string; data?: Record<string, unknown> }
         | undefined
       const dataChatId = ev?.data?.chatId
@@ -158,7 +158,7 @@ function pickHighestPriority(group: DeferredActionEntry[]): string {
   let best: string = 'low'
   let bestWeight = -1
   for (const entry of group) {
-    const p = entry.decision.priority
+    const p = entry.execution.priority
     const w = (PRIORITY_WEIGHT as Record<string, number>)[p] ?? 0
     if (w > bestWeight) {
       bestWeight = w
@@ -191,7 +191,7 @@ export function composeMergedReason(group: DeferredActionEntry[]): string {
   lines.push(`你有 ${total} 条待处理信息`)
   lines.push('')
   for (const entry of shown) {
-    const d = entry.decision
+    const d = entry.execution
     const src = d.source ?? 'unknown'
     lines.push(`- [${src}] ${d.priority}: ${d.reason}`)
   }
@@ -221,21 +221,30 @@ export function composeMergedReason(group: DeferredActionEntry[]): string {
  * @param now Date.now()（注入便于测试；默认 Date.now()）
  * @returns 新的 notify Decision（不会被 scheduler 二次 defer；因为 action='notify'）
  */
-export function createMergedDecision(
+export function createMergedExecution(
   chatId: string,
   group: DeferredActionEntry[],
   now: number = Date.now(),
-): Decision {
+): ActionExecution {
   // 防御性：group 必须 >= 2（单条不应走 createMergedDecision；由 executeTick 控制）
   const first = group[0] as DeferredActionEntry
-  const firstDecision = first.decision
+  const firstDecision = first.execution
 
   return {
+    actionExecutionId: randomUUIDCompat(),
+    arguments: {},
+    conversationId: firstDecision.conversationId,
+    channelSessionId: firstDecision.channelSessionId,
+    taskId: firstDecision.taskId,
+    cognitionId: firstDecision.cognitionId,
+    requestId: firstDecision.requestId,
+    generation: firstDecision.generation,
+    sourceEventId: firstDecision.sourceEventId ?? firstDecision.eventId,
     decisionId: randomUUIDCompat(),
     attentionId: firstDecision.attentionId,
     ruleId: MERGED_DECISION_RULE_ID,
     action: 'notify',
-    priority: pickHighestPriority(group),
+    priority: pickHighestPriority(group) as ActionExecution['priority'],
     reason: composeMergedReason(group),
     eventId: firstDecision.eventId,
     source: firstDecision.source,
@@ -275,7 +284,7 @@ function randomUUIDCompat(): string {
 export function executeTick(
   store: DeferredActionStore,
   worldState: WorldBusLike,
-  emit: (decision: Decision) => void,
+  emit: (execution: ActionExecution) => void,
   isDisposed: () => boolean = () => false,
   eventBus?: { get(id: string): unknown },
 ): number {
@@ -322,13 +331,13 @@ export function executeTick(
     if (group.length === 1) {
       // 单条：保持 Phase 4.D 行为（defer → no_action 翻译）
       const entry = group[0] as DeferredActionEntry
-      const out: Decision = entry.decision.action === 'defer'
-        ? { ...entry.decision, action: 'no_action' }
-        : entry.decision
+      const out: ActionExecution = entry.execution.action === 'defer'
+        ? { ...entry.execution, action: 'no_action', actionExecutionId: randomUUID() }
+        : entry.execution
       emit(out)
     } else {
       // 多条：合并为单条 notify Decision
-      const merged = createMergedDecision(chatId, group)
+      const merged = createMergedExecution(chatId, group)
       // merged.action === 'notify'（不进入 defer handler；无循环风险）
       emit(merged)
     }
@@ -405,14 +414,15 @@ export function deferredScheduler(ctx: Context, _config: OrcaConfig) {
       deferredStore,
       worldState,
       (decision) => {
-        // try/catch 包裹（ctx.emit 在 Cordis 中不抛错；此处防御）
         try {
-          ctx.emit('orca/decision', decision)
+          const executor = ctx.get('actionExecutor') as { executeAction(input: import('../types/action.js').ActionExecution): Promise<import('../types/action.js').ActionResult> } | undefined
+          if (!executor) return
+          void executor.executeAction({ actionExecutionId: decision.decisionId, action: decision.action, arguments: (() => { try { const v = JSON.parse(decision.reason); return v && typeof v === 'object' ? v : {} } catch { return {} } })(), reason: decision.reason, conversationId: 'orca-main', sourceEventId: decision.eventId, decisionId: decision.decisionId, attentionId: decision.attentionId, ruleId: decision.ruleId, priority: decision.priority, decidedAt: decision.decidedAt }).then((result) => ctx.emit('orca/action-result', result))
         } catch (err) {
           const detail = err instanceof Error ? err.message : String(err)
           ctx.logger.warn(
-            '[deferred-scheduler] emit 异常（不应发生）decisionId=%s: %s',
-            decision.decisionId, detail,
+            '[deferred-scheduler] direct Action execution error action=%s: %s',
+            decision.action, detail,
           )
         }
       },

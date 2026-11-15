@@ -32,6 +32,7 @@ export interface CognitionSession {
   id: string
   /** 关联的 CognitiveRequest.id */
   requestId: string
+  taskId?: string
   /** Session 创建时间 */
   createdAt: number
   /** Cognition 开始时间（startedAt > createdAt）*/
@@ -55,6 +56,8 @@ export interface CognitionSession {
  * 完整版（Phase C+）会扩展为包含 toolResults、intermediateSteps 等。
  */
 export interface WorkingMemory {
+  /** Version of the session context used to build this snapshot. */
+  version: number
   /** 当前认知目标（来自 CognitiveRequest trigger）*/
   goal: string
   /** 观察/中间结果（Phase B：来自 LLM 的原始输出）*/
@@ -79,6 +82,10 @@ export interface CognitionResult {
   cognitionId: string
   /** 关联的 CognitiveRequest.id */
   requestId: string
+  conversationId?: string
+  taskId?: string
+  generation?: number
+  workingMemoryVersion?: number
   /** 结果状态 */
   status: 'completed' | 'failed'
   /** LLM 原始输出（Phase B 为纯文本字符串）*/

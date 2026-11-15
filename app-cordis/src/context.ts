@@ -4,9 +4,8 @@ import type { VisionClient } from './services/vision.js'
 import type { EventBus } from './services/eventBus.js'
 import type { WorldStateService } from './services/worldState.js'
 import type { AttentionEngineService } from './types/attention.js'
-import type { DecisionEngineService } from './types/decision.js'
 import type { ActionExecutorService } from './types/action.js'
-import type { SessionStore } from './session.js'
+import type { SessionStore } from './services/sessionStore.js'
 import type { FeishuMessageEvent, FeishuImageEvent } from './plugins/feishu-channel.js'
 import type { DashboardMessageEvent } from './plugins/input-adapters/dashboard-adapter.js'
 import type { InfoAgentRegistry } from './agents/registry.js'
@@ -16,29 +15,32 @@ import type { InfoRecord } from './agents/types.js'
 import type { OrcaEvent } from './types/event.js'
 import type { WorldState } from './types/worldState.js'
 import type { AttentionItem } from './types/attention.js'
-import type { Decision } from './types/decision.js'
 import type { ActionResult } from './types/action.js'
 import type { ContextAssembler } from './types/context.js'
+import type { ShortTermMemoryService } from './types/short-term-memory.js'
 import type { CognitiveSchedulerService, CognitiveRequest } from './types/cognition.js'
 import type { CognitionCoreService } from './services/cognition-core.js'
 import type { CognitionResult } from './types/cognition-core.js'
-import type { SkillCatalogService, SkillLoaderService } from './types/skill.js'
+import type { SkillCatalogService } from './types/skill.js'
 import type { OrderMcpService } from './services/orderMcp.js'
-import type { ContinuationStateService } from './services/continuationState.js'
 import type { ConversationNext } from './types/conversation.js'
 import type { SendResult } from './types/conversation.js'
+import type { ConversationStore } from './types/orca-domain.js'
+import type { TaskStateService } from './services/taskState.js'
+import type { IntentionStore } from './types/intention.js'
+import type { WorkingMemoryVersions } from './services/workingMemoryVersions.js'
 
 /**
- * CognitionActionIntent —— Phase D Cognition 产生的结构化 action 意图
+ * CognitionAction —— Cognition 产生的结构化 Action 意图
  *
  * 设计原则：
  * - 独立于 legacy DecisionAction，不绑定旧架构枚举
  * - action: 字符串（与 DecisionAction 字符串值暂时兼容）
- * - 未来删除 DecisionEngine 时，只需修改 cognition-output-plugin 内的局部转换函数
+ * - Runtime 元数据由系统生成，不由模型提供
  *
  * Phase D 最小字段：action + reason + attentionId
  */
-export interface CognitionActionIntent {
+export interface CognitionAction {
   /** action 名称字符串（暂时与 DecisionAction 字符串值兼容） */
   action: string
   /** 触发该 action 的原因 */
@@ -68,8 +70,14 @@ export interface CognitionActionIntent {
  * Phase C + D：处理 text/reply / observation / error；Phase D 增加 action 类型
  */
 export interface CognitionOutput {
+  workingMemoryVersion?: number
+  shortTermMemoryVersion?: number
+  intentionIds?: string[]
   cognitionId: string
   requestId: string
+  conversationId: string
+  taskId: string
+  generation: number
   output: string
   /** 'text/reply' | 'observation' | 'error' | 'action' */
   outputType: 'text/reply' | 'observation' | 'error' | 'action'
@@ -84,7 +92,7 @@ export interface CognitionOutput {
   /** Model-generated continuation control for message outputs. */
   continuation?: ConversationNext
   /** Phase D：action 类型输出时的结构化意图（仅 outputType='action' 时存在） */
-  actionIntent?: CognitionActionIntent
+  actionIntent?: CognitionAction
   /** 关联的 AttentionItem IDs（用于追溯触发源）*/
   attentionIds: string[]
   /** Feishu chatId（从 AttentionItem.stateSnapshot 提取，用于路由 reply）*/
@@ -112,13 +120,15 @@ declare module '@deepseek-ai/cordis' {
     eventBus: EventBus
     worldState: WorldStateService
     attention: AttentionEngineService
-    decision: DecisionEngineService
     actionExecutor: ActionExecutorService
     skillCatalog: SkillCatalogService
-    skillLoader: SkillLoaderService
     orderMcp: OrderMcpService
-    continuationState: ContinuationStateService
+    conversationStore: ConversationStore
+    taskState: TaskStateService
+    intentionStore?: IntentionStore
+    workingMemoryVersions?: WorkingMemoryVersions
     contextAssembler: ContextAssembler
+    shortTermMemory: ShortTermMemoryService
     cognitiveScheduler: CognitiveSchedulerService
     cognitionCore: CognitionCoreService
     on(name: string, listener: (...args: any[]) => any, options?: unknown): () => boolean
@@ -134,7 +144,6 @@ declare module '@deepseek-ai/cordis' {
     'orca/event'(event: OrcaEvent): void
     'orca/state_changed'(state: WorldState): void
     'orca/attention'(item: AttentionItem): void
-    'orca/decision'(decision: Decision): void
     'orca/action-result'(result: ActionResult): void
     'orca/cognition-request'(request: CognitiveRequest): void
     'cognition/started'(sessionId: string, requestId: string): void

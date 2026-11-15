@@ -32,9 +32,10 @@
 
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile, statfs } from 'node:fs/promises'
-import { isAbsolute, resolve } from 'node:path'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { basename, extname, isAbsolute, resolve } from 'node:path'
 import { arch, cpus, freemem, hostname, loadavg, platform, totalmem, uptime, userInfo } from 'node:os'
-import type { Decision } from '../types/decision.js'
+import type { ActionExecution } from '../types/action.js'
 import type { OrcaEvent } from '../types/event.js'
 import type {
   ActionExecutorService,
@@ -45,6 +46,7 @@ import type {
   DeferredActionEntry,
   DeferredActionStore,
 } from '../types/action.js'
+import { readLocalDocument } from './document-reader.js'
 
 // ── ActionHandlerRegistry 标准实现 ─────────────────────────────────────
 
@@ -104,11 +106,11 @@ export function createActionHandlerRegistry(): ActionHandlerRegistry {
 class DeferredActionStoreImpl implements DeferredActionStore {
   private entries = new Map<string, DeferredActionEntry>()
 
-  enqueue(decision: Decision): string {
+  enqueue(execution: ActionExecution): string {
     const pendingId = randomUUID()
     this.entries.set(pendingId, {
       pendingId,
-      decision,
+      execution,
       queuedAt: Date.now(),
     })
     return pendingId
@@ -148,27 +150,47 @@ export function createDeferredActionStore(): DeferredActionStore {
 
 // ── ActionResult 构造工具 ──────────────────────────────────────────────
 
-function okResult(decision: Decision, metadata?: Record<string, unknown>): ActionResult {
+function okResult(execution: ActionExecution, metadata?: Record<string, unknown>): ActionResult {
   const r: ActionResult = {
     success: true,
-    action: decision.action,
-    decisionId: decision.decisionId,
-    sourceEventId: decision.eventId,
+    action: execution.action,
+    decisionId: execution.decisionId,
+    sourceEventId: execution.sourceEventId ?? execution.eventId,
     executedAt: Date.now(),
+    conversationId: execution.conversationId,
+    channelSessionId: execution.channelSessionId,
+    taskId: execution.taskId,
+    cognitionId: execution.cognitionId,
+    requestId: execution.requestId,
+    generation: execution.generation,
+    actionExecutionId: execution.actionExecutionId,
+    intentionIds: execution.intentionIds,
   }
   if (metadata) r.metadata = metadata
   return r
 }
 
-function failResult(decision: Decision, error: string): ActionResult {
+function failResult(execution: ActionExecution, error: string): ActionResult {
   return {
     success: false,
-    action: decision.action,
-    decisionId: decision.decisionId,
-    sourceEventId: decision.eventId,
+    action: execution.action,
+    decisionId: execution.decisionId,
+    sourceEventId: execution.sourceEventId ?? execution.eventId,
     error,
     executedAt: Date.now(),
+    conversationId: execution.conversationId,
+    channelSessionId: execution.channelSessionId,
+    taskId: execution.taskId,
+    cognitionId: execution.cognitionId,
+    requestId: execution.requestId,
+    generation: execution.generation,
+    actionExecutionId: execution.actionExecutionId,
+    intentionIds: execution.intentionIds,
   }
+}
+
+function parseDecisionArguments(reason: string): Record<string, unknown> {
+  try { const value = JSON.parse(reason); return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {} } catch { return {} }
 }
 
 // ── 内置 5 个 ActionHandler ────────────────────────────────────────────
@@ -183,7 +205,7 @@ function failResult(decision: Decision, error: string): ActionResult {
 export const noopHandler: ActionHandler = {
   name: 'noop',
   action: 'no_action',
-  async execute(_decision: Decision): Promise<ActionResult> {
+  async execute(_decision: ActionExecution): Promise<ActionResult> {
     return okResult(_decision)
   },
 }
@@ -237,7 +259,8 @@ export function createRememberHandler(ctx: RememberActionContext): ActionHandler
   return {
     name: 'remember',
     action: 'remember',
-    async execute(decision: Decision): Promise<ActionResult> {
+    async execute(decision: ActionExecution): Promise<ActionResult> {
+      const execution = { ...decision, actionExecutionId: decision.actionExecutionId ?? randomUUID(), arguments: decision.arguments ?? parseDecisionArguments(decision.reason), conversationId: decision.conversationId ?? 'orca-main', sourceEventId: decision.sourceEventId ?? decision.eventId }
       try {
         const record = {
           namespace: 'decision-action',
@@ -297,7 +320,7 @@ export function createDeferHandler(ctx: DeferActionContext = {}): ActionHandler 
   return {
     name: 'defer',
     action: 'defer',
-    async execute(decision: Decision): Promise<ActionResult> {
+    async execute(decision: ActionExecution): Promise<ActionResult> {
       try {
         const pendingId = store.enqueue(decision)
         return okResult(decision, { pendingId })
@@ -343,7 +366,7 @@ export function createNotifyStubHandler(ctx: NotifyStubActionContext = {}): Acti
   return {
     name: 'notify-stub',
     action: 'notify',
-    async execute(decision: Decision): Promise<ActionResult> {
+    async execute(decision: ActionExecution): Promise<ActionResult> {
       ctx.logger?.warn(
         '[action:notify] notify handler not configured（Phase 4.B stub）。decisionId=%s ruleId=%s',
         decision.decisionId, decision.ruleId,
@@ -382,7 +405,7 @@ export interface RealActActionContext {
   logger?: { warn(msg: string, ...args: unknown[]): void }
 }
 
-function actionPlan(decision: Decision): ActionPlan {
+function actionPlan(decision: ActionExecution): ActionPlan {
   if (decision.plan) return decision.plan
   if (!decision.reason.trim().startsWith('{')) return {}
   try {
@@ -398,7 +421,7 @@ export function createActHandler(ctx: RealActActionContext): ActionHandler {
   return {
     name: 'act-allowlist',
     action: 'act',
-    async execute(decision: Decision): Promise<ActionResult> {
+    async execute(decision: ActionExecution): Promise<ActionResult> {
       const plan = actionPlan(decision)
       const payload = plan.payload
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return failResult(decision, 'act payload must be an object')
@@ -437,7 +460,7 @@ export function createActStubHandler(ctx: ActActionContext = {}): ActionHandler 
   return {
     name: 'act-stub',
     action: 'act',
-    async execute(decision: Decision): Promise<ActionResult> {
+    async execute(decision: ActionExecution): Promise<ActionResult> {
       ctx.logger?.warn(
         '[action:act] act handler not configured（Phase 4.B 安全 stub；禁止任意 shell）。decisionId=%s ruleId=%s',
         decision.decisionId, decision.ruleId,
@@ -557,7 +580,7 @@ export function createNotifyHandler(ctx: NotifyActionContext): ActionHandler {
   return {
     name: 'notify',
     action: 'notify',
-    async execute(decision: Decision): Promise<ActionResult> {
+    async execute(decision: ActionExecution): Promise<ActionResult> {
       const plan = actionPlan(decision)
       if (plan.urgency === 2 && !ctx.urgency2Enabled) return failResult(decision, 'urgency=2 notification is disabled')
       // 1. eventId 必须存在（state-only 触发没源事件）
@@ -690,7 +713,7 @@ export function createMemoryRememberHandler(ctx: MemoryRememberContext): ActionH
   return {
     name: 'memory.remember',
     action: 'memory.remember',
-    async execute(decision: Decision): Promise<ActionResult> {
+    async execute(decision: ActionExecution): Promise<ActionResult> {
       try {
         const parsed = tryParseRememberReason(decision.reason)
         if (!parsed) {
@@ -754,7 +777,7 @@ export function createMemoryForgetHandler(ctx: MemoryForgetContext): ActionHandl
   return {
     name: 'memory.forget',
     action: 'memory.forget',
-    async execute(decision: Decision): Promise<ActionResult> {
+    async execute(decision: ActionExecution): Promise<ActionResult> {
       try {
         const query = tryParseForgetQuery(decision.reason)
         if (!query) {
@@ -808,7 +831,7 @@ type SystemInfoScope = 'cpu' | 'memory' | 'disk' | 'process' | 'environment'
 export function createSystemInfoHandler(ctx: SystemInfoContext): ActionHandler {
   return {
     name: 'system.info', action: 'system.info',
-    async execute(decision: Decision): Promise<ActionResult> {
+    async execute(decision: ActionExecution): Promise<ActionResult> {
       const scopes = parseSystemInfoScopes(decision.reason)
       if (!scopes) return failResult(decision, `system.info: cannot parse reason: ${decision.reason}`)
       try {
@@ -859,7 +882,8 @@ export function createFilesystemReadHandler(ctx: FilesystemReadContext): ActionH
     name: 'filesystem.read',
     action: 'filesystem.read',
     llmDescription: '读取配置允许的工作区文件。参数 schema：{"path": string, "encoding"?: "utf8"|"base64"}。path 必须位于当前配置的读取根目录内；结果包含 content、size 和 sha256，后续 filesystem.edit 需要使用该 sha256。',
-    async execute(decision: Decision): Promise<ActionResult> {
+    async execute(input: import('../types/action.js').ActionExecution): Promise<ActionResult> {
+      const decision = input
       // 1. 解析 reason JSON
       const params = tryParseReadParams(decision.reason)
       if (!params) {
@@ -911,6 +935,83 @@ export function createFilesystemReadHandler(ctx: FilesystemReadContext): ActionH
         const detail = err instanceof Error ? err.message : String(err)
         ctx.logger?.warn('[action:filesystem.read] 读取失败: path=%s error=%s', normalizedPath, detail)
         return failResult(decision, `filesystem.read failed: ${detail}`)
+      }
+    },
+  }
+}
+
+export interface DocumentReadContext extends FilesystemReadContext {
+  maxBytes?: number
+  maxTextChars?: number
+}
+
+export interface QQFileDownloadContext {
+  downloadRoot: string
+  maxBytes?: number
+  logger?: { info(msg: string, ...args: unknown[]): void; warn(msg: string, ...args: unknown[]): void }
+}
+
+/** Download a QQ attachment only when explicitly enabled and allowlisted. */
+export function createQQFileDownloadHandler(ctx: QQFileDownloadContext): ActionHandler {
+  return {
+    name: 'qq.file.download',
+    action: 'qq.file.download',
+    llmDescription: '下载当前 QQ 消息中的文件到受控目录。参数 schema：{"url": string, "fileName"?: string}。仅处理当前消息提供的 http(s) URL。',
+    async execute(decision: ActionExecution): Promise<ActionResult> {
+      let params: { url?: string; fileName?: string }
+      try { params = JSON.parse(decision.reason) as { url?: string; fileName?: string } } catch { return failResult(decision, 'qq.file.download: reason 必须是 JSON') }
+      if (!params.url) return failResult(decision, 'qq.file.download: url is required')
+      let url: URL
+      try { url = new URL(params.url) } catch { return failResult(decision, 'qq.file.download: invalid URL') }
+      if (!['http:', 'https:'].includes(url.protocol)) return failResult(decision, 'qq.file.download: only http(s) is allowed')
+      let response: Response
+      try { response = await fetch(url, { signal: AbortSignal.timeout(30_000) }) }
+      catch (err) { return failResult(decision, `qq.file.download failed: ${err instanceof Error ? err.message : String(err)}`) }
+      if (!response.ok) return failResult(decision, `qq.file.download failed: HTTP ${response.status}`)
+      const contentLength = Number(response.headers.get('content-length') ?? 0)
+      const maxBytes = ctx.maxBytes ?? 32 * 1024 * 1024
+      if (contentLength > maxBytes) return failResult(decision, 'qq.file.download: file exceeds size limit')
+      const buffer = Buffer.from(await response.arrayBuffer())
+      if (buffer.length > maxBytes) return failResult(decision, 'qq.file.download: file exceeds size limit')
+      const rawName = params.fileName?.trim() || basename(url.pathname) || `qq-file-${Date.now()}`
+      const safeName = basename(rawName).replace(/[^\w.\-\u4e00-\u9fff ]/gu, '_').slice(0, 160) || `qq-file-${Date.now()}`
+      await mkdir(ctx.downloadRoot, { recursive: true })
+      let finalPath = resolve(ctx.downloadRoot, safeName)
+      try { await writeFile(finalPath, buffer, { flag: 'wx' }) }
+      catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+        finalPath = resolve(ctx.downloadRoot, `${Date.now()}-${safeName}`)
+        await writeFile(finalPath, buffer, { flag: 'wx' })
+      }
+      ctx.logger?.info('[action:qq.file.download] 下载完成 path=%s bytes=%d ext=%s', finalPath, buffer.length, extname(finalPath))
+      return okResult(decision, { path: finalPath, fileName: safeName, bytes: buffer.length, sha256: createHash('sha256').update(buffer).digest('hex') })
+    },
+  }
+}
+
+/** Read PDF/DOCX text from the configured local root. */
+export function createDocumentReadHandler(ctx: DocumentReadContext): ActionHandler {
+  return {
+    name: 'document.read',
+    action: 'document.read',
+    llmDescription: '读取允许目录中的本地 PDF 或 DOCX 文本。参数 schema：{"path": string}。只读，不执行文件；路径必须位于配置的读取根目录内。扫描版 PDF 和旧版 .doc 需要先转换或 OCR。',
+    async execute(decision: ActionExecution): Promise<ActionResult> {
+      let params: { path?: string }
+      try { params = JSON.parse(decision.reason) as { path?: string } } catch { return failResult(decision, 'document.read: reason 必须是 JSON') }
+      if (!params.path) return failResult(decision, 'document.read: path is required')
+      const normalizedPath = isAbsolute(params.path) ? params.path : resolve(ctx.allowedRoot, params.path)
+      const normalizedRoot = resolve(ctx.allowedRoot)
+      if (normalizedPath !== normalizedRoot && !normalizedPath.startsWith(normalizedRoot + '\\') && !normalizedPath.startsWith(`${normalizedRoot}/`)) {
+        return failResult(decision, 'document.read: path outside allowed root')
+      }
+      try {
+        const result = await readLocalDocument(normalizedPath, { maxBytes: ctx.maxBytes, maxTextChars: ctx.maxTextChars })
+        ctx.logger?.info('[action:document.read] 读取成功 path=%s format=%s bytes=%d', normalizedPath, result.format, result.bytes)
+        return okResult(decision, { ...result })
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err)
+        ctx.logger?.warn('[action:document.read] 读取失败 path=%s error=%s', normalizedPath, detail)
+        return failResult(decision, `document.read failed: ${detail}`)
       }
     },
   }
@@ -1024,19 +1125,26 @@ export function createActionExecutor(opts: ActionExecutorOptions = {}): ActionEx
     registry,
     deferredStore,
 
-    async execute(decision: Decision): Promise<ActionResult> {
-      const handler = registry.get(decision.action)
-      if (!handler) {
-        // 未知 action / 未注册 handler → 明确错误（不抛）
-        return failResult(decision, `no handler registered for action: ${decision.action}`)
-      }
+    async executeAction(input: import('../types/action.js').ActionExecution): Promise<ActionResult> {
+      const handler = registry.get(input.action)
+      if (!handler) return failResult(input, `no handler registered for action: ${input.action}`)
       try {
-        // handler.execute 内部应捕获自身异常；此处再 catch 一次作为兜底
-        return await handler.execute(decision)
-      } catch (err) {
-        const detail = err instanceof Error ? err.message : String(err)
-        return failResult(decision, `handler ${handler.name} threw: ${detail}`)
-      }
+        const result = await handler.execute(input)
+        return {
+          ...result,
+          intentionIds: input.intentionIds,
+          conversationId: result.conversationId ?? input.conversationId,
+          channelSessionId: result.channelSessionId ?? input.channelSessionId,
+          taskId: result.taskId ?? input.taskId,
+          cognitionId: result.cognitionId ?? input.cognitionId,
+          actionExecutionId: result.actionExecutionId ?? input.actionExecutionId,
+          requestId: result.requestId ?? input.requestId,
+          generation: result.generation ?? input.generation,
+          sourceEventId: result.sourceEventId ?? input.sourceEventId ?? input.eventId,
+          decisionId: result.decisionId ?? input.decisionId,
+          action: result.action ?? input.action,
+        }
+      } catch (err) { return failResult(input, `handler ${handler.name} threw: ${err instanceof Error ? err.message : String(err)}`) }
     },
   }
 }

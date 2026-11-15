@@ -2,6 +2,13 @@
 
 > 提交惯例（见 `guide/decisions.md` D-VER-01~04）：每 commit 升版本（MAJOR/MINOR/PATCH）、写本日志、**同步更新 AGENT.md**、commit message 带版本前缀。本条不参与版本计数。
 
+## v0.8.0（2026-11-14）：版本记录统一与 Phase 4.E 合并通知冒烟恢复
+
+- **版本记录统一**：`package.json` 作为唯一版本来源，自 0.7.1 起按 MINOR 升为 0.8.0（覆盖 0.7.1 后累积的新功能：Phase 4.F Action plans、Phase 6.B MemoryCache、Phase 8.A IntentionStore、Phase 8.B Working Memory 版本校验、全局短期记忆、SnowLuma/NapCat QQ 接入等）；同步修正 README.md 与 AGENT.md 的版本号（原分别停留在 v0.6.4 与 v1.0.0）。
+- **恢复 Phase 4.E 合并通知冒烟**：重建 `scripts/smoke-notify-merged.mjs`（R18.1~R18.7，61/61 PASS），并恢复 `package.json` 中的 `smoke:notify-merged` 脚本；此前该测试被误删，导致 `npm run smoke:all` 引用失效。
+- **清理**：删除无引用的游离文件 `ORCA`、空目录 `data/test-sessions-3dfcd653/`、`data/test-sessions-d2e86d35/`、`report_render/`。
+- 验证：`npm run build`、`npm run typecheck`、`npm run smoke:all` 通过。AGENT.md 已同步。
+
 ## 2026-10-25：Phase 6.B MemoryCache
 
 - `ContextAssembler` 新增局部 MemoryCache，只缓存 `MemoryStore.queryFacts()` 返回的原始 `LongMemoryFact[]`；每个规范化完整 query key 独立缓存，默认 TTL 300000ms。
@@ -2447,3 +2454,66 @@ AttentionItem → orca/attention
 - 增加 `ORCA_FEISHU_ENABLED` 开关；当前设为 `0`，飞书 webhook 不启动。
 - 外部 Push token 保持关闭；瑞幸/麦当劳 MCP 与高德逆地理改为本机直接访问公网 endpoint。
 - 验证：`npm run build`、`npm run smoke:dashboard-runtime`、`node scripts/smoke-runtime-e2e.mjs`、`npm run smoke:conversation-protocol`、`npm run smoke:cognition-conversation`、`node scripts/smoke-im-qq-adapter.mjs` 均通过。
+
+## 2026-11-02 本地启动与重启入口
+
+- `start-cordis.bat` 已切换为纯本地启动：启动前清理旧 Orca 窗口和 8100/8101/8200/11434 监听进程，再构建并启动 Cordis、Dashboard、QQ bridge 和可选本地 Ollama 视觉服务。
+- 删除启动脚本中的 SSH 反向隧道、云服务器端口清理和飞书公网入口步骤；飞书仍由 `ORCA_FEISHU_ENABLED=0` 关闭。
+- 新增根目录 `restart-orca.bat`，调用同一启动入口完成重启；重复打开 `start-cordis.bat` 也会自动清理旧实例后重启。
+- 当前云端 LLM、瑞幸/麦当劳 MCP 与高德逆地理仍保留，由本机 Node 直接访问配置的公网 endpoint，不经过云服务器内网穿透。
+- 本地访问：Dashboard `http://127.0.0.1:8200/dashboard`；QQ bridge 由 `qq-bridge-orca` 本地进程提供入口。
+- 重启清理补强：除窗口标题和端口清理外，启动脚本按当前项目路径匹配 app-cordis 的 tsx/Node 子进程、`qq-bridge-orca` bridge 进程和 Ollama `serve` 进程，并等待旧进程退出；调用 Windows PowerShell 绝对路径，避免精简 PATH 环境漏执行清理。
+
+## 2026-11-02 Skill 动态注入边界收紧
+
+- 删除 CognitionCore 对静态 SkillCatalog 元数据和本地 `skills/*/SKILL.md` 的关键词匹配、加载与 prompt 注入。
+- `SkillCatalog` 现在只从当前 Runtime 的 ActionHandler 注册表动态生成运行时条目；只有带 `llmDescription` 的当前 Action 才可见。
+- Skill ID 统一为 `runtime-action:<action>`，用于当前轮校验；Skill 仍不具备执行权限，ActionExecutor 注册表仍是执行权威。
+- 保留 Dashboard 的运行时目录查询接口，但目录内容只来自当前注册 Action；未注册 Action 或静态文档不会进入 Cognition prompt。
+- 验证：`npm run build`、`npm run smoke:skill`、`npm run smoke:cognition-prompt` 通过。
+
+## 2026-11-02 Cognition 初始 Prompt 精简与自我原则 Action
+
+- 新增只读 Action `orca.self_principles`，由当前 Runtime 注册，返回 Orca 当前加载的身份、任务和行为原则。
+- Cognition 初始 prompt 收敛为：Orca 身份与任务、当前轮步骤、回答原则、输入含义、单 Action 输出规则、动态 Action 描述、TaskState 和 WorkingMemory。
+- 移除实际输出中的实现细节说明、静态 capability discovery 说明、内部组件长篇边界说明和静态 Skill 叙述；具体能力继续只从当前 Runtime Action 清单提供。
+- 验证：`npm run build`、`npm run smoke:cognition-prompt`、`npm run smoke:skill`，并单独执行 `orca.self_principles` handler smoke。
+- 后续收敛：新增 `orca.list_actions` 只读 Action。Cognition 初始 prompt 只注入 `orca.self_principles` 与 `orca.list_actions` 的说明；瑞幸、麦当劳、定位、文件和搜索等具体 Action 需由 `orca.list_actions` 在运行时查询后再进入后续 cognition。旧进程需重启后生效。
+
+## 2026-11-02 ActionResult 原会话路由修复
+
+- 修复 `cognition-output-plugin` 执行 Action 时错误使用模型输出 `messageId` 作为 `sourceEventId` 的问题。
+- 现在优先使用 `actionIntent.eventId`（原始 Dashboard/Feishu 输入事件），并透传 `channelSessionId`、`conversationId`、`taskId`、`cognitionId`。
+- 解决 `orca.list_actions` 等首轮 ActionResult 出现 `sourceEventFound=false`、`replyTarget=none`、Attention `route=none` 的问题。
+- 验证：`npm run build`、`npm run smoke:dashboard-runtime`（10/10）、`npm run smoke:cognition-reliability`（12/12）、`git diff --check` 通过。
+
+## 2026-11-03 QQ bridge WebSocket 鉴权诊断
+
+- SnowLuma `127.0.0.1:3001` 可达，但日志连续出现 `rejected unauthorized WebSocket upgrade`；QQ bridge 的 `ErrorEvent` 根因是 OneBot WebSocket token 不匹配或已失效，不是 Orca Runtime ingest 端点故障。
+- 当前 SnowLuma 配置存在两个 OneBot 账号配置，均使用 3001；本次运行日志对应账号由 SnowLuma 日志标识确认。根 `.env` 的 QQ selfId/token 必须与当前实际运行账号的 WS 配置配对。
+- `qq-bridge-orca/src/bridge.js` 已增强关闭日志：输出 WebSocket close code，并对 4001/401/1008 直接提示更新 `config.json` 或根 `.env` 后重启；不打印 token。
+- 验证：`node --check qq-bridge-orca/src/bridge.js`、`git diff --check` 通过。
+
+## 2026-11-05 本地 PDF/DOCX 读取与 QQ 文件 Action 边界
+
+- 新增 `document.read`：在 `ORCA_FS_READ_ROOT` 内读取 PDF/DOCX，返回正文、格式、大小和截断标记；旧版 `.doc` 与扫描版 PDF 明确失败并提示转换/OCR。
+- 新增 `qq.file.download`：默认不注册，只有 `ORCA_QQ_FILE_ACTION_ENABLED=1` 才进入 Runtime Action 清单；下载目录和大小受环境变量限制，路径使用文件名基名防止目录穿越。
+- QQ bridge 保留 OneBot 文件附件引用，使后续判断可使用 URL/file/path、文件名、发送者和会话元数据。
+- 验证：`npm run build`、`npm run smoke:action`、本地 PDF 提取与路径越界拒绝通过。AGENT.md 已同步。
+
+## 2026-11-04 全局短期记忆与 Cognition 上下文接入
+
+- 新增 `ShortTermMemory` 服务、插件和类型定义，订阅 EventBus 统一事件，确定性维护近期事件、活跃话题、开放任务、状态提示和待关注事项。
+- 短期记忆设置 7 天 TTL、事件/话题/任务容量上限和 Prompt 字符预算；过期或超限内容按时间与预算裁剪，避免无限累积。
+- QQ、飞书等入口可共同影响全局短期认知；原始消息继续由 `ConversationStore` 按 `channelSessionId` 保存，短期记忆不覆盖原文，也不写入 Long Memory。
+- CognitionCore 每轮读取最多 5000 字符的短期记忆快照，并与当前通道近期原始消息、TaskState、WorkingMemory 一起构建上下文。
+- 验证：`npm run build` 通过；短期记忆行为冒烟覆盖 QQ + 飞书事件、话题、任务和用户状态提取；`git diff --check` 通过。
+- 当前限制：话题抽取采用轻量规则，跨渠道同义话题合并、精细任务状态机、Scheduler 延迟合并和 processing/reply 状态闭环仍待后续实现。
+- AGENT.md 已同步。
+## 2026-11-05 QQ 代理语义与白板/人格文件模式
+
+- `ORCA_PERSONA_FILE` 未配置时使用白板模式，CognitionCore 和旧 Agent 链路不再注入内置默认人格；配置后只读取 UTF-8 人格文件（32 KiB 上限）。
+- `orca.self_principles` 返回当前 native/persona 状态及已加载的自我说明。
+- QQ Attention 明确标记“这是发给用户的 QQ 消息，Orca 只是用户的沟通代理”；CognitionCore 继续保留发送者、群聊/私聊和引用语义。
+- QQ bridge 副本收缩为 SnowLuma WebSocket → Orca Runtime ingest 传输层，移除未被 `src/bridge.js` 使用的 DSH、角色卡、MCP、贴图、语音、搜索、控制台和旧测试文件。
+- 验证：`npm run build`、`smoke:cognition-prompt`、`smoke:persona`、`smoke:action`、`smoke:dashboard-runtime`、`smoke:cognition-reliability`、`smoke:attention`、`smoke:snowluma-qq`、`node --check qq-bridge-orca/src/bridge.js` 通过；QQ ingest smoke 需本地 Dashboard `8200` 服务运行。

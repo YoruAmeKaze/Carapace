@@ -1390,6 +1390,81 @@ Memory → Attention：
   AttentionEngine → DecisionEngine → ActionExecutor
 ```
 
+### D-ORCA-23: 唯一主体对话与三层记忆（2026-10-27）
+
+**背景**：Runtime 同时存在直答 Agent、legacy Decision 和 Cognition 输出链路，通道会话也被错误地当作任务主键。
+
+**最终决定**：`conversationId=orca-main` 是唯一逻辑主体；`channelSessionId` 仅做路由。ConversationStore、TaskState、MemoryStore 分别负责近期原文、任务过程、长期事实。每轮 Cognition 只能产生一个 `CognitionDecision`，发送成功后才追加助手消息并继续认知。
+
+**放弃方案**：继续把 EventBus 滑动窗口当聊天历史、按通道复制完整任务状态、让 ActionResult 自动成为聊天消息、保留多套等价输出协议。
+
+**迁移影响**：新增 canonical domain types、ConversationStore 和 TaskState service；旧 Agent/DecisionEngine/ContinuationState 暂保留在迁移边界，后续删除前必须迁移测试和发送确认逻辑。
+
+**后续限制**：首期单 active task、串行 cognition；持久化 ConversationStore 和跨进程 exactly-once 发送仍未实现。
+
+### D-ORCA-24: Runtime 唯一普通文本响应与 ConversationStore JSONL（2026-10-27）
+
+**背景**：Legacy Agent 与 Runtime 共享 `feishu/message` 订阅，且近期对话只在内存中保存。
+
+**最终决定**：Runtime 启用时 Agent 跳过普通文本处理，Runtime 关闭时才启用 Legacy Agent。ConversationStore 采用现有 JSONL 风格持久化，并在启动时恢复近期记录；写入仍以 messageId/idempotencyKey 幂等。
+
+**迁移影响**：普通文本不再由 Agent 发送；删除、查询等旧 Agent 行为在 Runtime 模式必须由 Cognition/Action 路径承担。DecisionEngine 和 ContinuationState 尚未删除。
+
+**后续限制**：JSONL 写入为同步追加，跨进程 exactly-once 和任务状态重启恢复仍未实现。
+
+### D-ORCA-25: TaskState 重启策略与 Action 追踪边界（2026-10-27）
+
+**最终决定**：TaskState 不恢复 active task。进程重启时未持久化的 active task 视为中断，新的用户输入创建新的 taskId；ConversationStore 仍从 JSONL 恢复已确认消息。ActionResult 在 ActionExecutor 出口补齐 conversationId、channelSessionId、taskId、actionExecutionId，旧 handler 继续通过局部 Decision 适配入口执行。
+
+**原因**：外部 Action 可能已执行但本地进程未记录结果，自动恢复会造成重复副作用。当前阶段优先保证不重复执行和可解释终止。
+
+**限制**：Action handler 的完整输入协议迁移和 DecisionEngine 删除需要后续逐个迁移 handler 与测试。
+
+### D-ORCA-26: ActionExecution 统一入口与 ContinuationState 删除（2026-10-27）
+
+**最终决定**：ActionExecutor 在唯一执行入口创建 `ActionExecution`，生成 `actionExecutionId`、解析 arguments，并注入主体、通道、任务和来源字段；旧 Handler 暂通过结构兼容接收该上下文。`ContinuationState` 文件已删除，TaskState 是唯一短期任务状态来源。
+
+**迁移影响**：旧 `Decision` 仍作为 ActionExecutor 外部兼容入口，ActionResult 在出口保留统一追踪字段。DecisionEngine、CognitionActionIntent 转换和 Handler 的纯 ActionExecution 签名迁移仍需单独完成。
+
+**限制**：现有 deferred/legacy smoke 仍验证 `orca/decision` 事件，因此本轮不删除 DecisionEngine，避免改变已验证的旧主动任务路径。
+
+### D-ORCA-27: Cognition Action 直达 ActionExecutor（2026-10-27）
+
+**最终决定**：`CognitionOutput` 产生的 Action 直接调用 ActionExecutor 并发布 `orca/action-result`；不再经过 `CognitionActionIntent → orca/decision → DecisionEngine`。`orca/decision` 仅保留给 deferred 和主动任务兼容链路。
+
+**迁移影响**：普通 Cognition Action 已脱离 DecisionEngine；旧 Decision 仍保留给非 Cognition 的主动任务路径，待该路径迁移后再删除。
+
+### D-ORCA-28: ActionExecutor 统一 ActionExecution 入口（2026-10-27）
+
+**最终决定**：ActionExecutor 提供 `executeAction(ActionExecution)`。CognitionOutput 使用该入口直接执行 Action；旧 `execute(Decision)` 仅服务 deferred/主动任务兼容路径。ActionExecution 在入口生成 actionExecutionId 并携带 conversation、channel、task、cognition、request 和 generation。
+
+**限制**：DeferredScheduler 和既有 handler 测试仍使用 `orca/decision`/Decision，因此 DecisionEngine 暂时保留。后续迁移 deferred 输入后才能删除旧 Decision 协议。
+
+### D-ORCA-29: Handler ActionExecution 类型迁移（2026-10-27）
+
+**进展**：内置、能力、位置、点餐 MCP、Windows-MCP Handler 的接口已经统一为 `ActionExecution`；旧 Decision 字段只作为执行上下文中的追踪字段保留。
+
+**验证**：build、Action 92/92、Notify 54/54、Phase 4.F 均通过。
+
+**剩余**：删除 ActionExecutor 的旧 `execute(Decision)` 入口、迁移测试构造器和删除 DecisionEngine，需要继续处理 deferred 旧数据结构和旧事件测试。
+
+### D-ORCA-30: 持续认知、意图记忆与 JE V 边界（2026-11-07）
+
+**背景**：近期设计讨论要求 Orca 更接近持续存在的认知主体：持续感知、动态 Working Memory、用户和 Orca 自主形成的意图、时间/事件/上下文触发，以及认知进行中对新信息的低成本吸收。单纯“每条消息取消并重启 LLM”会造成重复 Token 消耗，也不符合文字对话中的连续表达。
+
+**最终决定**：
+
+1. 外部输入先进入 EventBus、WorldState/短期状态和 Attention；持续接收不等于持续调用 LLM。
+2. 普通新消息默认更新 Working Memory 并形成认知债务，不无条件取消当前 Cognition；高优先级抢占需由 Scheduler 明确判定。
+3. 引入 `Intention` 作为后续最小领域契约，支持 `goal/origin/trigger/status/context/nextStep/progress/expiry`，覆盖等待用户补充、稍后继续、时间触发、事件触发和自主后续目标。
+4. AttentionEngine 继续保持规则评估边界；意图生命周期和重新激活由 Intention Store + Scheduler 协作完成，不能把 Attention 规则直接升级成 Action 决策器。
+5. 先用确定性合并、版本快照、认知债务和恢复测试验证闭环，暂不引入独立 JE V 模型。后续若引入，JE V 只输出结构化判断，Scheduler 保留最终调度权。
+6. 复用现有 EventBus、ShortTermMemory、TaskState、ConversationStore、CognitionCore 和 ActionExecutor，不新增平行 Manager 或第二执行器。
+
+**当前差距**：`AttentionEngine` 仍是一次性 `AttentionInput -> AttentionItem[]` 规则引擎；`CognitiveScheduler` 仍是空闲即触发的 Phase A pending 队列；`ShortTermMemory` 有限快照可用，独立意图存储、前瞻触发、上下文版本提交和跨认知恢复尚未完成。
+
+**后续验收**：意图状态转移可测试；短消息突发只产生受控认知次数；运行中输入不会丢失；迟到结果不能覆盖新版本；无新消息时可由时间/事件/意图触发一次认知；JE V 未配置时链路仍完整可用。
+
 ### D-AGENT-22: Cordis DI 边界冻结（2026-09-08，v1.8.0 hotfix）
 
 **议题**：ContextAssembler 在顶层 `ctx.get('infoStore')` 抢 Service Locator 时机失败，导致 agent fiber 永远 INACTIVE，飞书消息链路整个不通。
@@ -1426,3 +1501,9 @@ const x = ctx.get('infoStore')   // ← undefined，永远
 - `tsc --noEmit` 通过
 - 启动端口 8100/8101/8200 listen 成功
 - infoAgents（L.374）→ ContextAssembler（L.377）依赖注入顺序正确
+
+### D-ORCA-31: Prompt 表达边界（2026-11-13）
+
+**最终决定**：Prompt 中不得加入示例，不得加入括号补充说明。规则必须使用直接、抽象、可执行的表述。输出协议只保留运行时必需的格式约束，不通过示例引导模型。
+
+**消息通知边界**：Orca 只向当前用户传达与其直接相关且确有用户可见必要性的内容。外部聊天中其他人的聊天内容不得转述、摘要或主动通知；无法确认直接关系时使用 `no_action`。

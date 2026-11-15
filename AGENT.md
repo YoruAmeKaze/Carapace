@@ -1,6 +1,6 @@
 # Project Orca — Agent 启动上下文（AGENT.md）
 
-> **给新会话/新代理的启动引导**：开工前先通读本文档，再按需深读具体文件。本文档是当前代码（**app-cordis v1.0.0 + Phase A+B + 点餐只读 MCP MVP**）+ 设计稿（**Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/orca-memory-quality-design.md**）的权威快照。
+> **给新会话/新代理的启动引导**：开工前先通读本文档，再按需深读具体文件。本文档是当前代码（**app-cordis v0.8.0 + Phase 8.B + 点餐只读 MCP MVP**）+ 设计稿（**Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/orca-memory-quality-design.md**）的权威快照。
 > 与 `README.md`（对外概述）、`dev-log.md`（历史日志）、`TODO.md`（待办）配合使用；冲突时**以本文档 + 源码为准**。
 > **维护规则（硬性，见 `guide/decisions.md` D-VER-04）**：每次代码有实质变更（新机制、版本升级），**提交前必须同步本文档**——改目录结构/机制/配置键/版本号/待办中任一项即必改对应板块；dev-log 条目末尾标注"AGENT.md 已同步"。代码改了但本文档停在旧状态 = 违规提交。
 
@@ -17,6 +17,8 @@
 ---
 
 ## 0. 一句话定位
+
+> 运行时目标：唯一 `conversationId=orca-main`；`channelSessionId` 仅作通道路由。近期消息进入 ConversationStore，任务过程进入 TaskState，长期事实进入 MemoryStore。EventBus 不承担聊天历史。
 
 **通过飞书聊天的本地桌面 AI 助手**（"全向性室内控制代理"）。给 Orca 发飞书消息，它帮你识别食物热量、查询记录、闲聊；底层是持续感知的 Runtime（事件流 + 世界状态 + 注意力系统，为主动提醒打基础）。人设：平级称呼（叫"你"）+ 语气"淡淡死感"（平静简短、可靠不煽情、不用 emoji）。跑在用户 Windows 笔记本上，`app-cordis/`（Cordis/TypeScript）为**唯一主线**，Python 版已删除。
 
@@ -41,7 +43,7 @@ npm start                         # node dist/index.js；或 npm run dev（tsx w
 
 ---
 
-## 2. 当前架构（app-cordis v1.0.0 + Phase A+B）
+## 2. 当前架构（app-cordis v0.8.0 + Phase 8.B）
 
 ```
 飞书 webhook → feishu-channel（ctx.emit feishu/message + feishu/image，p2p/群聊带 chat_id）
@@ -56,7 +58,8 @@ npm start                         # node dist/index.js；或 npm run dev（tsx w
         → AttentionEngine（Phase 3：规则评估 → dedup → throttle）→ emit 'orca/attention'
           ┌─ DecisionEngine（Phase 4.A：向后兼容，AttentionItem → Decision）→ emit 'orca/decision'
           └─ CognitiveScheduler（Phase A：enqueue → pendingAttentions → emit 'orca/cognition-request'）
-            → CognitionCore（Phase B：消费 orca/cognition-request → 创建 CognitionSession → 发 cognition/started → 受控技能发现/Action bounded loop → LLM.chat() → 发 cognition/completed/failed）
+            → ShortTermMemory（事件驱动的近期事件/话题/任务/状态快照，容量与 TTL 受限）
+            → CognitionCore（消费 orca/cognition-request → 创建 CognitionSession → 读取 ShortTermMemory + 当前会话原文 → 受控 Action loop → LLM.chat() → 发 cognition/completed/failed）
         → ActionExecutor（Phase 4.B + 4.D + Phase 5.2：registry + builtin handlers + deferred store + scheduler consume + memory.remember/forget）→ emit 'orca/action-result'
         → order-mcp-actions（独立瑞幸 / 麦当劳官方 MCP 只读 ActionHandler；schema 动态核验；默认关闭；不注册任何写操作）
         → NotifyHandler（Phase 4.C：EventBus.get(id) 反查 → FeishuClient.sendToChat）
@@ -91,15 +94,15 @@ app-cordis/                    # ★ Cordis/TypeScript 版（唯一主线）
 │   │   ├── index.ts           # 入口：loadEnv → Context → 插件装配
 │   │   ├── config.ts          # .env 加载（根 .env + app-cordis/.env 覆盖）；全部配置键
 │   │   ├── persona.ts         # 可切换语言表现（ORCA_PERSONA_ID）；固定身份见 resources/self-profile.md
-│   │   ├── context.ts         # Cordis Context 类型增强（feishu/llm/vision/sessions/info*/eventBus/worldState/attention/decision）
-│   │   ├── session.ts         # SessionStore：内存会话
+│   │   ├── context.ts         # Cordis Context 类型增强（feishu/llm/vision/sessions/info*/eventBus/worldState/attention/cognition/action）
+│   │   ├── services/sessionStore.ts # Legacy Agent 兼容会话存储；Runtime 主链使用 ConversationStore
 │   │   ├── agents/            # 信息获取框架：types/registry（闭集）/store（档案室 JSONL）/executor（Pull）/router（R0+R1）/builtins/food-log.ts（food-agent）
-│   │   ├── services/          # feishu / llm（DeepSeek）/ vision（Qwen VL）/ eventBus / worldState / attention / attention-config / decision / action / orderMcp（瑞幸、麦当劳独立只读 MCP）/ skillCatalog（闭集 SkillCatalog + SkillLoader）/ windowsMcp（只读 MCP adapter）/ memoryStore（Phase 5.0）/ episodeEngine（Phase 5.1）/ reflectionEngine（Phase 5.3）/ scheduledRuleRegistry（Phase 7.1B）
-│   │   ├── plugins/           # feishu-channel / agent / info-agents / info-receiver / image-router / food-image / dashboard（legacy UI + Frontend-facing Runtime API）/ orca-runtime / world-state-updater / attention-engine / decision-engine / action-executor / order-mcp-actions（只读 MCP handlers）/ windows-mcp-actions（只读桌面 handlers）/ episode-engine（Phase 5.1）/ reflection-engine（Phase 5.3）/ scheduled-rule-registry（Phase 7.1B）/ input-adapters/{feishu,dashboard,pc,calendar,phone,scheduler}-adapter
-│   │   ├── types/             # event.ts（OrcaEvent）/ runtime-presentation.ts（stable Frontend contract）/ worldState.ts / attention.ts / decision.ts / action.ts / category.ts（受控分类词表）/ skill.ts（SkillCatalog/SkillLoader 接口）/ memory.ts（Phase 5.0+5.1：LongMemoryFact / MemoryCandidate / AuditEvent / ForgetMarker / Episode / MemoryStore 接口）/ runtime-adapter.ts（Phase 7.1A）/ scheduled-rule.ts（Phase 7.1B）
+│   │   ├── services/          # feishu / llm（DeepSeek）/ vision（Qwen VL）/ eventBus / worldState / attention / action / conversationStore / taskState / shortTermMemory / orderMcp / skillCatalog / windowsMcp / memoryStore（Phase 5.0）/ episodeEngine（Phase 5.1）/ reflectionEngine（Phase 5.3）/ scheduledRuleRegistry（Phase 7.1B）
+│   │   ├── plugins/           # feishu-channel / agent / info-agents / info-receiver / image-router / food-image / dashboard / orca-runtime / short-term-memory / world-state-updater / attention-engine / action-executor / order-mcp-actions / windows-mcp-actions / episode-engine / reflection-engine / scheduled-rule-registry / input-adapters/{feishu,dashboard,pc,calendar,phone,scheduler}-adapter
+│   │   ├── types/             # event.ts（OrcaEvent）/ runtime-presentation.ts / worldState.ts / attention.ts / action.ts / orca-domain.ts（ConversationStore + TaskState）/ short-term-memory.ts / category.ts / skill.ts / memory.ts / runtime-adapter.ts / scheduled-rule.ts
 │   │   ├── rules/scheduled/   # briefing.ts / reflection.ts（Phase 7.1B deterministic rules）
 │   │   └── data/              # records/ 档案室 JSONL + images/ 图片落盘（gitignore）
-│   └── scripts/               # smoke-info-agent / smoke-world-state / smoke-attention / smoke-cognitive-scheduler（Phase A） / smoke-cognition-core（Phase B） / smoke-decision / smoke-action / smoke-order-mcp / verify-order-mcp-live（只读真实服务核验） / smoke-skill / smoke-windows-mcp / smoke-memory-category / smoke-memory（Phase 5.0） / smoke-episode（Phase 5.1） / smoke-memory-handler（Phase 5.2） / smoke-reflection（Phase 5.3） / smoke-d-agent-18（Phase 5.3.1） / smoke-memory-attention（Phase 5.4.A） / smoke-memory-event-bridge（Phase 5.4.B） / smoke-scheduled-rule-registry（Phase 7.1B） / smoke-briefing-rule（Phase 7.1B） / smoke-reflection-rule（Phase 7.1B） / smoke-reminder-rule（Phase 7.1B） / recognize-food / list-food
+│   └── scripts/               # 当前 smoke-*、verify-order-mcp-live、recognize-food、list-food
 guide/                         # 设计文档（memory-pack / decisions / orca-cordis-migration-plan / orca-info-agent-framework / orca-iphone-channel）
 skills/order-food/SKILL.md    # 瑞幸 / 麦当劳中国点餐 Skill：只读 MVP 已接入 ActionExecutor；写操作未开放
 skills/system-info/SKILL.md  # system.info 只读系统快照说明
@@ -124,13 +127,16 @@ dev-log.md / TODO.md / README.md
 - **档案室**（D-AGENT-09/11/12）：append-only + supersedes 更正、软删/整夹清空 + ttl 清理、pending 待汇报队列
 
 ### 4.3 Persistent Context Runtime
+- **Working Memory 版本校验（Phase 8.B）**：`services/workingMemoryVersions.ts` 按通道会话跟踪调度输入版本，ShortTermMemory 跟踪同会话增量；CognitionCore 在模型结果提交前校验版本、任务快照及请求所有权，过期结果不输出消息或 Action，发送完成后的续发也检查版本。当前仍保留既有新消息抢占策略，未实现认知债务和优先级调度。测试：`npm run smoke:working-memory-version`。
+- **IntentionStore（Phase 8.A）**：`services/intentionStore.ts` 提供 JSONL 日志、快照、压缩与重启恢复；`ORCA_INTENTION_ENABLED`、`ORCA_INTENTION_DIR`、`ORCA_INTENTION_TTL_MS` 和 `ORCA_INTENTION_COMPACT_THRESHOLD` 控制配置。调度器唤醒到期意图并将需确认操作置为 `pending_confirm`，五分钟超时或意图过期后取消；Action 执行结果通过 `intentionIds` 回连，成功完成后 resolve，失败或无法执行时 defer。确认投递和批准仍保持 fail-closed，因为当前 Feishu webhook、Dashboard 会话和 QQ 入口都没有可验证的用户身份及完整批准授权链路。测试：`npm run smoke:intention`。
 - **EventBus**（services/eventBus.ts）：内存 pub/sub + 滑动窗口（默认 200）；与 `ctx.emit/on` 共存（不替代）；异步 setImmediate 派发不阻塞；handler 异常隔离
 - **WorldState**（services/worldState.ts + plugins/world-state-updater.ts）：4 块（user/device/time/extensions）；reducer 注册表 key = `${source}:${type}`；字段级变化检测才 emit `'orca/state_changed'`；time tick 推导 away（仅 awake→away 单向，严格 30min）
 - **Attention**（services/attention.ts + plugins/attention-engine.ts，Phase 3）：纯规则评估（当前 8 条内置规则，含用户消息和 ActionResult 规则）→ dedup（窗口去重）→ throttle（source cooldown + hourly cap）→ emit `'orca/attention'`；**rule-registry**：Engine 与规则解耦，支持热更新
-- **Decision**（services/decision.ts + plugins/decision-engine.ts，Phase 4.A）：**纯决策层**——AttentionItem → Decision 1:1 映射；不重新判断 priority / 不重新评估 Attention 规则 / 不执行 action / 不持久化；emit `'orca/decision'`。AttentionItem 新增 `id: string`（randomUUID，Decision back-trace 用）。
+- **Cognition 调度与执行**（cognitive-scheduler + cognition-core + cognition-output）：AttentionItem → CognitionRequest → CognitionOutput；Action 输出直接进入 ActionExecutor，Runtime 主链不再挂载旧 DecisionEngine。
 - **Action**（services/action.ts + plugins/action-executor.ts + plugins/deferred-scheduler.ts，Phase 4.B + 4.C + 4.D + 4.E）：**执行层**——Decision → ActionResult 1:1；ActionHandlerRegistry 索引 handler；内置 handler（noop/remember/defer/notify-stub/act-stub）+ Phase 4.C 真实 notify handler（依赖 EventBus.get + FeishuClient.sendToChat）+ DeferredActionStore（仅 in-memory；Phase 4.D 增加 `consume(pendingId)` 原子删除）；emit `'orca/action-result'`。**关键安全约束**：act handler 默认 stub，禁止任意 shell / JS / 插件调用；ORCA_ACTION_ENABLED 默认 false。Phase 4.D：deferredScheduler plugin 每 30s tick 一次；user.status in {busy, sleeping} 时保留 pending；awake/away 时 consume pending + emit 'orca/decision'（defer 翻译为 no_action 防循环）。**Phase 4.E：chatId 分组合并**——同 chatId 多条 pending 合并为单条 notify Decision（`MERGED_DECISION_RULE_ID='deferred-merged'`，priority 取最高，reason 多行摘要含 `- [source] priority: reason`，`MAX_MERGED_ITEMS=5` 超出 truncate）；单条 pending 保持原 Decision 语义；无 eventBus / 无法反查 chatId 的 entry 单独 emit（不误合并）。
 - **Memory**（services/memoryStore.ts + types/memory.ts，Phase 5.0）：**LongMemory mutation authority**——所有 LongMemory 写必须经过 MemoryStore，不允许 Reflection 直接修改 JSONL 或 in-memory 对象。持久化：JSONL（long.jsonl / candidates.jsonl / markers.jsonl / audit.jsonl / episodes.jsonl）+ 内存 Map 索引（同 D-AGENT-09 JsonlInfoRecordStore 模式，lazy load on first access）。`upsertFact`：identity=(type, subject)，同 identity 原地更新不创建新 id。`supersedeFact`/`mergeFacts`/`compressFactEvidence`：所有写操作产生 AuditEvent。`forgetFact`：**forget operation is owned and orchestrated by MemoryStore; marker creation and fact purge are performed within the MemoryStore operation**（注意：JSONL 是按顺序写的，并非数据库级 transaction；写入顺序固定为 createForgetMarker → persistFact → rejectCandidates → appendAudit，已尽量减少不一致窗口）。`createForgetMarker`：幂等，相同 type+subject 返回已有 marker（fingerprint = sha256(salt + lower(subject)).slice(0,16)）。`queryAudit`：never exposes value content（prevValue/newValue 字段不存在）。Candidate API：`appendCandidate` / `queryCandidates` / `promoteCandidate` / `rejectCandidate` / `expireCandidates`。**Episode API（Phase 5.1）**：`appendEpisode` / `queryEpisodes` / `getTodayEpisodes` / `getRecentEpisodes` / `pruneExpiredEpisodes`。**Privacy API（Phase 5.3）**：`isSubjectSuppressed(subject)` — subject-only ForgetMarker 抑制检查（不依赖 type），作为 ReflectionEngine 的 privacy gate。`isSuppressed(type, subject)` 保留为 type-scoped 检查。**配置**：`ORCA_MEMORY_DIR`（默认 `appRoot/data/memory`）、`ORCA_MEMORY_SALT`（**必须稳定**，否则 restart 后 fingerprint 不一致导致 ForgetMarker 失效）、`ORCA_MEMORY_MAX_ACTIVE_FACTS`、`ORCA_MEMORY_PROMOTE_THRESHOLD`。
 - **EpisodeEngine**（services/episodeEngine.ts + plugins/episode-engine.ts，Phase 5.1）：**Short Memory 生成引擎**——监听 EventBus 事件和 WorldState 变化，生成 Episode 写入 MemoryStore。两类 Episode（确定性规则，无 LLM）：`message.burst`（同 sender 在 90s 内发送 ≥3 条消息，产生一条摘要 Episode，sourceEventIds 保留全部消息 id）和 `state.transition`（WorldState user.status 状态转换，如 away→active / sleeping→active，产生一条摘要 Episode，importance=high 当 sleeping→active/busy）。Burst 追踪：内存 Map（senderId → session），session 达到阈值后标记 done 防止重复生成；session 计数满后重置（下一个 burst 可重新计数）。`episodeEnginePlugin` 订阅 `orca/event`（EventBus）和 `orca/state_changed`（WorldState），挂载在 Runtime 之后。
+- **全局短期记忆与 Working Memory 注入（2026-11-04）**：新增 `services/shortTermMemory.ts`、`plugins/short-term-memory.ts` 与 `types/short-term-memory.ts`。插件订阅 EventBus 的统一消息事件，在无 LLM 的情况下维护有上限、7 天 TTL 的近期事件、活跃话题、开放任务、状态提示和待关注事项；`im.message.sent` 不作为用户记忆输入。CognitionCore 每轮读取最多 5000 字符的短期记忆快照，并与当前 `channelSessionId` 的 ConversationStore 原文共同构建 Prompt。短期记忆只组织近期理解，不覆盖原始消息，也不替代 MemoryStore；ConversationStore 继续保存跨渠道隔离的原始会话，TaskState 继续保存任务过程。
 - **system.info（Phase E，2026-09-14）**：新增只读系统环境 ActionHandler，直接注册到 ActionExecutor；通过 Node os/statfs API 返回 cpu/memory/disk/process/environment，参数复用 Decision.reason（可选 scope 数组），不执行 shell、不修改 WorldState；由 filesystem.readRoot 作为磁盘查询路径。
 - **Dashboard Runtime 输入（2026-09-20）**：新增 `plugins/input-adapters/dashboard-adapter.ts`，将 `dashboard/message` 翻译为 `dashboard:message` OrcaEvent；Dashboard HTTP 端点不再直接依赖 EventBus。新增 `dashboard-message` AttentionRule，Runtime 开启时由 CognitionCore 处理并通过 `orca:dashboard-reply` 回 Dashboard SSE；legacy Runtime 关闭时保留原 Dashboard Agent 路径。Dashboard 消息不伪装为 Feishu，不新增 WorldState reducer。
 - **Persona 解耦（2026-10-26）**：`resources/self-profile.md` 保持 Orca 固定身份资料；`src/persona.ts` 仅承载语言表现、语气和表达风格，并通过 `ORCA_PERSONA_ID` 选择。`plugins/agent.ts` 与 `services/cognition-core.ts` 继续共享该语言表现入口；能力、Action、权限和输出协议仍由各自 Runtime prompt 区块负责。切换语言表现不修改身份或执行边界。
@@ -138,7 +144,8 @@ dev-log.md / TODO.md / README.md
 - **受控技能与有限 ReAct（D-REACT-01，2026-10-12）**：`SkillCatalog` 只检索已注册闭集技能，`SkillLoader` 只读取受控 `SKILL.md`；CognitionCore 将候选摘要/说明、JSON Action 意图和兼容 `/act` 解析接入同一条 `Decision → ActionExecutor` 链路。每次 cognition 最多 4 轮、2 分钟、同一 Action 2 次；ActionResult 只进入当前 WorkingMemory。`no_action` 是正式 Action，模型在判断无需回应时只输出 `/act:no_action:reason`，不得用“嗯/哦/收到”等占位回复。写操作确认闭环仍未开放。
 - **Memory 与技能分类（D-ORG-01，2026-10-12 实现）**：`types/category.ts` 提供受控分类词表和 `uncategorized` 兼容；Memory 分类是可选元数据，不能改变 `(type, subject)` identity、forget fingerprint、审计或写入权威。Dashboard 通过 `/api/runtime/skills` 提供只读技能目录。
 - **Windows-MCP 只读适配器（D-WIN-01）**：`services/windowsMcp.ts` 使用 Streamable HTTP/Bearer 连接，`plugins/windows-mcp-actions.ts` 仅注册 Screenshot、Snapshot、DisplayInventory、ControlStatus 四个只读 Action。客户端 allowlist、`readOnlyHint`、schema、超时和返回结构均校验失败即停止；图片只做当前请求摘要，不落盘、不写 Memory，适配器默认关闭。
-- **ActionHandler（Phase 5.2）**（services/action.ts + plugins/action-executor.ts）：两个新增 handler——`memory.remember`（`Decision.reason` 解析 JSON → `MemoryStore.upsertFact(source='user-explicit')`，upsert 语义同 Phase 5.0）和 `memory.forget`（`Decision.reason` 解析 JSON → `MemoryStore.forgetByQuery`，forget 操作由 MemoryStore own 和 orchestrate：marker 创建与 fact 清除都在 MemoryStore 操作内完成，**禁止 handler 直接调用 createForgetMarker**）。`forgetByQuery` 返回删除数量（0 也为 success=true）；`memory.remember/forget` 注册到 `ActionExecutor.registry`，通过 `ctx.on('orca/decision')` 事件流驱动。
+- **ActionHandler（Phase 5.2）**（services/action.ts + plugins/action-executor.ts）：`memory.remember` 和 `memory.forget` 均经 `ActionExecution.arguments/reason` 解析后调用 `MemoryStore`；forget 操作由 MemoryStore own 和 orchestrate，禁止 handler 直接调用 `createForgetMarker`。两者注册到 `ActionExecutor.registry`，Cognition Action 与 deferred 兼容输入最终都汇入 `executeAction()`。
+- **本地文档与 QQ 文件（2026-11-05）**：`document.read` 读取 `ORCA_FS_READ_ROOT` 内的 PDF/DOCX 文本，限制大小并返回截断标记；旧版 `.doc` 和扫描版 PDF 需转换/OCR。`qq.file.download` 只在 `ORCA_QQ_FILE_ACTION_ENABLED=1` 时注册，默认不进入模型 Action 清单；下载目录和大小由 `ORCA_QQ_FILE_DOWNLOAD_ROOT` / `ORCA_QQ_FILE_MAX_BYTES` 控制。QQ OneBot 信封保留附件引用，供后续下载判断使用。
 - **ActionResult 来源与 no_action 边界（2026-10-13）**：`okResult`/`failResult` 以及 executor 兜底错误统一透传 `sourceEventId=Decision.eventId`，保证执行结果可追溯到原始事件。`orca/action-result` 仍保留 no_action 结果供执行层观察，但 ActionExecutor 的 EventBus bridge 跳过 `action === 'no_action'`，不将无副作用终点伪装成需要 Cognition 继续处理的工具结果。
 - **ReflectionEngine（Phase 5.3）**（services/reflectionEngine.ts + plugins/reflection-engine.ts）：**deterministic rule-based Reflection**——读取最近 Episode，运行确定性 pattern → 生成 MemoryCandidate → 检查 subject-only ForgetMarker privacy gate + user-explicit fact 冲突 → 在 confidence 阈值以上调用 `MemoryStore.promoteCandidate`。Rule A：同一 sender 在最近 30 条 Episode 中出现 ≥3 次 `message.burst` → candidate (type=`behavioral_pattern`, subject=sender, value=`high_burst_frequency`)。confidence 公式：count=3→0.70, count=4→0.75, count=5→0.80, count=6+→min(0.85+(count-6)*0.05, 0.95)。proposer ≠ mutator：ReflectionEngine 只调 MemoryStore API；**不**直接改 LongMemoryFact / JSONL。Privacy gate：`isSubjectSuppressed(subject)`（subject-only；忽略 type）— user forget 任何 type 的 fact 后，Reflection 不复活该 subject。User-explicit 冲突：若已存在 user-explicit active fact for `(type, subject)`，candidate 被 `rejectCandidate('user-explicit-fact-exists')`。
 
@@ -155,7 +162,6 @@ dev-log.md / TODO.md / README.md
 | `cognition/started` | sessionId, requestId | cognition-core |
 | `cognition/completed` | sessionId, CognitionResult | cognition-core |
 | `cognition/failed` | sessionId, error | cognition-core |
-| `orca/decision` | Decision | decision-engine |
 | `orca/action-result` | ActionResult | action-executor |
 
 ---
@@ -171,8 +177,7 @@ dev-log.md / TODO.md / README.md
 | 事件流 | `services/eventBus.ts` + feishu-adapter | Runtime 输入 |
 | 世界状态 | `services/worldState.ts` | 用户/设备/时间实时视图 |
 | 注意力评估 | `services/attention.ts` | 纯规则 → dedup → throttle |
-| 决策层（Phase 4.A） | `services/decision.ts` + `plugins/decision-engine.ts` | 纯函数：AttentionItem → Decision（不执行 action） |
-| 执行层（Phase 4.B + 4.C + 4.D + 4.E） | `services/action.ts` + `plugins/action-executor.ts` + `plugins/deferred-scheduler.ts` | Decision → ActionResult（registry + builtin handlers + deferred store；Phase 4.C 真实 notify handler；Phase 4.D scheduler consume + emit；Phase 4.E chatId 分组合并） |
+| 执行层（ActionExecution） | `services/action.ts` + `plugins/action-executor.ts` + `plugins/deferred-scheduler.ts` | ActionExecution → ActionResult（registry + builtin handlers + deferred store） |
 | 认知调度（Phase A） | `services/cognitive-scheduler.ts` + `plugins/cognitive-scheduler-plugin.ts` | 订阅 `orca/attention` → enqueue() → pendingAttentions → emit `orca/cognition-request`；`cognition/completed` 后 evaluate() 处理 pending |
 | 认知执行（Phase B + D-REACT-01） | `services/cognition-core.ts` + `plugins/cognition-core-plugin.ts` + `services/skillCatalog.ts` | 消费 `orca/cognition-request` → CognitionSession + SkillCatalog/SkillLoader → bounded Action loop → LLM.chat() → emit `cognition/completed/failed`；JSON/`/act` 兼容；WorkingMemory ephemeral |
 | 受控技能与分类 | `services/skillCatalog.ts` + `types/skill.ts` + `types/category.ts` + `plugins/dashboard.ts` | 闭集技能检索、受控说明加载、skill→Action 校验、Memory/Skill 分类和 `/api/runtime/skills` 只读目录；分类不授予权限 |
@@ -216,7 +221,6 @@ dev-log.md / TODO.md / README.md
 | ORCA_SCHEDULER_ENABLED | 0 | Scheduler adapter（Phase 7.1A；纯 Time Producer） |
 | ORCA_SCHEDULER_TICK_MS | 60000 | Scheduler tick 间隔 |
 | ORCA_ATTENTION_ENABLED | 1 | Attention Engine（纯评估，安全默认） |
-| ORCA_DECISION_ENABLED | 1 | Decision Engine（Phase 4.A 纯决策层，安全默认） |
 | ORCA_ACTION_ENABLED | 0 | Action Executor（Phase 4.B 执行层；默认禁用，启用前需明确注册 handler） |
 | ORCA_WINDOWS_MCP_ENABLED | 0 | Windows-MCP 只读适配器（默认关闭） |
 | ORCA_WINDOWS_MCP_ENDPOINT | 空 | Windows-MCP Streamable HTTP endpoint；只从本机私密配置注入 |
@@ -680,4 +684,4 @@ Memory → Attention（唯一路径）：
 
 ---
 
-*维护者：ka。本文档与代码同步于 **app-cordis v1.0.0 + Phase 7.1B（2026-09-08）**；设计稿 **Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/orca-memory-quality-design.md（2026-09-08）**。*
+*维护者：ka。本文档与代码同步于 **app-cordis v0.8.0 + Phase 8.B（2026-11-14）**；设计稿 **Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/orca-memory-quality-design.md（2026-09-08）**。*

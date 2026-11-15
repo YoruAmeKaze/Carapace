@@ -1,8 +1,8 @@
 /**
- * QQ NapCatQQ Adapter —— IM-1.5C Phase
+ * QQ OneBot HTTP compatibility adapter —— IM-1.5C Phase
  *
  * 职责：
- * - 提供 HTTP webhook endpoint，接收 NapCatQQ 的 OneBot v11 事件
+ * - 提供 HTTP webhook endpoint，接收兼容 OneBot v11 客户端的事件
  * - 将 OneBot event 转换为 MessageEnvelope
  * - 发布到 EventBus（im.message.received / im.message.sent）
  *
@@ -11,10 +11,10 @@
  * - 不访问 MemoryStore
  * - 不产生 Decision / Action
  * - 不调用 send API（只接收消息）
- * - 不暴露 napcat 专用字段到核心类型
+ * - 不暴露协议客户端专用字段到核心类型
  *
  * 数据流：
- *   NapCatQQ → HTTP POST → qqAdapter.handleHTTP() → MessageEnvelope → EventBus.publish()
+ *   OneBot HTTP client → HTTP POST → qqAdapter.handleHTTP() → MessageEnvelope → EventBus.publish()
  */
 
 import http from 'node:http'
@@ -30,7 +30,7 @@ export interface QQAdapterConfig {
   platform: string
   /** QQ 登录账号 ID；用于识别 @自己和过滤自发消息 */
   selfId?: string
-  /** NapCat 反向 HTTP 推送路径；默认 / */
+  /** OneBot 反向 HTTP 推送路径；默认 /；仅兼容模式使用 */
   callbackPath?: string
   /** 单次 webhook 最大请求体，默认 256 KiB */
   maxBodyBytes?: number
@@ -66,12 +66,13 @@ function extractText(message: Array<{ type: string; data: Record<string, unknown
     .join('')
 }
 
-function extractAttachments(message: Array<{ type: string; data: Record<string, unknown> }>): Array<{ kind: string; ref: string }> {
+function extractAttachments(message: Array<{ type: string; data: Record<string, unknown> }>): Array<{ kind: string; ref: string; name?: string }> {
   return message
     .filter(seg => ['image', 'file', 'record', 'video'].includes(seg.type))
     .map(seg => ({
       kind: seg.type === 'record' ? 'audio' : seg.type,
       ref: String(seg.data['url'] ?? seg.data['file'] ?? seg.data['path'] ?? ''),
+      ...(seg.data['name'] ? { name: String(seg.data['name']) } : {}),
     }))
     .filter(item => item.ref.length > 0)
 }

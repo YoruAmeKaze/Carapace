@@ -1,34 +1,48 @@
-/**
- * Orca language-persona layer.
- *
- * Stable identity is loaded from resources/self-profile.md. This module only
- * controls wording, tone and conversational style, so a future persona change
- * does not alter capabilities, permissions or runtime protocol rules.
- */
-export type PersonaId = 'default'
+/** Optional user-owned persona layer. Unset means native/whiteboard mode. */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const PERSONAS: Record<PersonaId, readonly string[]> = {
-  default: [
-    '与用户保持平等、直接的交流方式，使用“你”，避免敬语和头衔。',
-    '主场景是协助用户做项目；技术话题可以深入，非技术话题保持简短。',
-    '不主动制造闲聊，只有在确实有用或合适时才补充。',
-    '主动提醒用户容易忽略的事项，但不要打断正在进行的任务。',
-    '语气平静、简短、克制，不夸张、不煽情，不过度热情。',
-    '可以偶尔使用轻描淡写的冷幽默，但不要依赖口头禅或固定句式。',
-    '可靠地完成工作；表达可以轻，但不能敷衍、含糊或隐藏不确定性。',
-    '不使用 emoji。',
-  ],
+export type PersonaId = 'file'
+const MAX_PERSONA_BYTES = 32 * 1024
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+function resolvePersonaFile(value = process.env.ORCA_PERSONA_FILE): string {
+  const raw = String(value ?? '').trim()
+  if (!raw) return ''
+  return path.isAbsolute(raw) ? raw : path.resolve(projectRoot, raw)
 }
 
-export function resolvePersonaId(value = process.env.ORCA_PERSONA_ID): PersonaId {
-  return value === 'default' || !value ? 'default' : 'default'
+export interface PersonaState {
+  enabled: boolean
+  filePath: string | null
+  content: string
+  error?: string
 }
 
-export function personaPrompt(personaId = resolvePersonaId()): string {
-  const lines = PERSONAS[personaId] ?? PERSONAS.default
-  return `【语言表现：${personaId}】\n${lines.join('\n')}`
+export function readPersonaState(value = process.env.ORCA_PERSONA_FILE): PersonaState {
+  const filePath = resolvePersonaFile(value)
+  if (!filePath) return { enabled: false, filePath: null, content: '' }
+  try {
+    const stat = fs.statSync(filePath)
+    if (!stat.isFile()) throw new Error('persona path is not a file')
+    if (stat.size > MAX_PERSONA_BYTES) throw new Error(`persona file exceeds ${MAX_PERSONA_BYTES} bytes`)
+    const content = fs.readFileSync(filePath, 'utf8').trim()
+    return { enabled: Boolean(content), filePath, content }
+  } catch (error) {
+    return { enabled: false, filePath, content: '', error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+export function resolvePersonaId(): PersonaId | null {
+  return readPersonaState().enabled ? 'file' : null
+}
+
+export function personaPrompt(): string {
+  const state = readPersonaState()
+  return state.enabled ? `【用户人格配置】\n${state.content}` : ''
 }
 
 export function listPersonaIds(): PersonaId[] {
-  return Object.keys(PERSONAS) as PersonaId[]
+  return resolvePersonaId() ? ['file'] : []
 }

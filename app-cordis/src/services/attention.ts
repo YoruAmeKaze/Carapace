@@ -268,7 +268,7 @@ const ruleQQMessage: AttentionRule = {
       : `来自 QQ 用户 ${senderName}（QQ ${senderId}）`
     return {
       priority: 'normal',
-      reason: `${origin}：${String(envelope?.content ?? '收到一条消息')}`,
+      reason: `这是发给用户的 QQ 消息，Orca 只是用户的沟通代理。${origin}：${String(envelope?.content ?? '收到一条消息')}`,
       action: 'ignore',
       eventId: event?.id,
       // Dashboard SSE 使用此关联键展示 ORCA 回复；不代表 QQ 出站发送。
@@ -284,10 +284,11 @@ const ruleInternalActionResult: AttentionRule = {
   description: '带原会话路由的内部 Action 结果交由 CognitionCore 继续处理并回复用户',
   predicate: ({ event }) => event?.source === 'internal' && event.type === 'action-result' &&
     typeof event.data.action === 'string' &&
-    (typeof event.data.message === 'string' || typeof event.data.error === 'string' ||
+    (Array.isArray(event.data.intentionIds) || typeof event.data.message === 'string' || typeof event.data.error === 'string' ||
       (event.data.resultData !== undefined && event.data.resultData !== null) ||
       (event.data.metadata !== undefined && event.data.metadata !== null)) &&
-    (typeof event.data.dashboardMessageId === 'string' || typeof event.data.chatId === 'string'),
+    (typeof event.data.dashboardMessageId === 'string' || typeof event.data.chatId === 'string' ||
+      (Array.isArray(event.data.intentionIds) && event.data.intentionIds.some((id) => typeof id === 'string' && id.trim()))),
   produce: ({ event }) => ({
     priority: 'normal',
     reason: `Action=${String(event?.data.action ?? 'unknown')} success=${String(event?.data.success === true)}\n${formatActionResultContext(event?.data)}`,
@@ -295,6 +296,10 @@ const ruleInternalActionResult: AttentionRule = {
     eventId: event?.id,
     dashboardMessageId: typeof event?.data.dashboardMessageId === 'string' ? event.data.dashboardMessageId : undefined,
     chatId: typeof event?.data.chatId === 'string' ? event.data.chatId : undefined,
+    metadata: {
+      intentionIds: Array.isArray(event?.data.intentionIds) ? event.data.intentionIds.filter((id): id is string => typeof id === 'string' && !!id.trim()) : undefined,
+      actionSuccess: event?.data.success === true,
+    },
   }),
 }
 

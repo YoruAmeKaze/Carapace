@@ -36,6 +36,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     lastReflectionAt: null as number | null,
     timeline: [] as Array<{ at: number; label: string; detail: string }>,
   }
+  let cognitionCoreFaulted = false
 
   function pushFocusEvent(label: string, detail: string): void {
     runtimeFocus.timeline.unshift({ at: Date.now(), label, detail })
@@ -53,16 +54,19 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
       pushFocusEvent('Attention triggered', `${runtimeFocus.triggerSource} / ${runtimeFocus.attentionRule}`)
     }),
     ctx.on('cognition/started', () => {
+      cognitionCoreFaulted = false
       runtimeFocus.status = 'Thinking'
       runtimeFocus.description = 'Orca is evaluating the current attention signal.'
       pushFocusEvent('Cognition started', runtimeFocus.attentionRule)
     }),
     ctx.on('cognition/completed', () => {
+      cognitionCoreFaulted = false
       runtimeFocus.status = 'Idle'
       runtimeFocus.description = 'The last cognition completed; Orca is monitoring for the next signal.'
       pushFocusEvent('Cognition completed', runtimeFocus.attentionRule)
     }),
     ctx.on('cognition/failed', () => {
+      cognitionCoreFaulted = true
       runtimeFocus.status = 'Idle'
       runtimeFocus.description = 'The last cognition ended without a result.'
       pushFocusEvent('Cognition failed', runtimeFocus.attentionRule)
@@ -132,6 +136,8 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     } else if (url.pathname === '/api/runtime/commands' && req.method === 'POST') {
       setRuntimeCors(res)
       void handleChat(req, res)
+    } else if (url.pathname === '/api/runtime/ingest' && req.method === 'POST') {
+      void handleRuntimeIngest(req, res)
     } else if (url.pathname === '/api/chat' && req.method === 'POST') {
       void handleChat(req, res)
     } else if (url.pathname === '/api/stream' && req.method === 'GET') {
@@ -148,7 +154,10 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
   })
 
   async function handleStatus(_req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const [orcaOk, receiverOk] = await Promise.all([probePort(state.orcaPort), probePort(state.receiverPort)])
+    // Dashboard and Runtime share this process. A separate 8100 listener is
+    // optional, so probing it made a healthy local Runtime appear offline.
+    const receiverOk = await probePort(state.receiverPort)
+    const orcaOk = true
     const agents = getInfoAgents()
     const scheduler = ctx.get('cognitiveScheduler') as { getPendingCount(): number; isCognitionRunning(): boolean } | undefined
     sendJson(res, 200, {
@@ -189,6 +198,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
         reason: runtimeFocus.attentionRule === '—' ? null : runtimeFocus.attentionRule,
       },
       cognition: { active: cognitionActive },
+      cognitionCoreReady: Boolean(ctx.get('cognitionCore')) && !cognitionCoreFaulted,
       tasks: {
         active: cognitionActive ? 1 : 0,
         pendingAttention: scheduler?.getPendingCount() ?? 0,
@@ -290,7 +300,18 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
       const origin = isGroup
         ? `来自 QQ 群聊 ${conversationId}，发送者 ${senderName}（QQ ${senderId}）`
         : `来自 QQ 用户 ${senderName}（QQ ${senderId}）`
-      const text = typeof envelope?.content === 'string' ? envelope.content : ''
+      const attachments = Array.isArray(metadata?.attachments)
+        ? metadata.attachments.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object').map((item) => ({
+          kind: typeof item.kind === 'string' ? item.kind : 'file',
+          name: typeof item.name === 'string' ? item.name : '',
+          ref: typeof item.ref === 'string' ? item.ref : '',
+        })).filter((item) => item.ref || item.name)
+        : []
+      const content = typeof envelope?.content === 'string' ? envelope.content : ''
+      const attachmentHint = attachments.length > 0
+        ? `\nQQ附件（仅供判断；下载需当前 Action 清单明确提供）：${JSON.stringify(attachments)}`
+        : ''
+      const text = `${content}${attachmentHint}`
       return {
         id, type: 'message.received', at, source, summary: origin,
         correlationId: typeof envelope?.messageId === 'string' ? envelope.messageId : id,
@@ -632,6 +653,33 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
   }
 
   /**
+   * Local external-adapter ingress. The copied ORCA QQ bridge uses this endpoint
+   * so its transport process can remain independent from DSH and still publish
+   * the same normalized envelope into ORCA's EventBus.
+   */
+  async function handleRuntimeIngest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const bus = ctx.get('eventBus') as { publish(input: Record<string, unknown>): void } | undefined
+    if (!bus) { sendJson(res, 503, { ok: false, error: 'EventBus 未启用' }); return }
+    const chunks: Buffer[] = []
+    let size = 0
+    for await (const chunk of req) {
+      size += chunk.length
+      if (size > 256 * 1024) { sendJson(res, 413, { ok: false, error: 'body too large' }); req.destroy(); return }
+      chunks.push(chunk as Buffer)
+    }
+    let body: { envelope?: unknown }
+    try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { sendJson(res, 400, { ok: false, error: 'invalid json' }); return }
+    const envelope = body.envelope
+    if (!envelope || typeof envelope !== 'object') { sendJson(res, 400, { ok: false, error: 'envelope is required' }); return }
+    const value = envelope as Record<string, unknown>
+    if (value.source !== 'im.qq' || value.direction !== 'in' || typeof value.messageId !== 'string' || typeof value.senderId !== 'string' || typeof value.conversationId !== 'string' || typeof value.content !== 'string') {
+      sendJson(res, 400, { ok: false, error: 'invalid QQ envelope' }); return
+    }
+    bus.publish({ source: 'im.qq', type: 'im.message.received', data: { envelope: value }, priority: 1, sessionId: `qq:${value.conversationId}` })
+    sendJson(res, 202, { ok: true, messageId: value.messageId })
+  }
+
+  /**
    * SSE 实时事件流：GET /api/stream
    * 前端 EventSource 连接此端点，接收 Orca 内部事件推送。
    * 用于：命令回复实时显示、事件监听。
@@ -726,7 +774,8 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
   }
 
   async function handleDashboard(_req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const [orcaOk, receiverOk] = await Promise.all([probePort(state.orcaPort), probePort(state.receiverPort)])
+    const receiverOk = await probePort(state.receiverPort)
+    const orcaOk = true
     const agents = getInfoAgents()
 
     const html = `<!DOCTYPE html>
@@ -763,7 +812,7 @@ body::before {
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   opacity: 0.03;
   pointer-events: none;
-  z-index: 1;
+  z-index: 2;
 }
 
 /* ---- Ambient light beam (Raycast-style diagonal energy) ---- */
@@ -774,6 +823,29 @@ body::before {
   z-index: 0;
   overflow: hidden;
 }
+
+.underwater-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  opacity: .82;
+  mix-blend-mode: screen;
+}
+
+.mono-orbit-fallback { position: fixed; top: 0; left: 0; width: 56px; height: 56px; z-index: 1; pointer-events: none; overflow: visible; }
+.mono-orbit-fallback path { fill: none; stroke: rgba(255,255,255,.78); stroke-width: 2.5; }
+body[data-theme="underwater"] .mono-orbit-fallback { display: none; }
+body.shader-ready .mono-orbit-fallback { display: none; }
+body[data-core-ready="true"] .mono-orbit-fallback .fallback-arcs { animation: fallbackOrbit 38s linear infinite; transform-origin: 28px 28px; }
+body[data-thinking="true"] .mono-orbit-fallback .fallback-arcs { animation-duration: 6s; }
+@keyframes fallbackOrbit { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { body[data-core-ready="true"] .mono-orbit-fallback .fallback-arcs { animation: none; } }
+
+body[data-theme="orca-prime"] .core-wrap,
+body:not([data-theme]) .core-wrap { visibility: hidden; }
 
 .ambient::before {
   content: '';
@@ -786,9 +858,9 @@ body::before {
   background: conic-gradient(
     from 200deg at 55% 40%,
     transparent 0deg,
-    rgba(125, 211, 252, 0.035) 55deg,
-    rgba(99, 179, 237, 0.06) 90deg,
-    rgba(167, 139, 250, 0.04) 130deg,
+    rgba(255, 255, 255, 0.012) 55deg,
+    rgba(255, 255, 255, 0.018) 90deg,
+    rgba(255, 255, 255, 0.008) 130deg,
     transparent 170deg
   );
   animation: ambientShift 25s ease-in-out infinite alternate;
@@ -814,7 +886,7 @@ body::before {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 2;
+  z-index: 4;
   background: repeating-linear-gradient(
     0deg,
     transparent,
@@ -824,90 +896,31 @@ body::before {
   );
 }
 
-/* ===================== THEMES ===================== */
-/* Theme picker — floating top-right, outside snap stacking context */
-.tpicker {
-  position: fixed;
-  top: 20px;
-  right: 20px;
-  z-index: 9999;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0;
-}
+/* Theme entry remains available for future visual packs. Orca Prime is the
+   only currently installed theme. */
+.tpicker { position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; align-items: flex-end; }
+.tbtn { width: 40px; height: 40px; border-radius: 50%; background: rgba(0,0,0,.72); border: 1px solid rgba(255,255,255,.14); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 17px; color: var(--muted); transition: all .25s ease; box-shadow: 0 2px 20px rgba(0,0,0,.5); }
+.tbtn:hover { border-color: rgba(255,255,255,.32); color: var(--text); transform: scale(1.06); }
+.tmenu { position: absolute; top: 50px; right: 0; background: rgba(0,0,0,.92); border: 1px solid rgba(255,255,255,.1); border-radius: 10px; padding: 8px; min-width: 150px; box-shadow: 0 8px 40px rgba(0,0,0,.7); opacity: 0; pointer-events: none; transform: translateY(-8px) scale(.96); transition: all .2s ease; }
+.tmenu.open { opacity: 1; pointer-events: auto; transform: translateY(0) scale(1); }
+.titem { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 12px; color: var(--muted); transition: all .15s ease; white-space: nowrap; }
+.titem:hover, .titem.active { background: rgba(255,255,255,.06); color: var(--text); }
+.tdot { width: 8px; height: 8px; border-radius: 50%; background: #fff; flex-shrink: 0; }
 
-.tbtn {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: rgba(0,0,0,0.6);
-  border: 1px solid rgba(255,255,255,0.1);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 17px;
-  color: var(--muted);
-  transition: all 0.25s ease;
-  box-shadow: 0 2px 20px rgba(0,0,0,0.5);
-}
-
-.tbtn:hover {
-  border-color: rgba(255,255,255,0.22);
-  color: var(--text);
-  transform: scale(1.1);
-}
-
-.tmenu {
-  position: absolute;
-  top: 50px;
-  right: 0;
-  background: rgba(0,0,0,0.9);
-  border: 1px solid rgba(255,255,255,0.08);
-  border-radius: 14px;
-  padding: 8px;
-  min-width: 160px;
-  box-shadow: 0 8px 40px rgba(0,0,0,0.7);
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(-8px) scale(0.96);
-  transition: all 0.2s ease;
-}
-
-.tmenu.open {
-  opacity: 1;
-  pointer-events: all;
-  transform: translateY(0) scale(1);
-}
-
-.titem {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--muted);
-  transition: all 0.15s ease;
-  white-space: nowrap;
-}
-
-.titem:hover { background: rgba(255,255,255,0.05); color: var(--text); }
-.titem.active { color: var(--text); }
-
-.tdot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-/* ---- Theme: Orca Prime (dark neon sci-fi) ---- */
+/* ---- Theme: Orca Prime (default) ---- */
 body[data-theme="orca-prime"],
 body:not([data-theme]) {
+  --bg: #050505;
+  --text: #f2f2f2;
+  --muted: #929292;
+  --dim: #414141;
+  --accent: #ffffff;
+  --cyan: #cccccc;
+  --green: #dddddd;
+  --amber: #aaaaaa;
+}
+
+body[data-theme="underwater"] {
   --bg: #0b0f1a;
   --text: #e8eeff;
   --muted: #8899bb;
@@ -918,40 +931,12 @@ body:not([data-theme]) {
   --amber: #f59e0b;
 }
 
-/* ---- Theme: Void (pure black, clinical) ---- */
-body[data-theme="void"] {
-  --bg: #000000;
-  --text: #f0f0f0;
-  --muted: #555555;
-  --dim: #2a2a2a;
-  --accent: #ffffff;
-  --cyan: #c0c0c0;
-  --green: #e0e0e0;
-  --amber: #888888;
-}
-
-/* ---- Theme: Terminal (matrix/hacker) ---- */
-body[data-theme="terminal"] {
-  --bg: #050a05;
-  --text: #00ff41;
-  --muted: #00aa2a;
-  --dim: #003300;
-  --accent: #00ff41;
-  --cyan: #00cc33;
-  --green: #00ff41;
-  --amber: #009933;
-}
-
-/* ---- Theme: Frost (cold ethereal light) ---- */
-body[data-theme="frost"] {
-  --bg: #f0f4f8;
-  --text: #0f172a;
-  --muted: #64748b;
-  --dim: #cbd5e1;
-  --accent: #0ea5e9;
-  --cyan: #06b6d4;
-  --green: #10b981;
-  --amber: #f59e0b;
+body[data-theme="underwater"] .t-cyan > b { color: #22d3ee; filter: drop-shadow(0 0 8px #22d3ee) drop-shadow(0 0 22px rgba(34,211,238,.45)); }
+body[data-theme="underwater"] .t-blue > b { color: #7dd3fc; filter: drop-shadow(0 0 8px #7dd3fc) drop-shadow(0 0 22px rgba(125,211,252,.45)); }
+body[data-theme="underwater"] .t-pink > b { color: #f472b6; filter: drop-shadow(0 0 8px #f472b6) drop-shadow(0 0 22px rgba(244,114,182,.35)); }
+body[data-theme="underwater"] .t-white > b { color: rgba(230,240,255,.7); text-shadow: 0 0 12px rgba(255,255,255,.9), 0 0 34px rgba(125,211,252,.55); }
+body[data-theme="underwater"] .ambient::before {
+  background: conic-gradient(from 200deg at 55% 40%, transparent 0deg, rgba(125,211,252,.035) 55deg, rgba(99,179,237,.06) 90deg, rgba(167,139,250,.04) 130deg, transparent 170deg);
 }
 
 /* ---- Layout — snap scrolling ---- */
@@ -969,7 +954,7 @@ html, body {
   overflow: hidden;
   scroll-snap-type: none;
   scroll-behavior: auto;
-  z-index: 1;
+  z-index: 3;
   /* Hide scrollbar */
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -1049,68 +1034,58 @@ html, body {
 
 /* Cyan — solid fill, slight left-up drift */
 .t-cyan > b {
-  color: #22d3ee;
+  color: #bdbdbd;
   animation: driftCyan 4.5s ease-in-out 0s infinite alternate;
   filter:
     blur(0px)
-    drop-shadow(0 0 8px #22d3ee)
-    drop-shadow(0 0 20px rgba(34,211,238,0.8))
-    drop-shadow(0 0 40px rgba(34,211,238,0.5))
-    drop-shadow(0 0 80px rgba(34,211,238,0.25));
+    drop-shadow(0 0 8px rgba(255,255,255,.24))
+    drop-shadow(0 0 20px rgba(255,255,255,.12));
 }
 
 /* Blue — solid fill, slight right-up drift */
 .t-blue > b {
-  color: #7dd3fc;
+  color: #e2e2e2;
   animation: driftBlue 5s ease-in-out 0.6s infinite alternate;
   filter:
     blur(0px)
-    drop-shadow(0 0 8px #7dd3fc)
-    drop-shadow(0 0 20px rgba(125,211,252,0.8))
-    drop-shadow(0 0 40px rgba(125,211,252,0.5))
-    drop-shadow(0 0 80px rgba(125,211,252,0.25));
+    drop-shadow(0 0 8px rgba(255,255,255,.28))
+    drop-shadow(0 0 20px rgba(255,255,255,.14));
 }
 
 /* Pink — solid fill, slight down drift */
 .t-pink > b {
-  color: #f472b6;
+  color: #8c8c8c;
   animation: driftPink 5.5s ease-in-out 1.2s infinite alternate;
   filter:
     blur(0px)
-    drop-shadow(0 0 8px #f472b6)
-    drop-shadow(0 0 20px rgba(244,114,182,0.8))
-    drop-shadow(0 0 40px rgba(244,114,182,0.5))
-    drop-shadow(0 0 80px rgba(244,114,182,0.25));
+    drop-shadow(0 0 8px rgba(255,255,255,.16))
+    drop-shadow(0 0 20px rgba(255,255,255,.08));
 }
 
 /* White — bright core, reduced opacity */
 .t-white > b {
-  color: rgba(230, 240, 255, 0.7);
+  color: rgba(255,255,255,.72);
   animation: titlePulse 4s ease-in-out 1.2s infinite;
   text-shadow:
     0 0 12px rgba(255,255,255,0.9),
-    0 0 30px rgba(125,211,252,0.7),
-    0 0 60px rgba(125,211,252,0.5),
-    0 0 120px rgba(125,211,252,0.25);
+    0 0 30px rgba(255,255,255,.16),
+    0 0 60px rgba(255,255,255,.08);
 }
 
 /* Each color drifts subtly from center */
 @keyframes driftCyan {
-  0%   { transform: translate(-6px, -4px); filter: drop-shadow(0 0 8px #22d3ee) drop-shadow(0 0 20px rgba(34,211,238,0.8)) drop-shadow(0 0 40px rgba(34,211,238,0.5)) drop-shadow(0 0 80px rgba(34,211,238,0.25)); }
-  50%  { transform: translate(-10px, -7px); filter: drop-shadow(0 0 14px #22d3ee) drop-shadow(0 0 30px rgba(34,211,238,0.9)) drop-shadow(0 0 55px rgba(34,211,238,0.55)) drop-shadow(0 0 110px rgba(34,211,238,0.3)); }
-  100% { transform: translate(-7px, -5px); filter: drop-shadow(0 0 10px #22d3ee) drop-shadow(0 0 25px rgba(34,211,238,0.85)) drop-shadow(0 0 48px rgba(34,211,238,0.5)) drop-shadow(0 0 95px rgba(34,211,238,0.25)); }
+  0%, 100% { transform: translate(-6px, -4px); filter: drop-shadow(0 0 8px rgba(255,255,255,.18)); }
+  50% { transform: translate(-10px, -7px); filter: drop-shadow(0 0 14px rgba(255,255,255,.28)); }
 }
 
 @keyframes driftBlue {
-  0%   { transform: translate(5px, -3px); filter: drop-shadow(0 0 8px #7dd3fc) drop-shadow(0 0 20px rgba(125,211,252,0.8)) drop-shadow(0 0 40px rgba(125,211,252,0.5)) drop-shadow(0 0 80px rgba(125,211,252,0.25)); }
-  50%  { transform: translate(9px, -6px); filter: drop-shadow(0 0 14px #7dd3fc) drop-shadow(0 0 30px rgba(125,211,252,0.9)) drop-shadow(0 0 55px rgba(125,211,252,0.55)) drop-shadow(0 0 110px rgba(125,211,252,0.3)); }
-  100% { transform: translate(6px, -4px); filter: drop-shadow(0 0 10px #7dd3fc) drop-shadow(0 0 25px rgba(125,211,252,0.85)) drop-shadow(0 0 48px rgba(125,211,252,0.5)) drop-shadow(0 0 95px rgba(125,211,252,0.25)); }
+  0%, 100% { transform: translate(5px, -3px); filter: drop-shadow(0 0 8px rgba(255,255,255,.2)); }
+  50% { transform: translate(9px, -6px); filter: drop-shadow(0 0 14px rgba(255,255,255,.3)); }
 }
 
 @keyframes driftPink {
-  0%   { transform: translate(2px, 5px); filter: drop-shadow(0 0 8px #f472b6) drop-shadow(0 0 20px rgba(244,114,182,0.8)) drop-shadow(0 0 40px rgba(244,114,182,0.5)) drop-shadow(0 0 80px rgba(244,114,182,0.25)); }
-  50%  { transform: translate(4px, 9px); filter: drop-shadow(0 0 14px #f472b6) drop-shadow(0 0 30px rgba(244,114,182,0.9)) drop-shadow(0 0 55px rgba(244,114,182,0.55)) drop-shadow(0 0 110px rgba(244,114,182,0.3)); }
-  100% { transform: translate(3px, 7px); filter: drop-shadow(0 0 10px #f472b6) drop-shadow(0 0 25px rgba(244,114,182,0.85)) drop-shadow(0 0 48px rgba(244,114,182,0.5)) drop-shadow(0 0 95px rgba(244,114,182,0.25)); }
+  0%, 100% { transform: translate(2px, 5px); filter: drop-shadow(0 0 8px rgba(255,255,255,.12)); }
+  50% { transform: translate(4px, 9px); filter: drop-shadow(0 0 14px rgba(255,255,255,.2)); }
 }
 
 @keyframes acidDrift {
@@ -1122,10 +1097,10 @@ html, body {
 
 @keyframes titlePulse {
   0%, 100% {
-    text-shadow: 0 0 8px rgba(125,211,252,0.8), 0 0 20px rgba(125,211,252,0.6), 0 0 40px rgba(125,211,252,0.4), 0 0 80px rgba(99,179,237,0.25);
+    text-shadow: 0 0 8px rgba(255,255,255,.18), 0 0 22px rgba(255,255,255,.08);
   }
   50% {
-    text-shadow: 0 0 12px rgba(125,211,252,1), 0 0 30px rgba(125,211,252,0.8), 0 0 60px rgba(125,211,252,0.5), 0 0 120px rgba(99,179,237,0.35);
+    text-shadow: 0 0 12px rgba(255,255,255,.26), 0 0 30px rgba(255,255,255,.12);
   }
 }
 
@@ -1707,6 +1682,284 @@ body::after {
   z-index: 4;
 }
 
+.conversation-page { display: none; align-items: center; justify-content: center; padding: 72px 32px 96px; }
+.conversation-page.active { display: flex; }
+.conversation-shell { width: min(720px, 100%); height: min(72vh, 680px); display: flex; flex-direction: column; position: relative; padding: 28px 30px 24px; border: 1px solid rgba(125,211,252,.18); background: linear-gradient(145deg, rgba(125,211,252,.055), rgba(255,255,255,.018) 45%, rgba(255,255,255,.006)); box-shadow: 0 28px 90px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.05); opacity: 0; transform: translateY(22px); transition: opacity .7s ease, transform .9s cubic-bezier(.2,.8,.2,1); }
+.conversation-page.active .conversation-shell { opacity: 1; transform: translateY(0); }
+.conversation-label { display: flex; justify-content: space-between; align-items: center; padding-bottom: 14px; border-bottom: 1px solid rgba(255,255,255,.09); color: var(--dim); font: 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+.conversation-label strong { color: var(--accent); font-weight: 400; }
+.conversation-actions { display: flex; align-items: center; gap: 10px; }
+.conversation-collapse { padding: 5px 9px; border: 1px solid rgba(125,211,252,.22); border-radius: 5px; background: rgba(125,211,252,.055); color: var(--muted); font: 9px var(--mono); letter-spacing: .06em; cursor: pointer; }
+.conversation-collapse:hover { border-color: rgba(125,211,252,.48); color: var(--accent); background: rgba(125,211,252,.11); }
+.conversation-shell .chat-thread { flex: 1; min-height: 0; max-height: none; margin: 18px 0; padding: 4px 3px; overflow-y: auto; opacity: 1; scrollbar-width: thin; scrollbar-color: rgba(125,211,252,.3) transparent; }
+.conversation-shell .chat-close { top: 22px; right: 26px; opacity: 1; pointer-events: auto; }
+.conversation-shell .cmd { flex: 0 0 auto; margin-top: 0; opacity: 1; animation: none; }
+.conversation-shell .cmd-hints { display: none; }
+.conversation-shell .cmd-field { background: rgba(5,10,20,.62); }
+
+body[data-theme="orca-prime"] .conversation-shell,
+body:not([data-theme]) .conversation-shell { border: 0; background: transparent; box-shadow: none; }
+body[data-theme="orca-prime"] .conversation-shell::before,
+body:not([data-theme]) .conversation-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(rgba(255,255,255,.62), rgba(255,255,255,.62)) left top / 28px 1px no-repeat,
+    linear-gradient(rgba(255,255,255,.62), rgba(255,255,255,.62)) left top / 1px 28px no-repeat,
+    linear-gradient(rgba(255,255,255,.62), rgba(255,255,255,.62)) right top / 28px 1px no-repeat,
+    linear-gradient(rgba(255,255,255,.62), rgba(255,255,255,.62)) right top / 1px 28px no-repeat,
+    linear-gradient(rgba(255,255,255,.62), rgba(255,255,255,.62)) left bottom / 28px 1px no-repeat,
+    linear-gradient(rgba(255,255,255,.62), rgba(255,255,255,.62)) left bottom / 1px 28px no-repeat,
+    linear-gradient(rgba(255,255,255,.62), rgba(255,255,255,.62)) right bottom / 28px 1px no-repeat,
+    linear-gradient(rgba(255,255,255,.62), rgba(255,255,255,.62)) right bottom / 1px 28px no-repeat;
+}
+body[data-theme="orca-prime"] .conversation-shell > :not(.chat-close),
+body:not([data-theme]) .conversation-shell > :not(.chat-close) { position: relative; z-index: 1; }
+body[data-theme="orca-prime"] .conversation-shell .chat-close,
+body:not([data-theme]) .conversation-shell .chat-close { z-index: 2; }
+body[data-theme="orca-prime"] .conversation-shell .cmd-field,
+body:not([data-theme]) .conversation-shell .cmd-field {
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  background-image:
+    linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,.55)),
+    linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,.55)),
+    linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,.55)),
+    linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,.55)),
+    linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,.55));
+  background-position: left top, left top, right top, right top, left bottom;
+  background-size: 18px 1px, 1px 12px, 18px 1px, 1px 12px, 100% 1px;
+  background-repeat: no-repeat;
+  box-shadow: none;
+}
+body[data-theme="orca-prime"] .conversation-shell .cmd-field:focus-within,
+body:not([data-theme]) .conversation-shell .cmd-field:focus-within { background-color: rgba(255,255,255,.025); filter: brightness(1.25); box-shadow: none; }
+
+/* ---- Orca Prime: strip all blue tints to pure grayscale ---- */
+body[data-theme="orca-prime"] .cmd-field:focus-within,
+body:not([data-theme]) .cmd-field:focus-within {
+  border-color: rgba(255,255,255,.18);
+  background: rgba(255,255,255,.022);
+  box-shadow: none;
+}
+body[data-theme="orca-prime"] .conversation-shell .chat-thread,
+body:not([data-theme]) .conversation-shell .chat-thread {
+  scrollbar-color: rgba(255,255,255,.18) transparent;
+}
+body[data-theme="orca-prime"] .conversation-shell .chat-thread::-webkit-scrollbar-thumb,
+body:not([data-theme]) .conversation-shell .chat-thread::-webkit-scrollbar-thumb {
+  background: rgba(255,255,255,.14);
+  border-radius: 0;
+}
+body[data-theme="orca-prime"] .conversation-shell .chat-thread::-webkit-scrollbar-track,
+body:not([data-theme]) .conversation-shell .chat-thread::-webkit-scrollbar-track {
+  background: transparent;
+}
+body[data-theme="orca-prime"] .conversation-collapse,
+body:not([data-theme]) .conversation-collapse {
+  border-color: rgba(255,255,255,.16);
+  background: transparent;
+  color: var(--muted);
+}
+body[data-theme="orca-prime"] .conversation-collapse:hover,
+body:not([data-theme]) .conversation-collapse:hover {
+  border-color: rgba(255,255,255,.38);
+  color: var(--text);
+  background: rgba(255,255,255,.04);
+}
+body[data-theme="orca-prime"] .focus-panel,
+body:not([data-theme]) .focus-panel {
+  border: 1px solid rgba(255,255,255,.1);
+  background: transparent;
+  box-shadow: none;
+}
+body[data-theme="orca-prime"] .focus-state,
+body:not([data-theme]) .focus-state {
+  border-color: rgba(255,255,255,.16);
+  color: var(--text);
+}
+body[data-theme="orca-prime"] .focus-state.thinking,
+body:not([data-theme]) .focus-state.thinking,
+body[data-theme="orca-prime"] .focus-state.cognition,
+body:not([data-theme]) .focus-state.cognition,
+body[data-theme="orca-prime"] .focus-state.acting,
+body:not([data-theme]) .focus-state.acting,
+body[data-theme="orca-prime"] .focus-state.waiting,
+body:not([data-theme]) .focus-state.waiting {
+  border-color: rgba(255,255,255,.28);
+  color: var(--text);
+}
+body[data-theme="orca-prime"] .budget-ring,
+body:not([data-theme]) .budget-ring {
+  border-color: rgba(255,255,255,.14);
+  border-right-color: var(--text);
+  color: var(--text);
+}
+
+/* ══════════════════════════════════════════════
+   Orca Prime — comprehensive monochrome polish
+   All rules scoped to [data-theme="orca-prime"]
+   or body:not([data-theme]) to avoid bleeding
+   into Underwater or future themes.
+   ══════════════════════════════════════════════ */
+
+/* Core orb — white sonar rings, white dot, no cyan glow */
+body[data-theme="orca-prime"] .cdot,
+body:not([data-theme]) .cdot {
+  box-shadow: 0 0 22px rgba(255,255,255,.55), 0 0 56px rgba(255,255,255,.12);
+}
+body[data-theme="orca-prime"] .cring,
+body:not([data-theme]) .cring { stroke: rgba(255,255,255,.7); }
+body[data-theme="orca-prime"] .orb-line,
+body:not([data-theme]) .orb-line {
+  background: linear-gradient(to bottom, rgba(255,255,255,.14), transparent);
+}
+body[data-theme="orca-prime"] .orb-dot,
+body:not([data-theme]) .orb-dot {
+  background: rgba(255,255,255,.5);
+  box-shadow: none;
+}
+
+/* Pill cards — no gradient fill, no cyan shimmer */
+body[data-theme="orca-prime"] .pill,
+body:not([data-theme]) .pill {
+  background: transparent;
+  border-color: rgba(255,255,255,.09);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+body[data-theme="orca-prime"] .pill::before,
+body:not([data-theme]) .pill::before { display: none; }
+body[data-theme="orca-prime"] .pill:hover,
+body:not([data-theme]) .pill:hover {
+  border-color: rgba(255,255,255,.2);
+  box-shadow: none;
+}
+body[data-theme="orca-prime"] .pill-badge,
+body:not([data-theme]) .pill-badge {
+  background: transparent;
+  border: 1px solid rgba(255,255,255,.14);
+  color: var(--muted);
+}
+
+/* Strip stat bar — transparent, no blur */
+body[data-theme="orca-prime"] .strip,
+body:not([data-theme]) .strip {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  border-color: rgba(255,255,255,.07);
+}
+
+/* Cmd field — dark fill, white border, no cyan on focus */
+body[data-theme="orca-prime"] .cmd-field,
+body:not([data-theme]) .cmd-field {
+  background: rgba(0,0,0,.38);
+  border-color: rgba(255,255,255,.1);
+  box-shadow: none;
+  border-radius: 0;
+}
+body[data-theme="orca-prime"] .cmd-field:focus-within,
+body:not([data-theme]) .cmd-field:focus-within {
+  border-color: rgba(255,255,255,.26);
+  background: rgba(255,255,255,.018);
+  box-shadow: none;
+  filter: none;
+}
+
+/* Chat messages — user bubble white/faint, orca transparent */
+body[data-theme="orca-prime"] .chat-msg.user,
+body:not([data-theme]) .chat-msg.user {
+  background: rgba(255,255,255,.08);
+  border-color: rgba(255,255,255,.18);
+}
+body[data-theme="orca-prime"] .chat-msg.orca,
+body:not([data-theme]) .chat-msg.orca {
+  background: transparent;
+  border-color: rgba(255,255,255,.07);
+}
+
+/* Chat scroll */
+body[data-theme="orca-prime"] body.chat-mode .chat-thread,
+body:not([data-theme]) body.chat-mode .chat-thread {
+  scrollbar-color: rgba(255,255,255,.14) transparent;
+}
+
+/* Agent dots — white pulse instead of green/amber */
+body[data-theme="orca-prime"] .agent-dot.on,
+body:not([data-theme]) .agent-dot.on {
+  background: rgba(255,255,255,.88);
+  box-shadow: 0 0 7px rgba(255,255,255,.5);
+  animation: monoAgentPulse 2.5s ease-in-out infinite;
+}
+body[data-theme="orca-prime"] .agent-dot.idle,
+body:not([data-theme]) .agent-dot.idle {
+  background: rgba(255,255,255,.32);
+  box-shadow: none;
+}
+body[data-theme="orca-prime"] .agent-slabel.on,
+body:not([data-theme]) .agent-slabel.on { color: var(--text); }
+body[data-theme="orca-prime"] .agent-slabel.idle,
+body:not([data-theme]) .agent-slabel.idle { color: var(--muted); }
+
+@keyframes monoAgentPulse {
+  0%, 100% { box-shadow: 0 0 5px rgba(255,255,255,.35); }
+  50%       { box-shadow: 0 0 13px rgba(255,255,255,.65); }
+}
+
+/* Activity avatars — no colored bg */
+body[data-theme="orca-prime"] .act-av-g,
+body[data-theme="orca-prime"] .act-av-c,
+body[data-theme="orca-prime"] .act-av-a,
+body[data-theme="orca-prime"] .act-av-ac,
+body:not([data-theme]) .act-av-g,
+body:not([data-theme]) .act-av-c,
+body:not([data-theme]) .act-av-a,
+body:not([data-theme]) .act-av-ac {
+  background: rgba(255,255,255,.04);
+}
+
+/* Memory ocean — white/grey paths and nodes */
+body[data-theme="orca-prime"] .mp-1,
+body[data-theme="orca-prime"] .mp-2,
+body[data-theme="orca-prime"] .mp-3,
+body[data-theme="orca-prime"] .mp-4,
+body:not([data-theme]) .mp-1,
+body:not([data-theme]) .mp-2,
+body:not([data-theme]) .mp-3,
+body:not([data-theme]) .mp-4 { stroke: rgba(255,255,255,.28); }
+body[data-theme="orca-prime"] .mp-x,
+body:not([data-theme]) .mp-x  { stroke: rgba(255,255,255,.05); }
+
+body[data-theme="orca-prime"] .mn-1,
+body[data-theme="orca-prime"] .mn-2,
+body[data-theme="orca-prime"] .mn-3,
+body[data-theme="orca-prime"] .mn-4,
+body:not([data-theme]) .mn-1,
+body:not([data-theme]) .mn-2,
+body:not([data-theme]) .mn-3,
+body:not([data-theme]) .mn-4 {
+  background: rgba(255,255,255,.72);
+  box-shadow: 0 0 10px rgba(255,255,255,.28);
+}
+body[data-theme="orca-prime"] .mem-ctr,
+body:not([data-theme]) .mem-ctr {
+  background: rgba(255,255,255,.88);
+  box-shadow: 0 0 16px rgba(255,255,255,.32);
+}
+
+/* Status bar — fully transparent */
+body[data-theme="orca-prime"] .sbar,
+body:not([data-theme]) .sbar {
+  background: transparent;
+  backdrop-filter: none;
+  border-top-color: rgba(255,255,255,.07);
+}
+
 .hero-chat .cmd { opacity: 1; animation: none; }
 
 .chat-thread {
@@ -1770,6 +2023,12 @@ body.chat-mode .hero-chat { display: flex; flex: 1; min-height: 0; flex-directio
 body.chat-mode .chat-thread { flex: 1; min-height: 0; max-height: none; margin: 0 0 16px; padding: 40px 2px 6px; overflow-y: auto; overscroll-behavior: contain; opacity: 1; scrollbar-width: thin; scrollbar-color: rgba(125,211,252,.3) transparent; }
 body.chat-mode .chat-close { opacity: 1; pointer-events: auto; }
 body.chat-mode .cmd { flex: 0 0 auto; margin-top: 0; animation: none; opacity: 1; }
+body.chat-mode .snap-viewport { overflow: hidden; }
+body.chat-mode .hero-identity { max-height: 900px; opacity: 1; transform: none; pointer-events: auto; }
+body.chat-mode .hero { min-height: 100vh; height: 100vh; padding-top: 8vh; }
+body.chat-mode .hero-chat { display: block; margin-top: 18px; }
+body.chat-mode .hero-chat .cmd { display: none; }
+body.chat-mode .conversation-page { pointer-events: auto; }
 
 .strip {
   gap: 0;
@@ -1828,8 +2087,6 @@ body.chat-mode .cmd { flex: 0 0 auto; margin-top: 0; animation: none; opacity: 1
 .sbar { padding: 12px 48px; border-top: 1px solid rgba(255,255,255,.06); background: rgba(7,11,20,.72); backdrop-filter: blur(16px); }
 .sbar-i { font-size: 11px; }
 .sbar-r { font-size: 10px; }
-.tpicker { top: 18px; right: 24px; }
-.tbtn { width: 38px; height: 38px; background: rgba(7,11,20,.66); backdrop-filter: blur(12px); }
 
 @media (max-width: 900px) {
   .wrap { padding-left: 24px; padding-right: 24px; }
@@ -1926,11 +2183,17 @@ body.chat-mode .cmd { flex: 0 0 auto; margin-top: 0; animation: none; opacity: 1
 }
 
 /* ---- Dashboard V2: runtime observatory ---- */
-body { background: #080d18; }
+body { background: #050505; }
+body[data-theme="underwater"] { background: #060910; }
+body[data-theme="underwater"]::after { display: none; }
+body[data-theme="underwater"] .scanlines { opacity: .2; }
+body[data-theme="underwater"] .ambient::after {
+  background: radial-gradient(ellipse at 82% 88%, rgba(34,111,180,.045) 0%, rgba(20,80,140,.022) 40%, transparent 68%);
+}
 .snap-viewport { position: fixed; inset: 0; min-height: 100vh; overflow: hidden; padding: 0 0 58px; }
 .page { min-height: 100vh; }
 .runtime-dashboard { width: min(1440px, calc(100% - 64px)); margin: 0 auto; }
-.page:nth-child(2) .runtime-dashboard { padding-top: 92px; }
+.page:nth-child(3) .runtime-dashboard { padding-top: 92px; }
 .runtime-grid { display: grid; grid-template-columns: minmax(200px, 3fr) minmax(440px, 6fr) minmax(200px, 3fr); gap: 36px; align-items: stretch; }
 .source-panel, .memory-panel { padding-top: 12px; border-top: 1px solid rgba(255,255,255,.14); }
 .panel-head, .focus-head { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-family: var(--mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
@@ -1945,10 +2208,7 @@ body { background: #080d18; }
 .focus-panel { min-height: 512px; padding: 22px 26px 18px; border: 1px solid rgba(125,211,252,.22); background: linear-gradient(145deg, rgba(125,211,252,.075), rgba(255,255,255,.018) 45%, rgba(255,255,255,.005)); box-shadow: 0 20px 70px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.06); }
 .focus-head { padding-bottom: 18px; border-bottom: 1px solid rgba(255,255,255,.1); }
 .focus-state { padding: 4px 8px; color: var(--accent); border: 1px solid rgba(125,211,252,.25); font-size: 9px; }
-.focus-state.thinking { color: var(--cyan); border-color: rgba(34,211,238,.4); }
-.focus-state.cognition { color: var(--cyan); border-color: rgba(34,211,238,.4); }
-.focus-state.acting { color: var(--green); border-color: rgba(74,222,128,.4); }
-.focus-state.waiting { color: var(--amber); border-color: rgba(245,158,11,.4); }
+.focus-state.thinking, .focus-state.cognition, .focus-state.acting, .focus-state.waiting { color: var(--accent); border-color: rgba(255,255,255,.28); }
 .focus-body { padding: 32px 0 22px; }
 .focus-status { display: flex; align-items: center; gap: 10px; color: var(--text); font-family: var(--mono); font-size: 28px; letter-spacing: .02em; }
 .focus-pulse { width: 9px; height: 9px; background: var(--accent); box-shadow: 0 0 16px var(--accent); border-radius: 50%; animation: focusPulse 2s ease-in-out infinite; }
@@ -2005,7 +2265,6 @@ body { background: #080d18; }
 .sbar::before { content: 'ORCA'; margin-right: 26px; color: var(--text); font-family: var(--mono); font-size: 12px; letter-spacing: .18em; }
 .sbar-l { gap: 18px; }
 .sbar-i { font-family: var(--mono); font-size: 10px; }
-.tpicker { top: 64px; right: 22px; }
 
 @media (max-width: 960px) {
   .runtime-dashboard { width: min(100% - 40px, 680px); }
@@ -2016,13 +2275,15 @@ body { background: #080d18; }
 @media (max-width: 620px) {
   .snap-viewport { padding-bottom: 48px; }
   .runtime-dashboard { width: calc(100% - 28px); }
-  .page:nth-child(2) .runtime-dashboard { padding-top: 52px; }
+  .page:nth-child(3) .runtime-dashboard { padding-top: 52px; }
   .focus-panel { padding: 18px; }
   .focus-facts { grid-template-columns: 1fr; }
   .focus-facts > div, .focus-facts > div + div { padding: 11px 0; border-left: 0; border-bottom: 1px solid rgba(255,255,255,.08); }
   .timeline-row { grid-template-columns: 58px 1fr; }
   .timeline-row small { display: none; }
   .act-row { grid-template-columns: 60px 1fr; }
+  .conversation-page { padding: 52px 14px 72px; }
+  .conversation-shell { height: calc(100vh - 150px); padding: 20px 16px 18px; }
   .event-copy { display: none; }
   .sbar { padding: 14px; }
   .sbar::before { margin-right: 14px; }
@@ -2034,6 +2295,9 @@ body { background: #080d18; }
 
 <!-- Ambient light beams -->
 <div class="ambient"></div>
+
+<canvas class="underwater-canvas" id="underwaterCanvas" aria-hidden="true"></canvas>
+<svg class="mono-orbit-fallback" viewBox="0 0 56 56" aria-hidden="true"><g class="fallback-arcs"><path d="M 49 28 A 21 21 0 0 1 34 48"/><path d="M 22 49 A 21 21 0 0 1 7 28"/><path d="M 9 17 A 21 21 0 0 1 38 10"/></g></svg>
 
 <!-- Scan line texture -->
 <div class="scanlines"></div>
@@ -2068,8 +2332,6 @@ body { background: #080d18; }
           </div>
         </div>
         <div class="hero-chat" id="heroChat">
-          <div class="chat-thread" id="chatThread" aria-live="polite"></div>
-          <button class="chat-close" id="chatClose" type="button" title="Close conversation" aria-label="Close conversation">×</button>
           <div class="cmd">
             <div class="cmd-field" id="cmdFld"><div class="cmd-icon">⬡</div><input type="text" class="cmd-input" placeholder="Ask Orca anything…" id="cmdIn" autocomplete="off" spellcheck="false"></div>
             <div class="cmd-hints"><span class="cmd-h"><kbd>↵</kbd> Send</span><span class="cmd-h"><kbd>Ctrl K</kbd> Focus</span><span class="cmd-h"><kbd>Esc</kbd> Clear</span></div>
@@ -2079,7 +2341,19 @@ body { background: #080d18; }
     </div>
   </div>
 
-  <!-- PAGE 2: Runtime Dashboard V2 -->
+  <!-- PAGE 2: Conversation workspace -->
+  <div class="page conversation-page" id="conversationPage">
+    <section class="conversation-shell" aria-label="Conversation">
+      <div class="conversation-label"><strong>ORCA / CONVERSATION</strong><div class="conversation-actions"><span id="conversation-state">READY</span><button class="conversation-collapse" id="conversationCollapse" type="button">收起</button></div></div>
+      <div class="chat-thread" id="chatThread" aria-live="polite"></div>
+      <button class="chat-close" id="chatClose" type="button" title="Close conversation" aria-label="Close conversation">×</button>
+      <div class="cmd">
+        <div class="cmd-field"><div class="cmd-icon">⬡</div><input type="text" class="cmd-input" placeholder="Ask Orca anything…" id="conversationCmdIn" autocomplete="off" spellcheck="false"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- PAGE 3: Runtime Dashboard V2 -->
   <div class="page">
     <main class="runtime-dashboard">
       <section class="runtime-grid">
@@ -2130,6 +2404,15 @@ body { background: #080d18; }
 
 </div>
 
+<!-- Theme picker: only the currently installed Orca Prime theme is listed. -->
+<div class="tpicker">
+  <button class="tbtn" id="tBtn" title="Switch theme" aria-label="Switch theme">◈</button>
+  <div class="tmenu" id="tMenu">
+    <div class="titem active" data-theme="orca-prime"><div class="tdot"></div>Orca Prime / Mono</div>
+    <div class="titem" data-theme="underwater"><div class="tdot" style="background:#7dd3fc;box-shadow:0 0 6px #7dd3fc"></div>Orca Underwater</div>
+  </div>
+</div>
+
 <!-- Status bar — fixed bottom, above snap viewport -->
 <div class="sbar">
   <div class="sbar-l">
@@ -2147,25 +2430,6 @@ body { background: #080d18; }
     </div>
   </div>
   <div class="sbar-r" id="sbar-time">${new Date().toLocaleString('zh-CN', { hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>
-</div>
-
-<!-- Theme picker — placed OUTSIDE snap-viewport so z-index:9999 is at root level -->
-<div class="tpicker">
-<button class="tbtn" id="tBtn" title="Switch theme" aria-label="Switch theme">◈</button>
-<div class="tmenu" id="tMenu">
-  <div class="titem active" data-theme="orca-prime">
-    <div class="tdot" style="background:#7dd3fc;box-shadow:0 0 6px #7dd3fc"></div>Orca Prime
-  </div>
-  <div class="titem" data-theme="void">
-    <div class="tdot" style="background:#ffffff"></div>Void
-  </div>
-  <div class="titem" data-theme="terminal">
-    <div class="tdot" style="background:#00ff41;box-shadow:0 0 6px #00ff41"></div>Terminal
-  </div>
-  <div class="titem" data-theme="frost">
-    <div class="tdot" style="background:#0ea5e9;box-shadow:0 0 6px #0ea5e9"></div>Frost
-  </div>
-</div>
 </div>
 
 <script>
@@ -2187,30 +2451,29 @@ document.addEventListener('DOMContentLoaded', function() {
     return d.innerHTML
   }
 
-  /* ─── Theme switcher ─── */
+  /* ─── Theme picker ─── */
   var tBtn = $('tBtn')
   var tMenu = $('tMenu')
-
   var savedTheme = localStorage.getItem('orca-theme')
-  if (savedTheme) applyTheme(savedTheme, false)
-
-  tBtn && tBtn.addEventListener('click', function(e) { e.stopPropagation(); tMenu && tMenu.classList.toggle('open') })
+  if (savedTheme === 'orca-prime' || savedTheme === 'underwater') applyTheme(savedTheme, false)
+  tBtn && tBtn.addEventListener('click', function(e) {
+    e.stopPropagation()
+    tMenu && tMenu.classList.toggle('open')
+  })
   document.addEventListener('click', function() { tMenu && tMenu.classList.remove('open') })
   tMenu && tMenu.querySelectorAll('.titem').forEach(function(item) {
     item.addEventListener('click', function(e) {
       e.stopPropagation()
-      var theme = item.dataset.theme || 'orca-prime'
-      applyTheme(theme, true)
+      applyTheme(item.dataset.theme || 'orca-prime', true)
       tMenu && tMenu.classList.remove('open')
     })
   })
-
   function applyTheme(theme, save) {
+    if (theme !== 'orca-prime' && theme !== 'underwater') return
     document.body.setAttribute('data-theme', theme)
     if (save) localStorage.setItem('orca-theme', theme)
-    tMenu && tMenu.querySelectorAll('.titem').forEach(function(it) {
-      it.classList.toggle('active', it.dataset.theme === theme)
-    })
+    tMenu && tMenu.querySelectorAll('.titem').forEach(function(it) { it.classList.toggle('active', it.dataset.theme === theme) })
+    if (typeof setUnderwaterTheme === 'function') setUnderwaterTheme(theme === 'underwater')
   }
 
   /* ─── Status bar & hero live update ─── */
@@ -2409,13 +2672,23 @@ document.addEventListener('DOMContentLoaded', function() {
 
   /* ─── Command bar ─── */
   var inp = $('cmdIn')
+  var conversationInp = $('conversationCmdIn')
   var fld = $('cmdFld')
   var chatThread = $('chatThread')
   var chatClose = $('chatClose')
+  var conversationCollapse = $('conversationCollapse')
   fld && fld.addEventListener('click', function() { inp && inp.focus() })
   chatClose && chatClose.addEventListener('click', function() {
-    document.body.classList.remove('chat-mode')
-    if (snapViewport) snapViewport.scrollTop = 0
+    closeConversation()
+  })
+  conversationCollapse && conversationCollapse.addEventListener('click', function() {
+    closeConversation()
+  })
+  conversationInp && conversationInp.addEventListener('keydown', function(e) {
+    if (e.key !== 'Enter' || !conversationInp.value.trim() || !inp) return
+    inp.value = conversationInp.value
+    conversationInp.value = ''
+    inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   })
   document.addEventListener('keydown', function(e) {
     if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); inp && inp.focus() }
@@ -2464,9 +2737,49 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function enterChatMode() {
     document.body.classList.add('chat-mode')
-    if (snapViewport && currentPage !== 0) {
+    var conversationPage = $('conversationPage')
+    if (conversationPage) conversationPage.classList.add('active')
+    refreshVisiblePages()
+    resetConversationIdle()
+    if (snapViewport && pages[1]) {
+      currentPage = 1
+      isScrolling = true
+      wheelCooldown = true
+      smoothScrollTo(snapViewport, pages[1].offsetTop, 1100, function() {
+        isScrolling = false
+        window.setTimeout(function() { wheelCooldown = false }, 360)
+      })
+    }
+  }
+
+  var conversationIdleTimer = null
+  var conversationClosing = false
+  function resetConversationIdle() {
+    if (conversationIdleTimer) window.clearTimeout(conversationIdleTimer)
+    conversationIdleTimer = window.setTimeout(function() {
+      if (document.body.classList.contains('chat-mode')) closeConversation()
+    }, 5 * 60 * 1000)
+  }
+  function closeConversation() {
+    if (conversationClosing) return
+    if (conversationIdleTimer) window.clearTimeout(conversationIdleTimer)
+    var conversationPage = $('conversationPage')
+    var finishClose = function() {
+      document.body.classList.remove('chat-mode')
+      if (conversationPage) conversationPage.classList.remove('active')
+      refreshVisiblePages()
       currentPage = 0
-      smoothScrollTo(snapViewport, 0, 1450)
+      conversationClosing = false
+      isScrolling = false
+      window.setTimeout(function() { wheelCooldown = false }, 360)
+    }
+    if (snapViewport && snapViewport.scrollTop > 1) {
+      conversationClosing = true
+      isScrolling = true
+      wheelCooldown = true
+      smoothScrollTo(snapViewport, 0, 1100, finishClose)
+    } else {
+      finishClose()
     }
   }
 
@@ -2478,6 +2791,7 @@ document.addEventListener('DOMContentLoaded', function() {
     message.textContent = text
     chatThread.appendChild(message)
     chatThread.scrollTop = chatThread.scrollHeight
+    resetConversationIdle()
   }
 
   function updateChatMessage(id, classes, text) {
@@ -2514,6 +2828,390 @@ document.addEventListener('DOMContentLoaded', function() {
       '</div>'
   }
 
+  /* Three.js + GLSL underwater layer. It is isolated from chat layout and
+     falls back to the CSS background when WebGL or the CDN is unavailable. */
+  var underwaterCanvas = $('underwaterCanvas')
+  var underwaterRenderer = null
+  var underwaterMaterial = null
+  var underwaterFrame = 0
+  var underwaterPulseStart = -Infinity
+  var lastUnderwaterPulseAt = -Infinity
+  var underwaterPulsePending = false
+  var underwaterReducedMotion = false
+  var underwaterThinking = false
+  var underwaterTheme = false
+  var cognitionCoreReady = false
+  var thinkingStartedAt = 0
+  var thinkingElapsedAtEnd = 0
+  var thinkingLevelFrom = 0
+  var thinkingLevelTo = 0
+  var thinkingLevelStartedAt = -Infinity
+  var thinkingLevelDuration = 0
+  var monochromeWaveCanvas = null
+  var monochromeWaveFrame = 0
+  var monochromeWaveResizeHandler = null
+  function setUnderwaterTheme(active) {
+    underwaterTheme = active
+    if (underwaterMaterial && underwaterMaterial.uniforms.uTheme) underwaterMaterial.uniforms.uTheme.value = active ? 1 : 0
+  }
+  setUnderwaterTheme(document.body.getAttribute('data-theme') === 'underwater')
+  function triggerUnderwaterPulse() {
+    if (!underwaterCanvas || underwaterReducedMotion) return
+    var now = performance.now()
+    if (underwaterTheme && now - lastUnderwaterPulseAt < 5000) return
+    lastUnderwaterPulseAt = now
+    underwaterPulsePending = true
+    if (underwaterMaterial) {
+      underwaterPulseStart = now
+      underwaterPulsePending = false
+    }
+  }
+  function triggerMonochromeComponentWave() {
+    if (underwaterTheme || underwaterReducedMotion) return
+    if (monochromeWaveFrame) window.cancelAnimationFrame(monochromeWaveFrame)
+    if (monochromeWaveResizeHandler) window.removeEventListener('resize', monochromeWaveResizeHandler)
+    monochromeWaveResizeHandler = null
+    if (monochromeWaveCanvas && monochromeWaveCanvas.parentNode) monochromeWaveCanvas.parentNode.removeChild(monochromeWaveCanvas)
+    monochromeWaveCanvas = null
+
+    var originX = 28
+    var originY = 28
+    var duration = 2700
+    var ratio = Math.min(window.devicePixelRatio || 1, 1.5)
+    var canvas = document.createElement('canvas')
+    var context = canvas.getContext('2d')
+    if (!context) return
+    monochromeWaveCanvas = canvas
+    canvas.setAttribute('aria-hidden', 'true')
+    canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:99;pointer-events:none;'
+    document.body.appendChild(canvas)
+
+    var points = []
+    var glyphs = []
+    var maxDistance = Math.hypot(Math.max(originX, window.innerWidth - originX), Math.max(originY, window.innerHeight - originY))
+    function whiteTone(value) {
+      var parts = String(value || '').match(/[\d.]+/g)
+      if (!parts || parts.length < 3) return false
+      var r = Number(parts[0]), g = Number(parts[1]), b = Number(parts[2])
+      var alpha = parts.length > 3 ? Number(parts[3]) : 1
+      return alpha > .035 && Math.min(r, g, b) > 112 && Math.max(r, g, b) - Math.min(r, g, b) < 100
+    }
+    function addLine(x1, y1, x2, y2) {
+      var length = Math.hypot(x2 - x1, y2 - y1)
+      var steps = Math.max(1, Math.ceil(length / 2.5))
+      for (var i = 0; i <= steps; i++) {
+        var t = i / steps
+        var x = x1 + (x2 - x1) * t
+        var y = y1 + (y2 - y1) * t
+        points.push({ x: x, y: y, distance: Math.hypot(x - originX, y - originY) })
+      }
+    }
+    function collectGeometry() {
+      points = []
+      glyphs = []
+      var elements = document.querySelectorAll('body *')
+      Array.prototype.forEach.call(elements, function(el) {
+        if (el === canvas || el === underwaterCanvas || el.matches('.ambient, .scanlines, .mono-orbit-fallback')) return
+        var style = window.getComputedStyle(el)
+        if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) < .04) return
+        var rect = el.getBoundingClientRect()
+        if (rect.width < 1 || rect.height < 1) return
+
+        ;['Top', 'Right', 'Bottom', 'Left'].forEach(function(side) {
+          var width = parseFloat(style['border' + side + 'Width']) || 0
+          var color = style['border' + side + 'Color']
+          if (width <= 0 || style['border' + side + 'Style'] === 'none' || !whiteTone(color)) return
+          if (side === 'Top') addLine(rect.left, rect.top + width / 2, rect.right, rect.top + width / 2)
+          else if (side === 'Right') addLine(rect.right - width / 2, rect.top, rect.right - width / 2, rect.bottom)
+          else if (side === 'Bottom') addLine(rect.left, rect.bottom - width / 2, rect.right, rect.bottom - width / 2)
+          else addLine(rect.left + width / 2, rect.top, rect.left + width / 2, rect.bottom)
+        })
+
+        if (el.matches('.conversation-shell')) {
+          var corner = 28
+          addLine(rect.left, rect.top, rect.left + corner, rect.top)
+          addLine(rect.left, rect.top, rect.left, rect.top + corner)
+          addLine(rect.right - corner, rect.top, rect.right, rect.top)
+          addLine(rect.right, rect.top, rect.right, rect.top + corner)
+          addLine(rect.left, rect.bottom - corner, rect.left + corner, rect.bottom)
+          addLine(rect.left, rect.bottom - corner, rect.left, rect.bottom)
+          addLine(rect.right - corner, rect.bottom, rect.right, rect.bottom)
+          addLine(rect.right, rect.bottom - corner, rect.right, rect.bottom)
+        } else if (el.matches('.conversation-shell .cmd-field')) {
+          addLine(rect.left, rect.top, rect.left + 18, rect.top)
+          addLine(rect.left, rect.top, rect.left, rect.top + 12)
+          addLine(rect.right - 18, rect.top, rect.right, rect.top)
+          addLine(rect.right, rect.top, rect.right, rect.top + 12)
+          addLine(rect.left, rect.bottom, rect.right, rect.bottom)
+        }
+
+        Array.prototype.forEach.call(el.childNodes, function(node) {
+          if (node.nodeType !== 3 || !node.nodeValue || !node.nodeValue.trim() || !whiteTone(style.color)) return
+          var range = document.createRange()
+          var offset = 0
+          Array.from(node.nodeValue).forEach(function(char) {
+            range.setStart(node, offset)
+            range.setEnd(node, offset + char.length)
+            offset += char.length
+            var glyphRect = range.getBoundingClientRect()
+            if (!glyphRect.width || !glyphRect.height) return
+            glyphs.push({
+              char: char,
+              x: glyphRect.left + glyphRect.width / 2,
+              y: glyphRect.top + glyphRect.height / 2,
+              distance: Math.hypot(glyphRect.left + glyphRect.width / 2 - originX, glyphRect.top + glyphRect.height / 2 - originY),
+              font: style.font || style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily,
+              size: parseFloat(style.fontSize) || 12,
+            })
+          })
+        })
+      })
+
+      var svgLines = document.querySelectorAll('svg path, svg line, svg polyline, svg polygon, svg circle, svg ellipse, svg rect')
+      Array.prototype.forEach.call(svgLines, function(shape) {
+        if (shape.closest('.mono-orbit-fallback')) return
+        var style = window.getComputedStyle(shape)
+        if (!whiteTone(style.stroke) || (parseFloat(style.strokeWidth) || 0) <= 0 || typeof shape.getTotalLength !== 'function' || typeof shape.getPointAtLength !== 'function') return
+        try {
+          var length = shape.getTotalLength()
+          var matrix = shape.getScreenCTM()
+          if (!matrix || !length) return
+          var steps = Math.max(1, Math.ceil(length / 2.5))
+          for (var i = 0; i <= steps; i++) {
+            var local = shape.getPointAtLength(length * i / steps)
+            var screen = local.matrixTransform(matrix)
+            points.push({ x: screen.x, y: screen.y, distance: Math.hypot(screen.x - originX, screen.y - originY) })
+          }
+        } catch (_) {}
+      })
+    }
+    function resizeCanvas() {
+      ratio = Math.min(window.devicePixelRatio || 1, 1.5)
+      canvas.width = Math.round(window.innerWidth * ratio)
+      canvas.height = Math.round(window.innerHeight * ratio)
+      context.setTransform(ratio, 0, 0, ratio, 0, 0)
+    }
+    resizeCanvas()
+    collectGeometry()
+    monochromeWaveResizeHandler = function() {
+      if (monochromeWaveCanvas !== canvas) return
+      resizeCanvas()
+      maxDistance = Math.hypot(Math.max(originX, window.innerWidth - originX), Math.max(originY, window.innerHeight - originY))
+      collectGeometry()
+    }
+    window.addEventListener('resize', monochromeWaveResizeHandler)
+    var startedAt = performance.now()
+    function frame(now) {
+      if (monochromeWaveCanvas !== canvas) return
+      var elapsed = now - startedAt
+      var progress = Math.min(elapsed / duration, 1)
+      var eased = progress * progress * (3 - 2 * progress)
+      var waveRadius = eased * maxDistance
+      var envelope = Math.min(1, elapsed / 120) * Math.min(1, (duration - elapsed) / 400)
+      context.clearRect(0, 0, window.innerWidth, window.innerHeight)
+
+      // ── Layer 1: radial background glow from origin ──
+      var burstAlpha = Math.max(0, (1 - progress * 1.6)) * envelope * .38
+      if (burstAlpha > .004) {
+        var burstGrad = context.createRadialGradient(originX, originY, 0, originX, originY, waveRadius * .9 + 60)
+        burstGrad.addColorStop(0, 'rgba(255,255,255,' + Math.min(burstAlpha * 1.4, .32) + ')')
+        burstGrad.addColorStop(.3, 'rgba(255,255,255,' + Math.min(burstAlpha * .6, .14) + ')')
+        burstGrad.addColorStop(1, 'rgba(255,255,255,0)')
+        context.globalAlpha = 1
+        context.shadowBlur = 0
+        context.fillStyle = burstGrad
+        context.beginPath()
+        context.arc(originX, originY, waveRadius * .9 + 60, 0, Math.PI * 2)
+        context.fill()
+      }
+
+      // ── Layer 2: expanding arc rings at wave front ──
+      var ringAlpha = envelope * (1 - progress * .55)
+      if (ringAlpha > .01 && waveRadius > 2) {
+        // primary ring — bright tight
+        context.globalAlpha = Math.min(ringAlpha * .9, .82)
+        context.shadowColor = '#fff'
+        context.shadowBlur = 18
+        context.strokeStyle = 'rgba(255,255,255,' + Math.min(ringAlpha * .95, .88) + ')'
+        context.lineWidth = 1.2
+        context.beginPath()
+        context.arc(originX, originY, waveRadius, 0, Math.PI * 2)
+        context.stroke()
+        // outer halo ring — wide glow
+        context.globalAlpha = Math.min(ringAlpha * .45, .4)
+        context.shadowBlur = 42
+        context.lineWidth = 4
+        context.beginPath()
+        context.arc(originX, originY, waveRadius, 0, Math.PI * 2)
+        context.stroke()
+        // secondary trailing ring
+        var trailR = waveRadius * .82
+        if (trailR > 2) {
+          context.globalAlpha = Math.min(ringAlpha * .22, .2)
+          context.shadowBlur = 24
+          context.lineWidth = 1
+          context.beginPath()
+          context.arc(originX, originY, trailR, 0, Math.PI * 2)
+          context.stroke()
+        }
+      }
+
+      // ── Layer 3: existing geometry points (borders, SVG strokes) ──
+      context.shadowColor = '#fff'
+      points.forEach(function(point) {
+        var width = 14 + Math.min(point.distance * .009, 28)
+        var delta = point.distance - waveRadius
+        var strength = Math.exp(-(delta * delta) / (2 * width * width)) * envelope * (.92 - .18 * progress)
+        if (strength < .02) return
+        context.globalAlpha = Math.min(strength * .55, .52)
+        context.shadowBlur = 24 + strength * 32
+        context.fillStyle = '#fff'
+        context.fillRect(point.x - 1.5, point.y - 1.5, 3, 3)
+        context.globalAlpha = Math.min(strength * 1.1, .95)
+        context.shadowBlur = 5 + strength * 8
+        context.fillRect(point.x - .8, point.y - .8, 1.6, 1.6)
+      })
+
+      // ── Layer 4: glyph illumination ──
+      var lastFont = ''
+      glyphs.forEach(function(glyph) {
+        var width = 20 + Math.min(glyph.distance * .007, 22)
+        var delta = glyph.distance - waveRadius
+        var strength = Math.exp(-(delta * delta) / (2 * width * width)) * envelope * (.92 - .18 * progress)
+        if (strength < .03) return
+        if (lastFont !== glyph.font) { context.font = glyph.font; lastFont = glyph.font }
+        context.globalAlpha = Math.min(strength * .48, .44)
+        context.shadowColor = '#fff'
+        context.shadowBlur = glyph.size * (1.2 + strength * 1.4)
+        context.fillStyle = '#fff'
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.fillText(glyph.char, glyph.x, glyph.y)
+        context.globalAlpha = Math.min(strength * .82, .78)
+        context.shadowBlur = glyph.size * .4
+        context.fillText(glyph.char, glyph.x, glyph.y)
+      })
+      context.globalAlpha = 1
+      context.shadowBlur = 0
+      if (progress < 1) monochromeWaveFrame = window.requestAnimationFrame(frame)
+      else {
+        canvas.parentNode && canvas.parentNode.removeChild(canvas)
+        monochromeWaveCanvas = null
+        monochromeWaveFrame = 0
+        if (monochromeWaveResizeHandler) window.removeEventListener('resize', monochromeWaveResizeHandler)
+        monochromeWaveResizeHandler = null
+      }
+    }
+    monochromeWaveFrame = window.requestAnimationFrame(frame)
+  }
+  function getUnderwaterThinkingLevel(now) {
+    if (thinkingLevelStartedAt === -Infinity) return thinkingLevelTo
+    var progress = Math.min(Math.max((now - thinkingLevelStartedAt) / Math.max(thinkingLevelDuration, 1), 0), 1)
+    if (progress >= 1) {
+      thinkingLevelFrom = thinkingLevelTo
+      thinkingLevelStartedAt = -Infinity
+      return thinkingLevelTo
+    }
+    var eased = progress * progress * (3 - 2 * progress)
+    return thinkingLevelFrom + (thinkingLevelTo - thinkingLevelFrom) * eased
+  }
+  function setUnderwaterThinking(active) {
+    if (active === underwaterThinking) return
+    var now = performance.now()
+    var currentLevel = getUnderwaterThinkingLevel(now)
+    if (active) {
+      thinkingStartedAt = now
+      thinkingElapsedAtEnd = 0
+    } else {
+      thinkingElapsedAtEnd = Math.max(0, (now - thinkingStartedAt) / 1000)
+    }
+    underwaterThinking = active
+    thinkingLevelFrom = currentLevel
+    thinkingLevelTo = active ? 1 : 0
+    thinkingLevelStartedAt = now
+    thinkingLevelDuration = active ? 550 : 1500
+    document.body.setAttribute('data-thinking', active ? 'true' : 'false')
+    if (underwaterMaterial && underwaterMaterial.uniforms.uThinking) underwaterMaterial.uniforms.uThinking.value = currentLevel
+  }
+  function setCognitionCoreReady(ready) {
+    cognitionCoreReady = ready
+    document.body.setAttribute('data-core-ready', ready ? 'true' : 'false')
+    if (underwaterMaterial && underwaterMaterial.uniforms.uCoreReady) underwaterMaterial.uniforms.uCoreReady.value = ready ? 1 : 0
+  }
+  function initUnderwaterShader(THREE) {
+    if (!underwaterCanvas || !THREE || underwaterRenderer) return
+    try {
+      underwaterRenderer = new THREE.WebGLRenderer({ canvas: underwaterCanvas, alpha: true, antialias: false, powerPreference: 'high-performance' })
+      underwaterRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
+      underwaterRenderer.setSize(window.innerWidth, window.innerHeight, false)
+      var scene = new THREE.Scene()
+      var camera = new THREE.Camera()
+      var vertex = 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position,1.0);}'
+      var fragment = [
+        // ── Preamble & uniforms ──
+        'precision highp float; varying vec2 vUv;',
+        'uniform vec2 uResolution; uniform float uTime; uniform float uPulse; uniform float uThinking; uniform float uTheme; uniform float uCoreReady; uniform float uThinkingElapsed;',
+        // ── Utility functions ──
+        'float ring(vec2 p,float r,float w){return smoothstep(w,0.,abs(length(p)-r));}',
+        'float lseg(vec2 p,float a,float w){float c=cos(a),s=sin(a);return smoothstep(w,0.,abs(p.x*c+p.y*s));}',
+        'float arc(vec2 p,float radius,float startAngle,float endAngle,float rotation,float width){float a=atan(p.y,p.x)-rotation;float r=abs(length(p)-radius);float angle=mod(a-startAngle+6.283185,6.283185);float span=mod(endAngle-startAngle+6.283185,6.283185);float mask=step(angle,span);return smoothstep(width,0.,r)*mask;}',
+        'float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
+        'float vnoise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}',
+        // ── Common state ──
+        'void main(){float aspect=uResolution.x/uResolution.y;vec2 p=(vUv-.5)*vec2(aspect,1.);float thinkRamp=smoothstep(0.,12.,uThinkingElapsed);float idleSpeed=.165;float thinkingSpeed=mix(idleSpeed,1.02,thinkRamp);float speed=mix(idleSpeed,thinkingSpeed,uThinking);float rotation=uCoreReady*uTime*speed;float breathe=.5+.5*sin(uTime*(mix(1.2,2.3,thinkRamp*uThinking)));float thinkExtra=uThinking*thinkRamp;',
+        // ── Orca Prime: 3 rotating arc segments at (28,28) + 2 fixed lines ──
+        'vec2 monoCenter=vec2(aspect*(28./uResolution.x-.5),.5-28./uResolution.y);vec2 ml=p-monoCenter;vec2 monoQ=vec2(ml.x*cos(rotation)+ml.y*sin(rotation),-ml.x*sin(rotation)+ml.y*cos(rotation));',
+        'float monoGeometry=arc(monoQ,.022,.12,1.72,0.,.0022)+arc(monoQ,.022,2.22,3.82,0.,.0022)+arc(monoQ,.022,4.32,5.92,0.,.0022);monoGeometry+=lseg(ml,.72,.0012)*.18+lseg(ml,-.72,.0012)*.12;',
+        'float mR=length(ml);float pulseT=clamp(uPulse,0.,1.);float maxR=length(vec2(aspect*.84,.86));float waveRadius=pulseT*maxR;',
+        'float mWave=exp(-pow((mR-waveRadius)/.045,2.))*sin(3.14159265*pulseT);float mBurst=exp(-pow((mR-.022)/.025,2.))*exp(-pulseT*6.);',
+        'float mStatic=monoGeometry*(.12+.08*breathe+.08*thinkRamp*uThinking);float mOrdered=monoGeometry*(mWave*1.6+mBurst*1.4);float mCenter=(arc(monoQ,.022,.12,1.72,0.,.0038)+arc(monoQ,.022,2.22,3.82,0.,.0038)+arc(monoQ,.022,4.32,5.92,0.,.0038))*(.85+.35*breathe+.35*uThinking*thinkRamp);',
+        'float mBright=mStatic+mOrdered+mCenter;vec3 monoColor=vec3(.008)+vec3(1.0)*mBright;',
+        // ── Underwater: deep sea facility atmosphere ──
+        // background vertical gradient — darker at bottom (depth), slightly lighter upper
+        'float vy=vUv.y;vec3 bgColor=mix(vec3(.004,.009,.022),vec3(.007,.016,.036),smoothstep(.1,.82,vy));',
+        // narrow cold light column entering from upper-left (facility window / surface refraction)
+        'float lb=p.x/aspect+.26+p.y*.22;float lightBeam=exp(-lb*lb*140.)*smoothstep(0.,.72,vy)*.04;',
+        // soft diffuse ambient from upper region
+        'float aR=length(p-vec2(-.12*aspect,.34));float ambientL=exp(-aR*aR/.2)*.022;',
+        // layered caustic noise — two octaves moving at different speeds and directions
+        'float n1=vnoise(vec2(p.x*3.2+uTime*.038,p.y*2.6-uTime*.029));float n2=vnoise(vec2(p.x*5.1-uTime*.052,p.y*4.1+uTime*.041));',
+        'float caustic=pow(max(0.,n1*.7+n2*.3-.38),2.2)*.026*smoothstep(.12,.58,vy)*(1.-smoothstep(0.,.42*aspect,abs(p.x)));',
+        // faint structural geometry: floor, ceiling suggestion, side walls
+        'float structure=smoothstep(.004,0.,abs(p.y+.26))*.036+smoothstep(.003,0.,abs(p.y-.32))*.02+(smoothstep(.004,0.,abs(p.x+.37*aspect))+smoothstep(.004,0.,abs(p.x-.37*aspect)))*.016;',
+        // 6 slowly drifting suspended particles
+        'float parts=0.;for(int i=0;i<6;i++){float fi=float(i);vec2 pp=vec2((hash(vec2(fi*1.37,fi*2.71))*2.-1.)*aspect*.82+sin(uTime*(.011+hash(vec2(fi+.5,.5))*.007)+fi*2.1)*.07,(hash(vec2(fi*3.17,fi*.93))*2.-1.)*.75+cos(uTime*(.009+hash(vec2(fi+.5,1.5))*.006)+fi*1.4)*.05);parts+=exp(-dot(p-pp,p-pp)/.000018)*.11*(0.48+0.52*sin(uTime*.28+fi));}',
+        // orbital ring geometry — dimmed, serve as facility structure outlines
+        'float wGeom=ring(p,.13,.0018)*.38+ring(p,.27,.0014)*.26+ring(p,.46,.001)*.17+ring(p,.68,.00075)*.1+lseg(p,.22,.0008)*.48+lseg(p,-.51,.0007)*.36;',
+        // pulse wave for underwater (same trigger, cyan-blue color)
+        'float wWaveDelta=length(p)-pulseT*maxR;float wWW=.042;',
+        'float wWave2=exp(-(wWaveDelta*wWaveDelta)/(2.*wWW*wWW))*sin(3.14159265*pulseT);float wBurst2=exp(-pow(length(p)/.025,2.))*exp(-pulseT*5.);',
+        'float wBright=wGeom*(.058+.02*breathe+thinkExtra*.1)+wGeom*(wWave2*.88+wBurst2*.65)+caustic+parts+structure;',
+        'vec3 waterColor=bgColor+vec3(.3,.58,.9)*wBright+vec3(.18,.46,.82)*(lightBeam+ambientL);',
+        'gl_FragColor=vec4(mix(monoColor,waterColor,uTheme),1.);}',
+      ].join(' ')
+      underwaterMaterial = new THREE.ShaderMaterial({ uniforms: { uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) }, uTime: { value: 0 }, uPulse: { value: 1 }, uThinking: { value: getUnderwaterThinkingLevel(performance.now()) }, uTheme: { value: underwaterTheme ? 1 : 0 }, uCoreReady: { value: cognitionCoreReady ? 1 : 0 }, uThinkingElapsed: { value: underwaterThinking ? Math.max(0, (performance.now() - thinkingStartedAt) / 1000) : thinkingElapsedAtEnd } }, vertexShader: vertex, fragmentShader: fragment, depthWrite: false, depthTest: false })
+      document.body.classList.add('shader-ready')
+      scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), underwaterMaterial))
+      var resize = function() { underwaterRenderer.setSize(window.innerWidth, window.innerHeight, false); underwaterMaterial.uniforms.uResolution.value.set(window.innerWidth, window.innerHeight) }
+      window.addEventListener('resize', resize)
+      var render = function(now) {
+        if (!underwaterRenderer || !underwaterMaterial) return
+        underwaterMaterial.uniforms.uTime.value = now / 1000
+        underwaterMaterial.uniforms.uPulse.value = underwaterPulseStart === -Infinity ? 1 : Math.min(Math.max((now - underwaterPulseStart) / 1900, 0), 1)
+        underwaterMaterial.uniforms.uThinking.value = getUnderwaterThinkingLevel(now)
+        underwaterMaterial.uniforms.uThinkingElapsed.value = underwaterThinking ? Math.max(0, (now - thinkingStartedAt) / 1000) : thinkingElapsedAtEnd
+        underwaterMaterial.uniforms.uCoreReady.value = cognitionCoreReady ? 1 : 0
+        underwaterRenderer.render(scene, camera)
+        underwaterFrame = window.requestAnimationFrame(render)
+      }
+      underwaterFrame = window.requestAnimationFrame(render)
+      if (underwaterPulsePending) { underwaterPulseStart = performance.now(); underwaterPulsePending = false }
+      window.addEventListener('beforeunload', function() { window.cancelAnimationFrame(underwaterFrame); underwaterRenderer.dispose(); underwaterMaterial.dispose() }, { once: true })
+    } catch (_) { underwaterRenderer = null; underwaterMaterial = null }
+  }
+  underwaterReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (underwaterCanvas && !underwaterReducedMotion) void import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js').then(initUnderwaterShader).catch(function() {})
+
   /* ─── SSE — real-time Orca replies ─── */
   var evtSrc = null
   function connectSSE() {
@@ -2521,19 +3219,33 @@ document.addEventListener('DOMContentLoaded', function() {
     evtSrc = new EventSource('/api/runtime/stream')
     evtSrc.addEventListener('runtime-state', function(e) {
       try {
-        renderFocus(JSON.parse(e.data))
+        var runtime = JSON.parse(e.data)
+        renderFocus(runtime)
+        setCognitionCoreReady(runtime.cognitionCoreReady === true)
+        if (runtime.cognition && runtime.cognition.active) setUnderwaterThinking(true)
       } catch (_) {}
     })
     evtSrc.addEventListener('runtime-event', function(e) {
       try {
         var ev = JSON.parse(e.data)
-        if (ev.type === 'message.completed' && ev.correlationId) {
+        if (ev.type === 'cognition.started') {
+          setCognitionCoreReady(true)
+          setUnderwaterThinking(true)
+        } else if (ev.type === 'message.completed') {
+          var replyFinished = ev.next !== 'continue' && ev.next !== 'wait'
+          if (!document.body.classList.contains('chat-mode')) enterChatMode()
           var reply = ev.message && ev.message.text || 'No response received.'
-          updateActivity(ev.correlationId, '◉', 'act-av-g', esc(reply), new Date(ev.at).toLocaleTimeString('zh-CN', { hour12: false }))
+          if (ev.correlationId) updateActivity(ev.correlationId, '◉', 'act-av-g', esc(reply), new Date(ev.at).toLocaleTimeString('zh-CN', { hour12: false }))
           var pendingBubble = ev.correlationId && $('chat-' + ev.correlationId)
           if (pendingBubble && pendingBubble.classList.contains('pending') && pendingBubble.parentNode) pendingBubble.parentNode.removeChild(pendingBubble)
           if (reply) appendChatMessage(ev.messageId || ev.correlationId, 'orca', reply)
+          if (replyFinished) {
+            setUnderwaterThinking(false)
+            triggerUnderwaterPulse()
+            triggerMonochromeComponentWave()
+          }
         } else if (ev.type === 'message.silent' || ev.type === 'cognition.completed' || ev.type === 'cognition.failed') {
+          setUnderwaterThinking(false)
           // Cognition may intentionally produce no reply (for example no_action).
           // End only the pending bubble associated with this dashboard request.
           var pendingId = ev.correlationId && 'chat-' + ev.correlationId
@@ -2556,10 +3268,19 @@ document.addEventListener('DOMContentLoaded', function() {
 
   /* ─── Wheel scroll — one wheel tick = one full page snap ─── */
   var snapViewport = document.querySelector('.snap-viewport')
-  var pages = snapViewport ? snapViewport.querySelectorAll('.page') : []
+  var pages = []
+  function refreshVisiblePages() {
+    pages = snapViewport
+      ? Array.prototype.filter.call(snapViewport.querySelectorAll('.page'), function(page) {
+        return window.getComputedStyle(page).display !== 'none'
+      })
+      : []
+  }
+  refreshVisiblePages()
   var currentPage = 0
   var isScrolling = false
   var wheelCooldown = false
+  var scrollAnimationToken = 0
 
   if (snapViewport) {
     document.addEventListener('wheel', function(e) {
@@ -2586,10 +3307,13 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   function smoothScrollTo(el, targetTop, duration, onDone) {
+    var animationToken = ++scrollAnimationToken
     var startTop = el.scrollTop
     var diff = targetTop - startTop
+    if (Math.abs(diff) < 1) { onDone && onDone(); return }
     var startTime = null
     function step(timestamp) {
+      if (animationToken !== scrollAnimationToken) return
       if (!startTime) startTime = timestamp
       var elapsed = timestamp - startTime
       var progress = Math.min(elapsed / duration, 1)

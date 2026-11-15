@@ -1,5 +1,5 @@
 import type { ActionHandler, ActionResult } from '../types/action.js'
-import type { Decision } from '../types/decision.js'
+import type { ActionExecution } from '../types/action.js'
 
 export interface WindowsMcpConfig {
   enabled: boolean
@@ -196,14 +196,14 @@ export function createWindowsMcpService(config: WindowsMcpConfig, logger?: Windo
   }
 }
 
-function fail(decision: Decision, error: string): ActionResult {
+function fail(decision: ActionExecution, error: string): ActionResult {
   return { success: false, action: decision.action, decisionId: decision.decisionId, sourceEventId: decision.eventId, error, message: 'Windows 桌面观察暂时不可用。', executedAt: Date.now() }
 }
 
 export function createWindowsDesktopActionHandlers(service: WindowsMcpService, logger?: WindowsMcpLogger): ActionHandler[] {
   return service.availableActions().map((action) => ({
     action, name: `${action}-readonly`, llmDescription: service.describeActions().find((description) => description.startsWith(`- ${action}:`))?.slice(2),
-    async execute(decision: Decision): Promise<ActionResult> {
+    async execute(decision: ActionExecution): Promise<ActionResult> {
       try {
         const args = JSON.parse(decision.reason || '{}') as Record<string, unknown>
         const result = await service.execute(action, args)

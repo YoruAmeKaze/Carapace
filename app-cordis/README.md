@@ -1,7 +1,14 @@
-# app-cordis — Project Orca Cordis 版（当前主线，v0.6.0 + Phase 3 开发中）
+# app-cordis — Project Orca Cordis 版（当前主线）
 
 Project Orca 的 Cordis(TypeScript) 版，**唯一主线**（Python 版已删除，2026-08-27）。
 迁移方案见仓库根 `guide/orca-cordis-migration-plan.md`，信息获取框架设计见 `guide/orca-info-agent-framework.md`（v0.2）。
+
+## 新增运行时能力
+
+- IntentionStore 支持意图持久化、定时唤醒和动作结果关联；需确认的操作在可信确认链路完善前不会执行。
+- 工作记忆按通道维护版本，在输入或任务变化时丢弃过期认知结果。
+- SnowLuma/NapCat QQ 支持内置适配器或独立 Bridge，二者应选择其一；当前不自动回复 QQ。`ORCA_IM_QQ_SELF_ID` 必须是 SnowLuma 登录账号。
+- QQ 信封在短期记忆中的文本提取和独立 Bridge 的入站会话持久化仍有缺口。
 
 ## 已完成
 
@@ -12,7 +19,7 @@ Project Orca 的 Cordis(TypeScript) 版，**唯一主线**（Python 版已删除
 - [x] Feishu 服务（tenant_access_token 缓存、reply_text / send_text）
 - [x] DeepSeek LLM 服务（chat completions）
 - [x] 内存会话（每会话最近 N 轮）
-- [x] Agent 插件：`feishu/message` 事件 → persona + 历史 → LLM → reply
+- [x] Agent 插件：`feishu/message` 事件 → 可选人格文件 + 历史 → LLM → reply
 
 ### Phase 2：信息获取框架（InfoAgent，CEO-员工-档案室模型）
 
@@ -61,6 +68,7 @@ npm run dev
 | `ORCA_DRY_RUN` | — | 1 = AI 回复只写日志，不发飞书 |
 | `ORCA_FEISHU_ENABLED` | 1 | 0 = 关闭飞书 webhook；本地 Dashboard/QQ 入口仍可用 |
 | `ORCA_COGNITION_DEBUG` | — | 1 = 在日志中记录 CognitionCore 发给 LLM 的完整 prompt 和模型返回内容（包含用户上下文，调试后应关闭） |
+| `ORCA_PERSONA_FILE` | 空 | 可选人格文件；未配置时使用白板模式，配置后只额外注入该文件内容 |
 | `ORCA_HISTORY_TURNS` | 10 | 每会话保留轮数 |
 | `INFO_RECORDS_DIR` | `data/records` | 档案室 JSONL 目录（每 namespace 一文件） |
 | `IMAGES_DIR` | `data/images` | 飞书图片落盘目录（food-image 用） |
@@ -82,7 +90,7 @@ src/
 ├── config.ts                # env 加载与配置组装（含 qwen / infoReceiver / infoRecordsDir / chatBindings）
 ├── persona.ts               # Orca 人设 system prompt
 ├── context.ts               # Cordis Context 类型增强（feishu/llm/vision/sessions/info*）
-├── session.ts               # SessionStore：内存会话
+├── services/sessionStore.ts # Legacy Agent 兼容会话存储
 ├── services/
 │   ├── feishu.ts            # FeishuClient：token 缓存、reply_text / send_text / downloadImage
 │   ├── llm.ts               # LlmClient：DeepSeek chat completions
@@ -103,11 +111,11 @@ src/
     └── agent.ts             # feishu/message → R0 查档+待汇报 → persona+历史 → LLM → reply
 ```
 
-## 当前状态（v0.6.0 + Phase 3 开发中）
+## 当前状态
 
 - **v0.5.0（2026-08-27）**：Persistent Context Runtime Phase 0+1 —— EventBus + feishu-adapter + /api/events（默认关闭）
 - **v0.6.0（2026-08-27）**：Phase 2 WorldState Runtime 完整闭环 —— WorldStateService + reducer 注册表 + time tick + 3 个 mock adapters + debug publisher（`git tag v0.6.0`）
-- **Phase 3（开发中）**：Attention Engine 纯规则注意力系统（引擎 + dedup + throttle + rule-registry）
+- **当前 Runtime 主链**：EventBus → WorldState/ShortTermMemory → Attention → CognitiveScheduler → CognitionCore → CognitionOutput → ActionExecutor/通道发送
 - **Python 版已删除（2026-08-27）**：app-cordis 为唯一主线；Python 版能力对照见 `dev-log.md` 历史记录
 
 > 完整架构与配置见仓库根 `README.md` / `AGENT.md`。

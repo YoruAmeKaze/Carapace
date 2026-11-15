@@ -107,6 +107,9 @@ export function agent(ctx: Context, config: OrcaConfig) {
     try {
       ctx.logger.info('[agent] 收到 feishu/message: %s', msg.text.slice(0, 50))
 
+      // Runtime 是普通文本的唯一响应入口；Legacy Agent 仅在 Runtime 关闭时工作。
+      if (config.runtime.enabled) return
+
       // Phase C：Runtime enabled 时，feishu/message 由 Runtime path 处理
       // CognitionCore → CognitionOutput → cognitionOutputPlugin → Feishu
       // Agent 不再执行 LLM cognition（避免双重回复）

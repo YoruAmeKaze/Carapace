@@ -186,7 +186,7 @@ app-cordis/src/
 | `plugins/action-handlers/registry.ts` | handler 注册表 | H |
 
 **不变文件（零改动）**：
-- `services/eventBus.ts`、`services/worldState.ts`、`services/attention.ts`、`services/decision.ts`、`services/action.ts` — 这些是 Orca Runtime 核心，IM 中转通过 EventBus 接入，不改内部实现
+- `services/eventBus.ts`、`services/worldState.ts`、`services/attention.ts`、`services/cognitive-scheduler.ts`、`services/cognition-core.ts`、`services/action.ts` — 这些是 Orca Runtime 核心，IM 中转通过 EventBus 接入，不改内部实现
 - `plugins/feishu-channel.ts` — 飞书通道独立，IM 中转不碰
 
 ---

@@ -144,15 +144,12 @@ const mkConfig = (fsReadEnabled = true) => ({
       typeof cognitionOutputs[0].actionIntent?.reason === 'string')
   }
 
-  // CF2: Decision 正确携带参数
-  check('CF2.1: orca/decision 事件已发出', orcaDecisions.length >= 1)
-  if (orcaDecisions[0]) {
-    check('CF2.2: Decision.action === "filesystem.read"', orcaDecisions[0].action === 'filesystem.read')
-    check('CF2.3: Decision.reason 包含 JSON path', orcaDecisions[0].reason.includes('"path"'))
-    check('CF2.4: Decision.reason 包含 test.txt', orcaDecisions[0].reason.includes('test.txt'))
-    check('CF2.5: Decision.source === "cognition"', orcaDecisions[0].source === 'cognition')
-    check('CF2.6: Decision.ruleId === "cognition"', orcaDecisions[0].ruleId === 'cognition')
-  }
+  // CF2: ActionExecution 由 CognitionOutput 直接提交，不再经过 Decision 事件。
+  const actionIntent = cognitionOutputs[0]?.actionIntent
+  check('CF2.1: 不产生 legacy orca/decision 事件', orcaDecisions.length === 0)
+  check('CF2.2: ActionExecution.action === "filesystem.read"', actionIntent?.action === 'filesystem.read')
+  check('CF2.3: ActionExecution 参数包含 JSON path', actionIntent?.reason?.includes('"path"'))
+  check('CF2.4: ActionExecution 参数包含 test.txt', actionIntent?.reason?.includes('test.txt'))
 
   // CF3 & CF4: ActionExecutor dispatch + handler 正确读取
   check('CF3.1: orca/action-result 事件已发出', orcaActionResults.length >= 1)
@@ -177,10 +174,9 @@ const mkConfig = (fsReadEnabled = true) => ({
   }
 
   // CF6: 事件链顺序
-  check('CF6.1: cognition-output 先于 decision',
-    cognitionOutputs.length >= 1 && orcaDecisions.length >= 1)
-  check('CF6.2: decision 先于 action-result',
-    orcaDecisions.length >= 1 && orcaActionResults.length >= 1)
+  check('CF6.1: cognition-output 先于 action-result',
+    cognitionOutputs.length >= 1 && orcaActionResults.length >= 1)
+  check('CF6.2: legacy decision 链路未参与', orcaDecisions.length === 0)
 }
 
 // ── CF7: 文件不存在 → success=false ───────────────────────────────────

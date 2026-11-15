@@ -50,6 +50,7 @@ export interface RuntimePresentationState {
   cognition: {
     active: boolean
   }
+  cognitionCoreReady: boolean
   tasks: {
     active: number
     pendingAttention: number

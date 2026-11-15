@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { platform } from 'node:os'
 import type { ActionHandler, ActionResult } from '../types/action.js'
-import type { Decision } from '../types/decision.js'
+import type { ActionExecution } from '../types/action.js'
 import type { OrcaLocationConfig } from '../config.js'
 
 export interface LocationFix {
@@ -259,7 +259,7 @@ export function createCurrentLocationHandler(location: LocationService): ActionH
     name: 'location.current',
     action: 'location.current',
     llmDescription: '获取本机当前定位，并在逆地理服务可用时返回人类可读地址，供后续附近查询使用。只在用户请求涉及当前位置或附近地点时调用；无参数，JSON 参数为 {}。精确坐标不会返回给对话或写入日志。',
-    async execute(decision: Decision): Promise<ActionResult> {
+    async execute(decision: ActionExecution): Promise<ActionResult> {
       if (!parseNoArguments(decision.reason)) {
         return {
           success: false,

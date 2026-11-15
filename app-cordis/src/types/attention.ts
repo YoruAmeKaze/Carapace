@@ -90,6 +90,14 @@ export interface AttentionItem {
   /** 可选执行计划，由规则显式提供并透传到 Decision。 */
   plan?: ActionPlan
   source?: string
+  type?: string
+  metadata?: {
+    intentionId?: string
+    intentionIds?: string[]
+    actionSuccess?: boolean
+    channelSessionId?: string
+    pendingAction?: import('./intention.js').Intention['pendingAction']
+  }
   stateSnapshot: WorldState
   evaluatedAt: number
 }

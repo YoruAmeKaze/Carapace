@@ -15,6 +15,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { OrcaConfig } from '../../config.js'
 import type { EventBus } from '../../services/eventBus.js'
 import type { FeishuImageEvent, FeishuMessageEvent } from '../feishu-channel.js'
+import type { ConversationStore } from '../../types/orca-domain.js'
 
 /**
  * 翻译飞书消息事件为 OrcaEvent（priority=1 normal）
@@ -73,6 +74,8 @@ export function feishuAdapter(ctx: Context, _config: OrcaConfig) {
   ctx.on('feishu/message', (msg: FeishuMessageEvent) => {
     try {
       const event = feishuMessageToEvent(msg)
+      const store = ctx.get('conversationStore') as ConversationStore | undefined
+      store?.append({ messageId: msg.messageId || msg.eventId, conversationId: 'orca-main', channelSessionId: event.sessionId, direction: 'user', text: msg.text, source: 'feishu', visibility: 'channel', deliveryStatus: 'received', timestamp: Date.now() })
       ctx.logger.info('[feishu-adapter] input received channel=feishu sessionId=%s requestId=%s', event.sessionId, msg.eventId || msg.messageId)
       bus.publish(event)
       ctx.logger.debug('[feishu-adapter] event published channel=feishu sessionId=%s requestId=%s', event.sessionId, event.id)

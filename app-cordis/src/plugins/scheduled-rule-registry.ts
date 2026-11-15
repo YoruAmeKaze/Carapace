@@ -41,6 +41,56 @@ import { createScheduledRuleRegistry } from '../services/scheduledRuleRegistry.j
 import type { ScheduledRuleRegistryService } from '../services/scheduledRuleRegistry.js'
 import type { OrcaEvent } from '../types/event.js'
 import type { ScheduledRule } from '../types/scheduled-rule.js'
+import type { IntentionStore } from '../types/intention.js'
+import type { AttentionItem } from '../types/attention.js'
+
+const CONFIRMATION_TIMEOUT_MS = 5 * 60_000
+
+function processIntentions(ctx: Context, bus: EventBus): void {
+  const store = (ctx as unknown as { get(name: string): unknown }).get('intentionStore') as IntentionStore | undefined
+  if (!store) return
+
+  const now = Date.now()
+  store.wakeDeferred(now)
+  store.expireStale(now)
+
+  for (const intention of store.query({ status: 'pending_confirm' })) {
+    if (intention.updatedAt + CONFIRMATION_TIMEOUT_MS <= now) {
+      store.update(intention.intentionId, { status: 'cancelled', reason: 'confirmation timeout' })
+    }
+  }
+
+  for (const intention of store.query({ status: 'pending', excludeExpired: true })) {
+    if (intention.status !== 'pending' || intention.expiresAt <= now) continue
+    if (intention.pendingAction?.requiresConfirmation) {
+      const waiting = store.update(intention.intentionId, { status: 'pending_confirm' })
+      if (waiting?.status === 'pending_confirm') {
+        bus.publish({
+          source: 'intention', type: 'intention.confirmation.requested',
+          sessionId: waiting.channelSessionId,
+          data: { intentionId: waiting.intentionId, summary: waiting.summary, channelSessionId: waiting.channelSessionId, pendingAction: waiting.pendingAction },
+        })
+      }
+      continue
+    }
+
+    const worldState = ctx.worldState
+    if (!worldState || !ctx.get('cognitiveScheduler') || !ctx.get('cognitionCore')) continue
+    const snapshot = structuredClone(worldState.getState())
+    const active = store.activate(intention.intentionId)
+    if (!active || active.status !== 'active') continue
+    const item: AttentionItem & { type: string; metadata: Record<string, unknown> } = {
+      id: `intention:${active.intentionId}`,
+      ruleId: 'intention.wake', type: 'intention.wake', source: 'intention',
+      priority: active.priority, action: 'process_intention', reason: active.summary,
+      sessionId: active.channelSessionId,
+      chatId: active.channelSessionId?.startsWith('feishu:') ? active.channelSessionId.slice('feishu:'.length) : undefined,
+      stateSnapshot: snapshot, evaluatedAt: now,
+      metadata: { intentionId: active.intentionId, channelSessionId: active.channelSessionId, pendingAction: active.pendingAction },
+    }
+    ctx.emit('orca/attention', item)
+  }
+}
 
 /**
  * 默认 test rule（Phase 7.1B 验证用）
@@ -106,6 +156,12 @@ export function scheduledRuleRegistry(ctx: Context, _config: OrcaConfig) {
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err)
         ctx.logger.warn('[scheduled-rule-registry] evaluate 异常: %s', detail)
+      }
+      try {
+        processIntentions(ctx, bus)
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err)
+        ctx.logger.warn('[scheduled-rule-registry] intention tick 异常: %s', detail)
       }
     },
   )

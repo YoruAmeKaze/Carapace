@@ -20,12 +20,11 @@
  * - 不做模型路由 / 多 consumer 分发
  */
 
-import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { OrcaConfig } from '../config.js'
-import type { Decision } from '../types/decision.js'
-import type { CognitionOutput, CognitionActionIntent } from '../context.js'
+import type { CognitionOutput } from '../context.js'
 import type { SendResult } from '../types/conversation.js'
+import type { ConversationStore } from '../types/orca-domain.js'
 
 const IDEMPOTENCY_TTL_MS = 30 * 60 * 1000
 const MAX_IDEMPOTENCY_KEYS = 1024
@@ -47,6 +46,29 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
   const feishu = (ctx as { feishu?: { sendToChat(chatId: string, text: string): Promise<string | undefined> } }).feishu
   const sentIdempotencyKeys = new Map<string, number>()
   const inFlightIdempotencyKeys = new Set<string>()
+  const deferredIntentions = new Map<string, number>()
+  const deferIntentions = (ids?: string[]) => {
+    const store = ctx.get('intentionStore') as import('../types/intention.js').IntentionStore | undefined
+    const now = Date.now()
+    for (const [id, timestamp] of deferredIntentions) if (now - timestamp > 60_000) deferredIntentions.delete(id)
+    for (const id of ids ?? []) {
+      if (deferredIntentions.has(id)) continue
+      deferredIntentions.set(id, now)
+      try { store?.defer(id, now + 60_000) }
+      catch (error) { ctx.logger.warn('[cognition-output] intention deferral failed: %s', error instanceof Error ? error.message : String(error)) }
+    }
+  }
+  const executeCognitionAction = async (input: import('../types/action.js').ActionExecution): Promise<void> => {
+    const actionExecutor = ctx.get('actionExecutor') as { executeAction(input: import('../types/action.js').ActionExecution): Promise<import('../types/action.js').ActionResult> } | undefined
+    if (!actionExecutor) { deferIntentions(input.intentionIds); return }
+    try {
+      const result = await actionExecutor.executeAction(input)
+      ctx.emit('orca/action-result', result)
+    } catch (error) {
+      deferIntentions(input.intentionIds)
+      ctx.logger.warn('[cognition-output] direct Action execution failed: %s', error instanceof Error ? error.message : String(error))
+    }
+  }
 
   const unsubscribe = ctx.on('orca/cognition-output', (output: CognitionOutput) => {
     try {
@@ -62,22 +84,39 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
           ctx.logger.debug('[cognition-output] cognition observation: cognitionId=%s output=%s',
             output.cognitionId, output.output.slice(0, 80))
           break
-        // Phase D：action 类型输出 → 转换为 Decision → emit 'orca/decision'
+        // Action output enters ActionExecutor directly through ActionExecution.
         case 'action':
           if (output.actionIntent) {
             // Cognition-level control actions are not executable skills.
-            // no_action means "do not use a skill, but tell the user why";
-            // silent means "do not produce a user-visible reply".
+            // no_action is a real terminal: record the no-op internally and do not
+            // turn its reason into a user-visible message.
             if (output.actionIntent.action === 'silent') break
             if (output.actionIntent.action === 'no_action') {
-              void handleTextReply({
+              void executeCognitionAction({
                 ...output,
-                outputType: 'text/reply',
-                output: output.actionIntent.reason,
-              }, feishu, ctx, sentIdempotencyKeys, inFlightIdempotencyKeys)
+                actionExecutionId: output.messageId,
+                action: 'no_action',
+                arguments: {},
+                reason: output.actionIntent.reason,
+                sourceEventId: output.actionIntent.eventId,
+                decisionId: output.messageId,
+                attentionId: output.attentionIds[0] ?? output.messageId,
+                ruleId: 'cognition',
+                priority: 'normal',
+                decidedAt: Date.now(),
+                conversationId: output.conversationId ?? 'orca-main',
+                taskId: output.taskId,
+                cognitionId: output.cognitionId,
+                channelSessionId: output.channelSessionId,
+              })
               break
             }
             const executor = ctx.get('actionExecutor') as { registry?: { get(action: string): unknown } } | undefined
+            if (!executor) {
+              deferIntentions(output.intentionIds)
+              ctx.logger.warn('[cognition-output] action executor unavailable')
+              break
+            }
             const catalog = ctx.get('skillCatalog') as { validateAction(skillId: string | undefined, action: string): { ok: true } | { ok: false; error: string }; resolveAction?(action: string): string | undefined } | undefined
             const resolvedSkillId = catalog?.resolveAction?.(output.actionIntent.action)
             const suppliedSkillId = output.actionIntent.skillId
@@ -91,12 +130,13 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
               const eventBus = ctx.get('eventBus') as {
                 publish(input: { source: string; type: string; data: Record<string, unknown>; priority?: number; sessionId?: string }): void
               } | undefined
-              if (eventBus && (output.dashboardMessageId || output.chatId)) {
+              if (eventBus && (output.dashboardMessageId || output.chatId || output.intentionIds?.length)) {
                 eventBus.publish({
                   source: 'internal',
                   type: 'action-result',
                   data: {
                     action: output.actionIntent.action,
+                    intentionIds: output.intentionIds,
                     success: false,
                     message: `运行时拒绝了 Action：${validation.error}。请根据可用 Action 清单重新生成；不要执行任何未注册或技能 ID 不匹配的 Action。`,
                     dashboardMessageId: output.dashboardMessageId,
@@ -106,6 +146,7 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
                   sessionId: output.channelSessionId,
                 })
               } else {
+                deferIntentions(output.intentionIds)
                 ctx.logger.warn('[cognition-output] validation error cannot be routed back to source session')
               }
               break
@@ -114,23 +155,13 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
             if (!registered) {
               ctx.logger.warn('[cognition-output] unknown action rejected: action=%s cognitionId=%s',
                 output.actionIntent.action, output.cognitionId)
-              const decision = cognitionIntentToDecision({
-                ...output.actionIntent,
-                action: 'no_action',
-                reason: `unknown-action:${output.actionIntent.action}`,
-              })
-              ctx.emit('orca/decision', decision)
+              deferIntentions(output.intentionIds)
+              void executeCognitionAction({ ...output, actionExecutionId: output.messageId, action: 'no_action', arguments: {}, reason: `unknown-action:${output.actionIntent.action}`, sourceEventId: output.actionIntent.eventId, decisionId: output.messageId, attentionId: output.attentionIds[0] ?? output.messageId, ruleId: 'cognition', priority: 'normal', decidedAt: Date.now(), conversationId: output.conversationId ?? 'orca-main', taskId: output.taskId, cognitionId: output.cognitionId, channelSessionId: output.channelSessionId })
               break
             }
-            const decision = cognitionIntentToDecision({
-              ...output.actionIntent, skillId,
-              reason: Object.prototype.hasOwnProperty.call(output.actionIntent, 'arguments')
-                ? JSON.stringify(output.actionIntent.arguments)
-                : output.actionIntent.reason,
-            })
-            ctx.emit('orca/decision', decision)
-            ctx.logger.info('[cognition-output] action intent → decision: action=%s decisionId=%s',
-              decision.action, decision.decisionId)
+            const reason = Object.prototype.hasOwnProperty.call(output.actionIntent, 'arguments') ? JSON.stringify(output.actionIntent.arguments) : output.actionIntent.reason
+            void executeCognitionAction({ ...output, actionExecutionId: output.messageId, action: output.actionIntent.action, arguments: output.actionIntent.arguments ?? {}, reason, sourceEventId: output.actionIntent.eventId, decisionId: output.messageId, attentionId: output.attentionIds[0] ?? output.messageId, ruleId: 'cognition', priority: 'normal', decidedAt: Date.now(), conversationId: output.conversationId ?? 'orca-main', taskId: output.taskId, cognitionId: output.cognitionId, channelSessionId: output.channelSessionId })
+            ctx.logger.info('[cognition-output] action intent → direct ActionExecutor: action=%s executionId=%s', output.actionIntent.action, output.messageId)
           } else {
             ctx.logger.warn('[cognition-output] action output without actionIntent: cognitionId=%s',
               output.cognitionId)
@@ -154,26 +185,6 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
 }
 
 /**
- * 将 CognitionActionIntent 转换为 legacy Decision（Phase D 局部兼容转换）
- *
- * 这是当前复用的 compatibility path，不是永久架构抽象。
- * 未来删除 DecisionEngine 时，只需修改这个局部转换函数。
- */
-function cognitionIntentToDecision(intent: CognitionActionIntent): Decision {
-  return {
-    decisionId: randomUUID(),
-    attentionId: intent.attentionId,
-    ruleId: 'cognition',
-    action: intent.action as Decision['action'],
-    priority: 'normal',
-    reason: intent.reason,
-    source: 'cognition',
-    eventId: intent.eventId,
-    decidedAt: Date.now(),
-  }
-}
-
-/**
  * 处理 text/reply 类输出
  * - 从 CognitionOutput.chatId 获取目标会话
  * - 通过 feishu.sendToChat() 回复用户
@@ -187,6 +198,7 @@ async function handleTextReply(
   sentIdempotencyKeys: Map<string, number>,
   inFlightIdempotencyKeys: Set<string>,
 ): Promise<void> {
+  const conversationStore = ctx.get('conversationStore') as ConversationStore | undefined
   let result: SendResult = { status: 'unknown', ok: false, error: 'send not attempted', retryable: true }
   const now = Date.now()
   for (const [key, timestamp] of sentIdempotencyKeys) if (now - timestamp > IDEMPOTENCY_TTL_MS) sentIdempotencyKeys.delete(key)
@@ -231,6 +243,7 @@ async function handleTextReply(
     ctx.logger.info('[cognition-output] reply dispatched channel=dashboard sessionId=%s requestId=%s',
       output.channelSessionId ?? '(unknown)', output.requestId)
     if (result.ok) sentIdempotencyKeys.set(output.idempotencyKey, Date.now())
+    if (result.status === 'sent' && output.channelSessionId) conversationStore?.append({ messageId: output.messageId, conversationId: output.conversationId, channelSessionId: output.channelSessionId, taskId: output.taskId, cognitionId: output.cognitionId, direction: 'assistant', text: output.output, source: 'orca', visibility: 'channel', sequence: output.sequence, deliveryStatus: 'sent', idempotencyKey: output.idempotencyKey, timestamp: Date.now() })
     finish()
     ctx.emit('orca/cognition-sent', output, result)
     return
@@ -276,6 +289,7 @@ async function handleTextReply(
       sessionId: output.channelSessionId,
     })
   }
+  if (result.status === 'sent' && output.channelSessionId) conversationStore?.append({ messageId: output.messageId, conversationId: output.conversationId, channelSessionId: output.channelSessionId, taskId: output.taskId, cognitionId: output.cognitionId, direction: 'assistant', text: output.output, source: 'orca', visibility: 'channel', sequence: output.sequence, deliveryStatus: 'sent', idempotencyKey: output.idempotencyKey, timestamp: Date.now(), externalMessageId: result.externalMessageId })
   if (result.ok) sentIdempotencyKeys.set(output.idempotencyKey, Date.now())
   finish()
   ctx.emit('orca/cognition-sent', output, result)

@@ -65,10 +65,10 @@ export interface OrcaIMConfig {
   /** 平台来源（'im.qq' | 'im.wechat'）*/
   platform: 'im.qq' | 'im.wechat'
   /** 适配器模式 */
-  mode: 'mock' | 'http' | 'ws'
+  mode: 'mock' | 'http' | 'snowluma' | 'ws'
   /** Mock 模式消息模拟间隔（毫秒）；仅 mode=mock 使用 */
   mockIntervalMs: number
-  /** QQ NapCatQQ HTTP Server 配置（mode=http 时使用）*/
+  /** QQ Adapter 配置；SnowLuma WebSocket 是主路径，HTTP 仅用于兼容模式。 */
   qq?: {
     httpHost: string
     httpPort: number
@@ -76,6 +76,10 @@ export interface OrcaIMConfig {
     selfId?: string
     callbackPath?: string
     maxBodyBytes?: number
+    wsUrl?: string
+    wsAccessToken?: string
+    reconnectMinMs?: number
+    reconnectMaxMs?: number
   }
 }
 
@@ -100,8 +104,6 @@ export interface OrcaRuntimeConfig {
   phone: OrcaInputAdapterConfig
   /** Phase 3 Attention Engine 子配置 */
   attention: OrcaAttentionConfig
-  /** Phase 4.A Decision Engine 子配置 */
-  decision: OrcaDecisionConfig
   /** Phase 4.B Action Executor 子配置 */
   action: OrcaActionConfig
   /** IM Bridge Adapter 配置（IM-1.0 Phase；默认 enabled=false，mock 模式） */
@@ -115,16 +117,6 @@ export interface OrcaRuntimeConfig {
  */
 export interface OrcaAttentionConfig {
   /** 是否启用 Attention Engine（默认 true；仅当 OrcaRuntime enabled 时才生效） */
-  enabled: boolean
-}
-
-/**
- * Decision Engine 配置（Phase 4.A 第一版，纯决策层，不执行 action）。
- *
- * 默认启用：纯决策层无副作用（不发飞书 / 不写 infoStore / 不调 LLM），安全默认。
- */
-export interface OrcaDecisionConfig {
-  /** 是否启用 Decision Engine（默认 true；仅当 OrcaRuntime + Attention enabled 时才生效） */
   enabled: boolean
 }
 
@@ -290,6 +282,7 @@ export interface OrcaConfig {
   runtime: OrcaRuntimeConfig
   /** Phase 5.0 LongMemory MemoryStore */
   memory: OrcaMemoryConfig
+  intention: { enabled: boolean; dataDir: string; ttlMs: number; compactThreshold: number }
   /** Phase 6.A ContextAssembler */
   contextAssembler: OrcaContextAssemblerConfig
   /** 独立的瑞幸 / 麦当劳 MCP 只读 Action 配置（默认禁用） */
@@ -432,11 +425,11 @@ export function getConfig(): OrcaConfig {
         enabled: process.env.ORCA_PHONE_ENABLED === '1',
         refreshMs: Number(process.env.ORCA_PHONE_REFRESH_MS ?? 300_000),
       },
-      // IM Bridge（IM-1.0 Phase；默认 disabled，mock 模式）
+      // IM Bridge（SnowLuma WebSocket 主路径；默认 disabled）
       im: {
         enabled: process.env.ORCA_IM_ENABLED === '1',
         platform: (process.env.ORCA_IM_PLATFORM === 'im.wechat' ? 'im.wechat' : 'im.qq') as 'im.qq' | 'im.wechat',
-        mode: (process.env.ORCA_IM_MODE as 'mock' | 'http' | 'ws') ?? 'mock',
+        mode: (process.env.ORCA_IM_MODE as 'mock' | 'http' | 'snowluma' | 'ws') ?? 'snowluma',
         mockIntervalMs: Number(process.env.ORCA_IM_MOCK_INTERVAL_MS ?? 5_000),
         qq: {
           httpHost: process.env.ORCA_IM_QQ_HTTP_HOST ?? '127.0.0.1',
@@ -445,6 +438,10 @@ export function getConfig(): OrcaConfig {
           selfId: process.env.ORCA_IM_QQ_SELF_ID || undefined,
           callbackPath: process.env.ORCA_IM_QQ_CALLBACK_PATH ?? '/',
           maxBodyBytes: Number(process.env.ORCA_IM_QQ_MAX_BODY_BYTES ?? 256 * 1024),
+          wsUrl: process.env.ORCA_IM_QQ_WS_URL ?? 'ws://127.0.0.1:3001/',
+          wsAccessToken: process.env.ORCA_IM_QQ_WS_ACCESS_TOKEN || undefined,
+          reconnectMinMs: Number(process.env.ORCA_IM_QQ_WS_RECONNECT_MIN_MS ?? 1_000),
+          reconnectMaxMs: Number(process.env.ORCA_IM_QQ_WS_RECONNECT_MAX_MS ?? 30_000),
         },
       },
       // IM Observation（IM-1.5A Phase；默认 disabled）
@@ -457,10 +454,6 @@ export function getConfig(): OrcaConfig {
       attention: {
         // 默认启用（Phase 3 第一版：纯评估不执行任何 action，安全默认）
         enabled: process.env.ORCA_ATTENTION_ENABLED !== '0',
-      },
-      decision: {
-        // 默认启用（Phase 4.A 第一版：纯决策层不执行 action，安全默认）
-        enabled: process.env.ORCA_DECISION_ENABLED !== '0',
       },
       action: {
         // 默认禁用（Phase 4.B 用户决策：act/notify 默认是 stub，启用前应明确注册 handler）
@@ -483,6 +476,12 @@ export function getConfig(): OrcaConfig {
       attentionEnabled: process.env.ORCA_MEMORY_ATTENTION_ENABLED !== '0',
       attentionPollIntervalMs: Number(process.env.ORCA_MEMORY_ATTENTION_POLL_INTERVAL_MS ?? 60_000),
       attentionTopK: Number(process.env.ORCA_MEMORY_ATTENTION_TOP_K ?? 5),
+    },
+    intention: {
+      enabled: process.env.ORCA_INTENTION_ENABLED !== '0',
+      dataDir: process.env.ORCA_INTENTION_DIR || resolve(appRoot, 'data', 'memory'),
+      ttlMs: Number(process.env.ORCA_INTENTION_TTL_MS ?? 86_400_000),
+      compactThreshold: Number(process.env.ORCA_INTENTION_COMPACT_THRESHOLD ?? 1000),
     },
     // Phase 6.A + Phase 6.C.1 + Phase 6.C.2
     contextAssembler: {

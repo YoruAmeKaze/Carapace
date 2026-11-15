@@ -18,7 +18,7 @@ export const ORCA_EVENT_KNOWN_SOURCES = [
   'environment',     // 环境传感器
   'internal',        // Orca 内部事件（自检/状态变更）
   // IM Bridge（IM-1.0 新增）
-  'im.qq',           // QQ 消息（NapCatQQ）
+  'im.qq',           // QQ 消息（SnowLuma OneBot WebSocket）
   'im.wechat',       // 微信消息（openclaw-weixin）
 ] as const
 

@@ -946,3 +946,75 @@ Task 与 Worker 让它能够持续做事。
 而 LLM 则成为这一切之上的核心认知机制。
 
 **这就是 Orca 希望成为的东西：一个持续存在的、Local-first 的个人 AI 主体。**
+
+---
+
+## 21. 认知连续性方向（2026-11-07）
+
+本节将近期讨论落到 Orca 的工程方向。目标是模拟一些可观察的认知机制，模块划分只服务于实现、测试和安全边界，不声称对应人脑中的独立器官。
+
+### 21.1 持续感知与可更新认知状态
+
+持续接收信息不等于持续调用 LLM。外部消息、时间信号、任务结果和环境变化应先进入感知路径，并立即更新受限的 Working Memory、WorldState 或待处理事件。当前认知进行中时，普通新消息默认进入上下文增量和认知债务，不无条件取消旧调用。
+
+Cognition 读取带版本号的上下文快照。结果提交时必须校验 `conversationId`、`taskId`、`cognitionId`、`requestId` 和上下文版本；结果过期时只保留可用观察，不直接覆盖较新的状态。
+
+### 21.2 当前意识、意图记忆与外部记忆
+
+Orca 的关注内容分为三个层次：
+
+| 层次 | 作用 | 生命周期 |
+| --- | --- | --- |
+| Current Focus / Working Memory | 当前正在处理的主题、假设、工具结果、未完成推理 | 当前认知或短期任务 |
+| Intention Memory | 已形成但暂不执行的目标、等待条件、下一步和恢复位置 | 跨认知、可持久化 |
+| Long-term / External Memory | 用户事实、经历、知识和外部写下的计划 | 长期，按既有 MemoryStore 语义管理 |
+
+意图不是简单的任务队列。意图需要记录 `goal`、`origin`、`trigger`、`status`、`context`、`nextStep`、`progress`、`createdAt`、`expiresAt`，并支持等待、重新激活、修改、取消、完成和过期。触发条件至少覆盖时间、事件、上下文线索、用户补充和任务结果。
+
+### 21.3 注意力的重新定义
+
+当前 AttentionEngine 仍属于规则评估层：它根据一次 Event/State 输入生成 `AttentionItem[]`，并附带 `action` 标签。它还没有实现当前关注事项的维护、意图唤醒或注意力生命周期。
+
+目标模型中，Attention 应负责把变化标记为值得关注，并管理 `created → pending → noticed → processing → resolved/deferred` 的生命周期；Cognitive Scheduler 再结合优先级、等待条件、认知债务、资源预算和当前运行状态决定何时进行 Cognition。Attention 不直接调用 LLM，也不替 Cognition 做最终行动决定。
+
+### 21.4 认知债务与输入合并
+
+认知债务表示当前 Cognition 启动后产生、尚未被该轮处理的新信息。Scheduler 应允许：
+
+- 短时间连续消息合并为一次增量输入；
+- 普通补充消息不取消正在运行的调用；
+- 高优先级事件按策略抢占或追加；
+- 旧结果完成后基于版本差异决定继续、补充认知、延期或丢弃；
+- 没有新消息时，因待激活意图或未完成任务继续认知。
+
+每轮只发送当前认知摘要、增量消息和必要的记忆查询结果，避免反复注入完整历史。
+
+### 21.5 JE V 的定位
+
+JE V 暂定为候选的认知前置层，不作为第二个聊天主体，也不拥有最终回答权。若后续验证它的成本收益，应让它输出受限结构化判断，例如主题、增量信息、缺失条件、建议状态和置信度；Scheduler 根据等待时间、优先级、意图状态和模型资源作最终调度。第一阶段优先用确定性规则、事件合并和结构化状态验证闭环，暂不新增独立模型服务。
+
+### 21.6 与当前实现的差距审计
+
+| 目标机制 | 当前代码依据 | 状态 |
+| --- | --- | --- |
+| 持续接收并发布外部事件 | `EventBus`、各输入 adapter、`WorldStateUpdater` | 已有基础 |
+| 短期近期上下文 | `services/shortTermMemory.ts`，7 天/40 事件/有限主题与任务 | 部分实现，仍是规则快照 |
+| 会话原文与幂等 | `services/conversationStore.ts` | 已有，主要服务近期对话 |
+| 当前任务与 Action 追踪 | `services/taskState.ts` | 部分实现，单 active task、重启不恢复 |
+| Attention 规则评估 | `services/attention.ts` | 已实现，尚无生命周期和意图唤醒 |
+| Cognition 调度 | `services/cognitive-scheduler.ts` | Phase A，空闲即立即触发，尚无 batching/defer/债务 |
+| Cognition 工作记忆 | `services/cognition-core.ts` 内 session working memory | 部分实现，认知范围内，未形成持久意图 |
+| 长期记忆 | `MemoryStore` / `ContextAssembler` | 已有，定位为长期事实，不直接等同 Working Memory |
+| 意图记忆与前瞻触发 | 当前无独立 store、schema、状态机 | 尚未实现 |
+| 认知结果版本校验 | 现有 request/generation/task 跟踪 | 部分实现，需补上下文版本和迟到结果策略 |
+
+### 21.7 最小演进顺序
+
+1. 先定义 `Intention`、`IntentionStatus`、`Trigger` 和版本化 Working Memory 的类型及不变量。
+2. 扩展现有 TaskState/短期状态边界，先支持内存中的意图创建、更新、暂停、恢复、完成、取消和过期；确认 schema 后再决定 JSONL 持久化。
+3. 让输入路径立即更新 Working Memory，并为每个认知上下文生成递增版本；Scheduler 引入短窗口合并、认知债务计数和受控 defer。
+4. 将意图触发接入已有 EventBus、时间 tick 和 ActionResult，形成 `trigger → attention → scheduler` 路径。
+5. 增加恢复测试、迟到结果测试、消息突发测试、无新消息唤醒测试和 token 预算测试。
+6. 在上述闭环稳定后，再以可替换 provider 方式评估 JE V；不得让它绕过 Scheduler、ActionExecutor 或既有安全边界。
+
+当前明确不做：为每个意图创建独立定时器、每条消息启动一个 LLM、把所有历史重新塞回 Prompt、把 Attention 规则直接扩展成 Action 决策器、或新增并行的 Manager/执行器层。
