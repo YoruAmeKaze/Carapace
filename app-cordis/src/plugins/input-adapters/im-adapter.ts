@@ -56,6 +56,7 @@ function createIMRuntimeAdapter(
             source: envelope.source as 'im.qq' | 'im.wechat',
             type: envelope.direction === 'out' ? 'im.message.sent' : 'im.message.received',
             data: { envelope },
+            sessionId: `${envelope.source === 'im.qq' ? 'qq' : 'wechat'}:${envelope.conversationId}`,
             priority: 1,
           })
         },
@@ -84,6 +85,7 @@ function createIMRuntimeAdapter(
             source: envelope.source as 'im.qq' | 'im.wechat',
             type: envelope.direction === 'out' ? 'im.message.sent' : 'im.message.received',
             data: { envelope },
+            sessionId: `${envelope.source === 'im.qq' ? 'qq' : 'wechat'}:${envelope.conversationId}`,
             priority: 1,
           })
         },

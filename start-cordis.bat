@@ -12,7 +12,7 @@ set NODE=D:\node\node.exe
 set TSC=app-cordis\node_modules\typescript\bin\tsc
 set OLLAMA_EXE=C:\Users\ASUS\AppData\Local\Programs\Ollama\ollama.exe
 set OLLAMA_MODELS_DIR=D:\Ollama
-set ORCA_QQ_BRIDGE_DIR=%~dp0qq-bridge-orca
+set ORCA_QQ_BRIDGE_DIR=%~dp0modules\qq-bridge-orca
 
 if not exist "%NODE%" (echo [ERROR] node not found: %NODE% & pause & exit /b 1)
 
@@ -27,7 +27,7 @@ taskkill /f /fi "WINDOWTITLE eq Orca-QQ-Bridge" >nul 2>&1
 taskkill /f /fi "WINDOWTITLE eq Orca-Ollama" >nul 2>&1
 rem Window-title cleanup does not always terminate child Node processes. Match
 rem the actual Orca command lines as a second cleanup path.
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$root=[regex]::Escape('%~dp0'); $self=$PID; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $self -and (($_.CommandLine -match ($root + 'app-cordis') -and $_.CommandLine -match 'tsx|src[\\/]index|node_modules') -or ($_.CommandLine -match ($root + 'qq-bridge-orca') -and $_.CommandLine -match 'bridge\.js|node\.exe') -or ($_.Name -eq 'ollama.exe' -and $_.CommandLine -match 'serve')) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$root=[regex]::Escape('%~dp0'); $self=$PID; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $self -and (($_.CommandLine -match ($root + 'app-cordis') -and $_.CommandLine -match 'tsx|src[\\/]index|node_modules') -or ($_.CommandLine -match ($root + 'modules[\\/]qq-bridge-orca') -and $_.CommandLine -match 'bridge\.js|node\.exe') -or ($_.Name -eq 'ollama.exe' -and $_.CommandLine -match 'serve')) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 for %%P in (8100 8101 8200 11434) do (
   for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":%%P " ^| findstr "LISTENING"') do (
     taskkill /f /pid %%a >nul 2>&1

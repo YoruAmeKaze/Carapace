@@ -1,6 +1,22 @@
 # Project Orca — 开发日志
 
-> 提交惯例（见 `guide/decisions.md` D-VER-01~04）：每 commit 升版本（MAJOR/MINOR/PATCH）、写本日志、**同步更新 AGENT.md**、commit message 带版本前缀。本条不参与版本计数。
+> 提交惯例（见 `guide/mainline/decisions.md` D-VER-01~04）：每 commit 升版本（MAJOR/MINOR/PATCH）、写本日志、**同步更新 AGENT.md**、commit message 带版本前缀。本条不参与版本计数。
+
+## v0.8.3（2026-11-19）：文档去重收口 + 发布准备
+
+- **版本号 0.8.0 → 0.8.3**（按 Phase 对齐，0.8.3 对应 Phase 8.A/B/C 已落地 + 文档收口）。
+- **删除阶段性报告/过时文档**：`guide/vision/memory-pack.md`（Python PTE/DSL 架构）、`guide/mainline/orca-cordis-migration-plan.md`（Python→Cordis 迁移）、`guide/branch/im-bridge/orca-im-adapter-research.md`、`orca-im-bridge-report.md`、`orca-im-bridge-review.md`（IM 调研/报告/review）以及无引用的 `app-cordis/prototypes/deep-sea-shader.html`。确定性做法已保留在 `decisions.md`（D-AGENT-13/15/16）与对应设计文档。
+- **标注不确定内容**：`orca-memory-design.md` v1.2 的日期（原 2026-08-27）与 v1.0/v1.1 时间顺序矛盾，已改为「日期不确定」。
+- 同步更新所有引用（AGENT.md / README.md / guide/README.md / 各设计文档）。
+- 验证：`npm run build`、`npm run typecheck` 通过。AGENT.md 已同步。
+
+## 2026-11-19：仓库大整理（文档分类 + 模块解耦 + 清理 + Phase 9 梳理）
+
+- **文档分类（guide/ 重组）**：`guide/` 按三类归档——`vision/`（目标愿景）、`mainline/`（主线文档）、`branch/`（支线设计，按 memory/im-bridge/info-agent/qq-channel/frontend 分组）。新增 `guide/README.md`（分类导航）与 `guide/mainline/orca-phases.md`（主线 Phase 1–9 阶段清单）。全部 `guide/` 引用（含源码注释、AGENT.md、README、dev-log）已同步更新。
+- **模块解耦（modules/ 统一）**：`qq-bridge-orca/`、`campus-crawler-mcp/`、`skills/` 移入根目录 `modules/`；更新 `start-cordis.bat` 路径、`qq-bridge-orca` 的根 `.env` 相对路径（上移一层）与所有文档引用。构建、typecheck、相关 smoke 通过。
+- **清理废弃文件/文件夹**：删除 `.reasonix/`、`design/`（iDesign 前端原型）、根 `data/`（测试会话 JSONL）、`localhost`、`logs/`、`logo.png`。保留 `app-cordis/data/`（运行时 records/memory/sessions/images，非废弃）。
+- **Phase 9 主线梳理**：`guide/mainline/orca-phases.md` 记录 Phase 9.A（QQ 通道闭环）/ 9.B（写操作确认授权）/ 9.C（InfoAgent + Web Search + Weather）；`TODO.md` 重写为主线 Phase 9 + 支线 T1–T8 优先级清单。
+- 验证：`npm run build`、`npm run typecheck`、`npm run smoke:all`（exit 0）、`node --check modules/qq-bridge-orca/src/bridge.js`、campus/stdio smoke 通过。AGENT.md 已同步。
 
 ## v0.8.0（2026-11-14）：版本记录统一与 Phase 4.E 合并通知冒烟恢复
 
@@ -37,7 +53,7 @@
 
 ## 2026-10-12：整理 Architecture Decisions 文档结构
 
-- `guide/decisions.md` 新增阅读入口、决议状态索引和当前 Runtime 主线图。
+- `guide/mainline/decisions.md` 新增阅读入口、决议状态索引和当前 Runtime 主线图。
 - 早期 Python/PTE/DSL 迁移内容统一标记为历史归档；版本管理、InfoAgent、Memory 和 Cordis DI 等当前约束分区保留。
 - 未修改任何运行时代码、决议编号或历史正文语义；当前源码与已落地决议的优先级已明确。
 - AGENT.md 无需变更：本次为文档结构整理，不新增运行时机制或待办。
@@ -51,7 +67,7 @@
 
 ## 2026-10-08：Windows-MCP 只读桌面观察接入设计
 
-- 新增 D-WIN-01 与 `skills/windows-mcp/SKILL.md`：定义 Windows 交互桌面服务 → Orca Linux VM 私网/VPN Streamable HTTP 拓扑、版本/凭证/遥测要求和闭集工具范围。
+- 新增 D-WIN-01 与 `modules/skills/windows-mcp/SKILL.md`：定义 Windows 交互桌面服务 → Orca Linux VM 私网/VPN Streamable HTTP 拓扑、版本/凭证/遥测要求和闭集工具范围。
 - 首期只允许 Screenshot、Snapshot、DisplayInventory、ControlStatus；双重 allowlist；系统命令、文件系统、注册表、进程、应用启动与键鼠输入全部禁用。截图只用于当前请求，不进入长期记忆或 WorldState。
 - 已加入 `TODO.md` 分阶段实现与验收项；当前仅设计，未安装/连接上游服务，未修改运行时代码。
 - AGENT.md 已同步。
@@ -73,7 +89,7 @@
 ## v0.7.0（2026-10-08）：瑞幸 / 麦当劳中国点餐只读 MCP MVP
 
 - 将两家供应商作为独立 MCP 服务，接入现有 `ActionExecutor → ActionHandler → ActionResult`；增加固定只读 Action、实时工具/schema 核验、参数校验、中文摘要及原 Feishu 会话结果回传。无通用 MCP Manager、Capability 层或新 Agent 框架。
-- 查询和试算范围以 `skills/order-food/SKILL.md` 为准。建单确认闭环未实现，因此建单、取消、领券、修改地址与支付均不开放；支付留在官方流程。
+- 查询和试算范围以 `modules/skills/order-food/SKILL.md` 为准。建单确认闭环未实现，因此建单、取消、领券、修改地址与支付均不开放；支付留在官方流程。
 - 本机私密配置下已分别成功完成瑞幸和麦当劳官方 MCP 初始化、工具清单核验及只读门店查询。`npm run smoke:order-mcp`、`npm run verify:order-mcp-live` 与构建通过；验证不执行写操作。
 - `AGENT.md` 已同步。
 
@@ -112,7 +128,7 @@
 
 ### 架构重构：ReAct → Plan-then-Execute（Phase A）
 
-按照 `guide/memory-pack.md` 设计规范进行架构重构，将 agent 从 ReAct 循环迁移为 DSL + Skill Registry + Runtime 架构。
+按照 `guide/vision/memory-pack.md` 设计规范进行架构重构，将 agent 从 ReAct 循环迁移为 DSL + Skill Registry + Runtime 架构。
 
 #### 核心变更
 
@@ -133,7 +149,7 @@
 - `runtime/context.py` — RuntimeContext 纯数据容器
 - `runtime/engine.py` — DSL 顺序执行器，fail-fast，引用解析
 - `core/planner.py` — 三阶段规划器（关键词匹配 → 约束过滤 → LLM 出 DSL）
-- `guide/decisions.md` — 全部架构决议文档
+- `guide/mainline/decisions.md` — 全部架构决议文档
 
 #### 迁移策略
 
@@ -144,7 +160,7 @@
 
 #### 决议文档
 
-详见 `guide/decisions.md`，共 6 个话题 ~40 条决议：
+详见 `guide/mainline/decisions.md`，共 6 个话题 ~40 条决议：
 - DSL、Skill Registry、Validator、Planner & Skill Selection、Orchestrator、Runtime
 
 #### 后续修正
@@ -191,7 +207,7 @@ FEISHU_APP_SECRET=xxx             # 飞书应用 Secret
 - `src/core/planner.py` — 移除 ORCA_PERSONA_PROMPT，加强 JSON 指令，关联规则
 - `src/dsl/validator.py` — `_extract_json` 智能提取
 - `src/skill/builtins.py` — 注册 refine skill
-- `guide/decisions.md` — D-ORC-03 更新
+- `guide/mainline/decisions.md` — D-ORC-03 更新
 
 ---
 
@@ -322,7 +338,7 @@ active_task = {
 
 ### Cordis 迁移 Phase 1：骨架 + 飞书 → AI 回复最小闭环
 
-> 平行于 Python 版（v2.3.0 不动），新目录 `app-cordis/`，TypeScript 全量重写。方案见 `guide/orca-cordis-migration-plan.md`。
+> 平行于 Python 版（v2.3.0 不动），新目录 `app-cordis/`，TypeScript 全量重写。方案见 `guide/mainline/orca-cordis-migration-plan.md`。
 
 #### 新增文件（app-cordis/）
 
@@ -359,7 +375,7 @@ active_task = {
 
 ### 信息获取框架（InfoAgent）落地：food-agent（Pull+Push 双模式）
 
-> 按 `guide/orca-info-agent-framework.md` §3/§10/§13 与落地安排（用户 2026-08-25 确认）：首批 Push 源 food-log；
+> 按 `guide/branch/info-agent/orca-info-agent-framework.md` §3/§10/§13 与落地安排（用户 2026-08-25 确认）：首批 Push 源 food-log；
 > urgency=2 主动推送接口本轮不做（设计保留，实现后置）。CEO-员工-档案室模型首次落地。
 
 #### 新增文件（app-cordis/）
@@ -1362,7 +1378,7 @@ interface AttentionRuleConfigLoader {
 
 ### MemoryStore Foundation —— LongMemory mutation authority
 
-> 按 D-AGENT-17 v1.1（guide/orca-memory-design.md）实现 Phase 5.0。
+> 按 D-AGENT-17 v1.1（guide/branch/memory/orca-memory-design.md）实现 Phase 5.0。
 > **核心约束**：MemoryStore 是 LongMemory 的唯一 mutation authority；Reflection 永远不直接修改 JSONL 或 in-memory 对象。
 > **不做**：Reflection / Episode / LLM / CEO/context integration / Decision/Attention/WorldState 改动。
 
@@ -1593,8 +1609,8 @@ promoteCandidate(id, decidedBy)
 |------|------|
 | `src/types/memory.ts` | CandidateQuery 新增 `limit` 字段 |
 | `src/services/memoryStore.ts` | promoteCandidate 内部新增 subject-level suppression gate + user-explicit 冲突检查 |
-| `guide/orca-memory-design.md` | 升级 v1.2：§3.2 CandidateQuery 定义 / §3.5 v1.2 补充 / §4.6 v1.2 修订 / §15 v1.2 版本记录 |
-| `guide/decisions.md` | 新增 D-AGENT-18（§18-01~§18-06） |
+| `guide/branch/memory/orca-memory-design.md` | 升级 v1.2：§3.2 CandidateQuery 定义 / §3.5 v1.2 补充 / §4.6 v1.2 修订 / §15 v1.2 版本记录 |
+| `guide/mainline/decisions.md` | 新增 D-AGENT-18（§18-01~§18-06） |
 | `scripts/smoke-d-agent-18.mjs` | **新增** R23 冒烟测试 44 用例（C1~C8） |
 
 #### 测试结果
@@ -1660,7 +1676,7 @@ MemoryStore ──(polling 60s)──→ MemoryAttentionAdapter ──(ctx.emit 
 
 #### 下一步
 
-- **Phase 6 设计**：Memory-aware CEO Context（`guide/orca-memory-consumption-design.md` §12 + D-AGENT-20；不实现代码）
+- **Phase 6 设计**：Memory-aware CEO Context（`guide/branch/memory/orca-memory-consumption-design.md` §12 + D-AGENT-20；不实现代码）
 - 提交前：AGENT.md + TODO.md + dev-log.md 已同步
 
 ---
@@ -1795,8 +1811,8 @@ const system = personaPrompt() + (archive.context ? `\n\n${archive.context}` : '
 
 | 文件 | 变更 |
 |------|------|
-| `guide/orca-memory-quality-design.md` | **新增** —— Phase 6.C 完整架构设计稿 |
-| `guide/decisions.md` | **修改** —— 新增 D-AGENT-21 |
+| `guide/branch/memory/orca-memory-quality-design.md` | **新增** —— Phase 6.C 完整架构设计稿 |
+| `guide/mainline/decisions.md` | **修改** —— 新增 D-AGENT-21 |
 | `AGENT.md` | **修改** —— Phase 6.C 设计稿 entry |
 | `TODO.md` | **修改** —— Phase 6.C 待办 entry |
 
@@ -2073,11 +2089,11 @@ SchedulerAdapter → scheduler:tick → ScheduledRuleRegistry
 
 | 文件 | 说明 |
 |------|------|
-| `guide/orca-im-bridge.md` | IM Bridge 架构设计（IM-0 + IM-1.0） |
-| `guide/orca-im-bridge-report.md` | 实现报告 |
-| `guide/orca-im-bridge-review.md` | Review 记录 |
-| `guide/orca-im-observation.md` | IM Observation 设计 |
-| `guide/orca-im-adapter-research.md` | 平台 adapter 调研 |
+| `guide/branch/im-bridge/orca-im-bridge.md` | IM Bridge 架构设计（IM-0 + IM-1.0） |
+| `guide/branch/im-bridge/orca-im-bridge-report.md` | 实现报告 |
+| `guide/branch/im-bridge/orca-im-bridge-review.md` | Review 记录 |
+| `guide/branch/im-bridge/orca-im-observation.md` | IM Observation 设计 |
+| `guide/branch/im-bridge/orca-im-adapter-research.md` | 平台 adapter 调研 |
 
 #### Phase 7.3 Architecture Review
 
@@ -2461,12 +2477,12 @@ AttentionItem → orca/attention
 - 删除启动脚本中的 SSH 反向隧道、云服务器端口清理和飞书公网入口步骤；飞书仍由 `ORCA_FEISHU_ENABLED=0` 关闭。
 - 新增根目录 `restart-orca.bat`，调用同一启动入口完成重启；重复打开 `start-cordis.bat` 也会自动清理旧实例后重启。
 - 当前云端 LLM、瑞幸/麦当劳 MCP 与高德逆地理仍保留，由本机 Node 直接访问配置的公网 endpoint，不经过云服务器内网穿透。
-- 本地访问：Dashboard `http://127.0.0.1:8200/dashboard`；QQ bridge 由 `qq-bridge-orca` 本地进程提供入口。
-- 重启清理补强：除窗口标题和端口清理外，启动脚本按当前项目路径匹配 app-cordis 的 tsx/Node 子进程、`qq-bridge-orca` bridge 进程和 Ollama `serve` 进程，并等待旧进程退出；调用 Windows PowerShell 绝对路径，避免精简 PATH 环境漏执行清理。
+- 本地访问：Dashboard `http://127.0.0.1:8200/dashboard`；QQ bridge 由 `modules/qq-bridge-orca` 本地进程提供入口。
+- 重启清理补强：除窗口标题和端口清理外，启动脚本按当前项目路径匹配 app-cordis 的 tsx/Node 子进程、`modules/qq-bridge-orca` bridge 进程和 Ollama `serve` 进程，并等待旧进程退出；调用 Windows PowerShell 绝对路径，避免精简 PATH 环境漏执行清理。
 
 ## 2026-11-02 Skill 动态注入边界收紧
 
-- 删除 CognitionCore 对静态 SkillCatalog 元数据和本地 `skills/*/SKILL.md` 的关键词匹配、加载与 prompt 注入。
+- 删除 CognitionCore 对静态 SkillCatalog 元数据和本地 `modules/skills/*/SKILL.md` 的关键词匹配、加载与 prompt 注入。
 - `SkillCatalog` 现在只从当前 Runtime 的 ActionHandler 注册表动态生成运行时条目；只有带 `llmDescription` 的当前 Action 才可见。
 - Skill ID 统一为 `runtime-action:<action>`，用于当前轮校验；Skill 仍不具备执行权限，ActionExecutor 注册表仍是执行权威。
 - 保留 Dashboard 的运行时目录查询接口，但目录内容只来自当前注册 Action；未注册 Action 或静态文档不会进入 Cognition prompt。
@@ -2491,8 +2507,8 @@ AttentionItem → orca/attention
 
 - SnowLuma `127.0.0.1:3001` 可达，但日志连续出现 `rejected unauthorized WebSocket upgrade`；QQ bridge 的 `ErrorEvent` 根因是 OneBot WebSocket token 不匹配或已失效，不是 Orca Runtime ingest 端点故障。
 - 当前 SnowLuma 配置存在两个 OneBot 账号配置，均使用 3001；本次运行日志对应账号由 SnowLuma 日志标识确认。根 `.env` 的 QQ selfId/token 必须与当前实际运行账号的 WS 配置配对。
-- `qq-bridge-orca/src/bridge.js` 已增强关闭日志：输出 WebSocket close code，并对 4001/401/1008 直接提示更新 `config.json` 或根 `.env` 后重启；不打印 token。
-- 验证：`node --check qq-bridge-orca/src/bridge.js`、`git diff --check` 通过。
+- `modules/qq-bridge-orca/src/bridge.js` 已增强关闭日志：输出 WebSocket close code，并对 4001/401/1008 直接提示更新 `config.json` 或根 `.env` 后重启；不打印 token。
+- 验证：`node --check modules/qq-bridge-orca/src/bridge.js`、`git diff --check` 通过。
 
 ## 2026-11-05 本地 PDF/DOCX 读取与 QQ 文件 Action 边界
 
@@ -2516,4 +2532,4 @@ AttentionItem → orca/attention
 - `orca.self_principles` 返回当前 native/persona 状态及已加载的自我说明。
 - QQ Attention 明确标记“这是发给用户的 QQ 消息，Orca 只是用户的沟通代理”；CognitionCore 继续保留发送者、群聊/私聊和引用语义。
 - QQ bridge 副本收缩为 SnowLuma WebSocket → Orca Runtime ingest 传输层，移除未被 `src/bridge.js` 使用的 DSH、角色卡、MCP、贴图、语音、搜索、控制台和旧测试文件。
-- 验证：`npm run build`、`smoke:cognition-prompt`、`smoke:persona`、`smoke:action`、`smoke:dashboard-runtime`、`smoke:cognition-reliability`、`smoke:attention`、`smoke:snowluma-qq`、`node --check qq-bridge-orca/src/bridge.js` 通过；QQ ingest smoke 需本地 Dashboard `8200` 服务运行。
+- 验证：`npm run build`、`smoke:cognition-prompt`、`smoke:persona`、`smoke:action`、`smoke:dashboard-runtime`、`smoke:cognition-reliability`、`smoke:attention`、`smoke:snowluma-qq`、`node --check modules/qq-bridge-orca/src/bridge.js` 通过；QQ ingest smoke 需本地 Dashboard `8200` 服务运行。

@@ -49,11 +49,15 @@ export function createShortTermMemory(): ShortTermMemoryService {
 
   return {
     ingest(event) {
-      const text = textOf(event.data)
-      if (!text || event.type === 'im.message.sent') return
-      const key = event.sessionId ?? 'runtime'
+      if (event.type === 'im.message.sent' || (event.source === 'orca' && (event.type === 'conversation-reply' || event.type === 'dashboard-reply'))) return
+      const envelope = event.data.envelope
+      const qqEnvelope = event.source === 'im.qq' && event.type === 'im.message.received' && envelope && typeof envelope === 'object'
+        ? envelope as Record<string, unknown> : undefined
+      const text = textOf(event.data) || (qqEnvelope ? textOf(qqEnvelope) : '')
+      if (!text) return
+      const key = event.sessionId ?? (typeof qqEnvelope?.conversationId === 'string' ? `qq:${qqEnvelope.conversationId}` : 'runtime')
       versions.set(key, (versions.get(key) ?? 0) + 1)
-      recentEvents.push({ id: event.id, source: event.source, sessionId: event.sessionId, text, timestamp: event.timestamp })
+      recentEvents.push({ id: event.id, source: event.source, sessionId: key === 'runtime' ? event.sessionId : key, text, timestamp: event.timestamp })
       for (const label of topicCandidates(text)) {
         const key = label.toLowerCase()
         const existing = topics.get(key)

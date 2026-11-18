@@ -3,13 +3,13 @@
 > **给 AI 代理/新会话的启动上下文请读 [`AGENT.md`](AGENT.md)**（权威快照，本文档只做对外概述）。
 > 开发进度见 [`dev-log.md`](dev-log.md)，待办见 [`TODO.md`](TODO.md)。
 
-通过 Dashboard、飞书及 QQ 接入的本地 AI 助手。当前主线为 Cordis/TypeScript 版（`app-cordis/`，v0.8.0 + Phase 8.B），包含持续感知、认知调度、动作执行和记忆服务；Python 版已删除。
+通过 Dashboard、飞书及 QQ 接入的本地 AI 助手。当前主线为 Cordis/TypeScript 版（`app-cordis/`，v0.8.3 + Phase 8.B），包含持续感知、认知调度、动作执行和记忆服务；Python 版已删除。
 
 ## 当前状态（2026-11-14）
 
-运行时迁移目标已确定：单一 Orca 主体对话（`orca-main`）与独立通道路由（`channelSessionId`），并采用 ConversationStore、TaskState、MemoryStore 三层边界。详见 `guide/orca-final-runtime-architecture.md`。
+运行时迁移目标已确定：单一 Orca 主体对话（`orca-main`）与独立通道路由（`channelSessionId`），并采用 ConversationStore、TaskState、MemoryStore 三层边界。详见 `guide/mainline/orca-final-runtime-architecture.md`。
 
-- **v0.8.0（app-cordis）**：Phase 8.A IntentionStore + Phase 8.B Working Memory 版本校验 + 全局短期记忆 + SnowLuma/NapCat QQ 接入（详见 `AGENT.md`）
+- **v0.8.3（app-cordis）**：Phase 8.A IntentionStore + Phase 8.B Working Memory 版本校验 + 全局短期记忆 + SnowLuma/NapCat QQ 接入（详见 `AGENT.md`）
 - **Phase 5（已完成）**：MemoryStore（Phase 5.0）+ EpisodeEngine（Phase 5.1）+ memory ActionHandler（Phase 5.2）+ ReflectionEngine（Phase 5.3）+ D-AGENT-18 Contract Hardening（Phase 5.3.1）+ MemoryAttentionAdapter MVP（Phase 5.4.A）+ Memory Event Bridge（Phase 5.4.B）
 - **Phase 6（已实现）**：Memory-aware CEO Context + MemoryCache（ContextAssembler）
 - **Phase 7（已实现）**：Runtime 主线收口 + 定时规则（Scheduled Rule Registry）
@@ -21,7 +21,8 @@
 - **QQ 接入** — 通过 SnowLuma/NapCat 接收 QQ 消息；独立 Bridge 与内置适配器应选择其一，当前不自动回发 QQ
 - **延迟意图** — IntentionStore 持久化意图、按时间唤醒，并关联动作结果；需要确认的操作在可信确认链路完善前保持不执行
 - **工作记忆版本校验** — 同一通道出现新输入或任务变化时，阻止过期认知结果及续发
-- **短期记忆与会话存储** — 保存对话和近期事件，为认知提供上下文；QQ 信封的短期记忆读取仍有已知缺口
+- **认知调度** — 短时输入合并、优先级与等待时间老化；普通补充不主动中断认知，过期输入可有限次数重排队
+- **短期记忆与会话存储** — 保存对话和近期事件，为认知提供上下文；独立 QQ Bridge 的入站会话持久化仍有缺口
 - **食物识别** — 发食物照片 → 本地视觉识别（kcal）→ 写入 food-log 档案 → 之后可查询"吃了多少卡"（R0 档案优先，零视觉调用）
 - **直连图片上传** — iPhone 快捷指令 Base64 直传 `POST /info/images`，同步返回识别结果
 - **持续感知 Runtime** — EventBus 事件流 + WorldState 世界状态（用户状态/设备/时间），为主动提醒打基础（Phase 3+）
@@ -44,6 +45,7 @@ npm run smoke             # InfoAgent 框架 smoke
 npm run smoke:world-state # WorldState smoke
 npm run smoke:attention   # Attention smoke
 npm run smoke:intention              # 意图存储、唤醒、确认门禁与动作关联
+npm run smoke:cognitive-scheduler-8c # 调度合并、优先级、认知债务与抢占
 npm run smoke:working-memory-version # 工作记忆版本与过期结果校验
 
 # 4. 启动（本地调试：AI 回复只写日志不发飞书）
@@ -57,11 +59,11 @@ npm run build && npm start
 
 Windows 一键启动：根目录 `start-cordis.bat`（清理旧实例 + 构建 + 启动本地 Cordis、Dashboard、QQ bridge 和可选 Ollama 视觉服务）。再次打开该脚本会自动重启；也可运行 `restart-orca.bat`。当前不启动飞书 webhook 和 SSH 反向隧道，云端 LLM/MCP/逆地理由本机直接访问其配置的公网 endpoint。
 
-QQ 接入时，`ORCA_IM_QQ_SELF_ID` 应填写 SnowLuma 当前登录的 QQ 账号，而不是给 Orca 发消息的账号，否则消息会被当作自身消息过滤。独立 Bridge 的配置和启动方式见 [`qq-bridge-orca/README.md`](qq-bridge-orca/README.md)。
+QQ 接入时，`ORCA_IM_QQ_SELF_ID` 应填写 SnowLuma 当前登录的 QQ 账号，而不是给 Orca 发消息的账号，否则消息会被当作自身消息过滤。独立 Bridge 的配置和启动方式见 [`modules/qq-bridge-orca/README.md`](modules/qq-bridge-orca/README.md)。
 
 服务端口取决于配置：飞书 webhook 默认 `8100`，外部 Push 默认 `8101`，Dashboard 默认 `8200`。
 
-## 架构（app-cordis v0.8.0 + Phase 8.B）
+## 架构（app-cordis v0.8.3 + Phase 8.B）
 
 ```
 Dashboard / 飞书 / QQ → 输入适配器 → EventBus
@@ -72,7 +74,7 @@ Dashboard / 飞书 / QQ → 输入适配器 → EventBus
   → MemoryStore / EpisodeEngine / ReflectionEngine
 ```
 
-设计文档：`guide/orca-cordis-migration-plan.md`（迁移方案）、`guide/orca-info-agent-framework.md`（InfoAgent 框架）、`guide/orca-iphone-channel.md`（iPhone 数据通道）。
+设计文档：`guide/branch/info-agent/orca-info-agent-framework.md`（InfoAgent 框架）、`guide/branch/info-agent/orca-iphone-channel.md`（iPhone 数据通道）。
 
 ## 配置（.env，详见 .env.example）
 
@@ -112,7 +114,7 @@ Dashboard / 飞书 / QQ → 输入适配器 → EventBus
 ## 项目结构
 
 ```
-app-cordis/                  # ★ Cordis/TypeScript 版（唯一主线，v0.8.0）
+app-cordis/                  # ★ Cordis/TypeScript 版（唯一主线，v0.8.3）
 │   ├── src/
 │   │   ├── index.ts         # 入口：loadEnv → Context → 插件装配
 │   │   ├── config.ts        # .env 加载（根 .env + app-cordis/.env 覆盖）
@@ -123,7 +125,8 @@ app-cordis/                  # ★ Cordis/TypeScript 版（唯一主线，v0.8.0
 │   │   ├── types/           # event.ts / worldState.ts / attention.ts / cognition.ts / action.ts / orca-domain.ts / memory.ts（Phase 5.0+）
 │   │   └── data/            # records/ 档案室 JSONL + images/ 图片落盘 + memory/（gitignore）
 │   └── scripts/             # smoke-*（11 套，覆盖全 Phase）
-guide/                       # 设计文档（decisions / cordis-migration-plan / info-agent-framework / iphone-channel / orca-memory-design / orca-memory-consumption-design / orca-im-bridge）
+modules/                     # 独立模块（qq-bridge-orca / campus-crawler-mcp / skills）
+guide/                       # 设计文档（README 导航 → vision/ 愿景 / mainline/ 主线 / branch/ 支线）
 AGENT.md                     # ★ 权威启动上下文（新会话必读）
 dev-log.md / TODO.md / README.md
 ```

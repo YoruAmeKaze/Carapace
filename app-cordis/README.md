@@ -1,14 +1,15 @@
 # app-cordis — Project Orca Cordis 版（当前主线）
 
 Project Orca 的 Cordis(TypeScript) 版，**唯一主线**（Python 版已删除，2026-08-27）。
-迁移方案见仓库根 `guide/orca-cordis-migration-plan.md`，信息获取框架设计见 `guide/orca-info-agent-framework.md`（v0.2）。
+信息获取框架设计见 `guide/branch/info-agent/orca-info-agent-framework.md`（v0.2）。
 
 ## 新增运行时能力
 
 - IntentionStore 支持意图持久化、定时唤醒和动作结果关联；需确认的操作在可信确认链路完善前不会执行。
 - 工作记忆按通道维护版本，在输入或任务变化时丢弃过期认知结果。
+- CognitiveScheduler 按会话合并短时消息，按紧急度和类别排序，使用等待时间老化避免饥饿；普通补充不主动中断，过期输入有限次数重排队。显式抢占仅供内部调用，尚未接入外部取消指令。
 - SnowLuma/NapCat QQ 支持内置适配器或独立 Bridge，二者应选择其一；当前不自动回复 QQ。`ORCA_IM_QQ_SELF_ID` 必须是 SnowLuma 登录账号。
-- QQ 信封在短期记忆中的文本提取和独立 Bridge 的入站会话持久化仍有缺口。
+- QQ 信封已支持短期记忆文本提取；独立 Bridge 的入站会话持久化仍有缺口。
 
 ## 已完成
 

@@ -1,7 +1,7 @@
 /**
  * Orca LongMemory —— MemoryStore 实现（Phase 5.0 + 5.1）
  *
- * 设计依据：D-AGENT-17 v1.1（guide/orca-memory-design.md v1.1）
+ * 设计依据：D-AGENT-17 v1.1（guide/branch/memory/orca-memory-design.md v1.1）
  *
  * 关键约束：
  * - Mutation authority：所有 LongMemory 写必须经过此接口

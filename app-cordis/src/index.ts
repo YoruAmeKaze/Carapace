@@ -8,6 +8,9 @@ import { JsonlSessionStore } from './services/sessionStore.js'
 import { feishuChannel } from './plugins/feishu-channel.js'
 import { agent } from './plugins/agent.js'
 import { infoAgents } from './plugins/info-agents.js'
+import { stdioMcpPlugin } from './plugins/stdio-mcp-plugin.js'
+import { infoAgentsCampus } from './plugins/info-agents-campus.js'
+import { campusNoticesActionPlugin } from './plugins/campus-notices-action.js'
 import { infoReceiver } from './plugins/info-receiver.js'
 import { imageRouter } from './plugins/image-router.js'
 import { dashboard } from './plugins/dashboard.js'
@@ -159,7 +162,9 @@ if (config.feishuEnabled) {
 } else {
   ctx.logger.info('[orca-cordis] 飞书 webhook 已关闭，ORCA_FEISHU_ENABLED=0')
 }
+registerPlugin(stdioMcpPlugin, config)
 registerPlugin(infoAgents, config) // 信息获取框架（InfoAgent 注册表 + 档案室；内部 provide infoAgents/infoExecutor/infoStore）
+if (process.env.ORCA_CAMPUS_AGENT_ENABLED === '1' && process.env.ORCA_STDIO_MCP_ENABLED === '1') registerPlugin(infoAgentsCampus, config)
 registerPlugin(infoReceiver, config) // 外部 App Push 通道（POST /info/records）
 
 // Phase 6.A：ContextAssembler（CEO Context Assembly）
@@ -201,6 +206,7 @@ if (config.runtime.enabled) {
     // ActionExecutor is the sole Runtime Action boundary. Legacy DecisionEngine is not mounted.
       if (config.runtime.action.enabled) {
         registerPlugin(actionExecutor, config)
+        if (process.env.ORCA_CAMPUS_AGENT_ENABLED === '1' && process.env.ORCA_STDIO_MCP_ENABLED === '1') registerPlugin(campusNoticesActionPlugin, config)
         ctx.logger.info('[orca-cordis] Action Executor 已启用')
         if (config.orderMcp.luckin.enabled || config.orderMcp.mcd.enabled) {
           registerPlugin(orderMcpActions, config)

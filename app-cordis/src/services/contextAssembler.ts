@@ -4,7 +4,7 @@
  * CEO Context Assembly 服务。
  * 组合 WorldState + InfoRecords + LongMemoryFacts → 格式化 context。
  *
- * 设计依据：D-AGENT-20（guide/orca-memory-consumption-design.md §12）
+ * 设计依据：D-AGENT-20（guide/branch/memory/orca-memory-consumption-design.md §12）
  *           D-AGENT-21 §21-01（L2 Source Conflict Resolution）
  *           D-AGENT-21 §21-02（Scoring Interface）
  *           D-AGENT-21 §21-01 L3（Semantic Conflict Detection）

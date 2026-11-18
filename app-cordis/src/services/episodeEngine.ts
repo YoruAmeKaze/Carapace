@@ -1,7 +1,7 @@
 /**
  * EpisodeEngine —— 短期记忆生成引擎（Phase 5.1 MVP）
  *
- * 设计依据：D-AGENT-17 v1.1（guide/orca-memory-design.md v1.1 §3.1 / §4.1）
+ * 设计依据：D-AGENT-17 v1.1（guide/branch/memory/orca-memory-design.md v1.1 §3.1 / §4.1）
  *
  * 职责：
  * - 监听 EventBus 事件，生成 Episode

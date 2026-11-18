@@ -1,8 +1,8 @@
 # Project Orca — Agent 启动上下文（AGENT.md）
 
-> **给新会话/新代理的启动引导**：开工前先通读本文档，再按需深读具体文件。本文档是当前代码（**app-cordis v0.8.0 + Phase 8.B + 点餐只读 MCP MVP**）+ 设计稿（**Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/orca-memory-quality-design.md**）的权威快照。
+> **给新会话/新代理的启动引导**：开工前先通读本文档，再按需深读具体文件。本文档是当前代码（**app-cordis v0.8.3 + Phase 8.B + 点餐只读 MCP MVP**）+ 设计稿（**Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/branch/memory/orca-memory-quality-design.md**）的权威快照。
 > 与 `README.md`（对外概述）、`dev-log.md`（历史日志）、`TODO.md`（待办）配合使用；冲突时**以本文档 + 源码为准**。
-> **维护规则（硬性，见 `guide/decisions.md` D-VER-04）**：每次代码有实质变更（新机制、版本升级），**提交前必须同步本文档**——改目录结构/机制/配置键/版本号/待办中任一项即必改对应板块；dev-log 条目末尾标注"AGENT.md 已同步"。代码改了但本文档停在旧状态 = 违规提交。
+> **维护规则（硬性，见 `guide/mainline/decisions.md` D-VER-04）**：每次代码有实质变更（新机制、版本升级），**提交前必须同步本文档**——改目录结构/机制/配置键/版本号/待办中任一项即必改对应板块；dev-log 条目末尾标注"AGENT.md 已同步"。代码改了但本文档停在旧状态 = 违规提交。
 
 ---
 
@@ -43,7 +43,7 @@ npm start                         # node dist/index.js；或 npm run dev（tsx w
 
 ---
 
-## 2. 当前架构（app-cordis v0.8.0 + Phase 8.B）
+## 2. 当前架构（app-cordis v0.8.3 + Phase 8.B）
 
 ```
 飞书 webhook → feishu-channel（ctx.emit feishu/message + feishu/image，p2p/群聊带 chat_id）
@@ -75,7 +75,7 @@ npm start                         # node dist/index.js；或 npm run dev（tsx w
 
 DecisionEngine 路径保留作向后兼容，Phase C+ 逐步将认知职责迁移至 CognitionCore。
 
-设计原则（详见 `guide/orca-cordis-migration-plan.md`）：**纯 Cordis 自写飞书通道（B 方案）**；信息获取用 CEO-员工-档案室模型（`guide/orca-info-agent-framework.md`）；Persistent Context Runtime 分阶段演进（EventBus → WorldState → Attention → Decision）。
+设计原则：**纯 Cordis 自写飞书通道（B 方案）**；信息获取用 CEO-员工-档案室模型（`guide/branch/info-agent/orca-info-agent-framework.md`）；Persistent Context Runtime 分阶段演进（EventBus → WorldState → Attention → Decision）。
 
 ### Runtime 消息处理全链路
 
@@ -103,11 +103,11 @@ app-cordis/                    # ★ Cordis/TypeScript 版（唯一主线）
 │   │   ├── rules/scheduled/   # briefing.ts / reflection.ts（Phase 7.1B deterministic rules）
 │   │   └── data/              # records/ 档案室 JSONL + images/ 图片落盘（gitignore）
 │   └── scripts/               # 当前 smoke-*、verify-order-mcp-live、recognize-food、list-food
-guide/                         # 设计文档（memory-pack / decisions / orca-cordis-migration-plan / orca-info-agent-framework / orca-iphone-channel）
-skills/order-food/SKILL.md    # 瑞幸 / 麦当劳中国点餐 Skill：只读 MVP 已接入 ActionExecutor；写操作未开放
-skills/system-info/SKILL.md  # system.info 只读系统快照说明
-skills/filesystem-read/SKILL.md # filesystem.read 受限目录读取说明
-skills/windows-mcp/SKILL.md  # Windows-MCP 桌面只读观察接入规格（Orca 适配器已实现，默认关闭）
+guide/                         # 设计文档（README 导航 → vision/ 愿景 / mainline/ 主线 / branch/ 支线）
+modules/skills/order-food/SKILL.md    # 瑞幸 / 麦当劳中国点餐 Skill：只读 MVP 已接入 ActionExecutor；写操作未开放
+modules/skills/system-info/SKILL.md  # system.info 只读系统快照说明
+modules/skills/filesystem-read/SKILL.md # filesystem.read 受限目录读取说明
+modules/skills/windows-mcp/SKILL.md  # Windows-MCP 桌面只读观察接入规格（Orca 适配器已实现，默认关闭）
 AGENT.md                       # ★ 本文档
 dev-log.md / TODO.md / README.md
 ```
@@ -122,12 +122,13 @@ dev-log.md / TODO.md / README.md
 ### 4.2 InfoAgent 框架（agents/）
 - **CEO-员工-档案室模型**：主 agent（CEO）只决策汇总；信息源 = InfoAgent（员工）；档案室 = 每 namespace 一 JSONL
 - **闭集注册表**（D-AGENT-02）：新增信息源 = 注册一个 InfoAgent，主循环零改动
-- **点餐 MCP（只读 MVP）**：`services/orderMcp.ts` + `plugins/order-mcp-actions.ts` 将瑞幸和麦当劳作为独立 MCP 服务，固定 Action 经现有 `ActionExecutor → ActionHandler → ActionResult` 执行；实时 `tools/list` / schema 变化即 fail closed，输出中文摘要并回传原 Feishu 会话。CognitionCore 将 `orderMcp` 作为可选服务通过 `ctx.get('orderMcp')` 读取，未注册时仍可正常回复。需显式启用 Runtime、ActionExecutor 和单独供应商开关；`.env.example` 列出配置键。`skills/order-food/SKILL.md` 记录原子操作和安全边界。已对两家官方只读门店查询做凭证下实查，测试入口为 `npm run smoke:order-mcp` 与 `npm run verify:order-mcp-live`。当前不注册建单、取消、领券、改地址、支付；确认闭环尚未实现。
+- **点餐 MCP（只读 MVP）**：`services/orderMcp.ts` + `plugins/order-mcp-actions.ts` 将瑞幸和麦当劳作为独立 MCP 服务，固定 Action 经现有 `ActionExecutor → ActionHandler → ActionResult` 执行；实时 `tools/list` / schema 变化即 fail closed，输出中文摘要并回传原 Feishu 会话。CognitionCore 将 `orderMcp` 作为可选服务通过 `ctx.get('orderMcp')` 读取，未注册时仍可正常回复。需显式启用 Runtime、ActionExecutor 和单独供应商开关；`.env.example` 列出配置键。`modules/skills/order-food/SKILL.md` 记录原子操作和安全边界。已对两家官方只读门店查询做凭证下实查，测试入口为 `npm run smoke:order-mcp` 与 `npm run verify:order-mcp-live`。当前不注册建单、取消、领券、改地址、支付；确认闭环尚未实现。
 - **R0 查档优先**（D-AGENT-10）：饮食类问题先查档案，命中直接复用（零视觉调用，省钱核心）
 - **档案室**（D-AGENT-09/11/12）：append-only + supersedes 更正、软删/整夹清空 + ttl 清理、pending 待汇报队列
 
 ### 4.3 Persistent Context Runtime
-- **Working Memory 版本校验（Phase 8.B）**：`services/workingMemoryVersions.ts` 按通道会话跟踪调度输入版本，ShortTermMemory 跟踪同会话增量；CognitionCore 在模型结果提交前校验版本、任务快照及请求所有权，过期结果不输出消息或 Action，发送完成后的续发也检查版本。当前仍保留既有新消息抢占策略，未实现认知债务和优先级调度。测试：`npm run smoke:working-memory-version`。
+- **认知调度（Phase 8.C 初版）**：同会话普通输入默认按 300ms 短窗口合并、最多等待 1 秒；按照事件紧急度与类别排序并随等待时间老化。新输入不直接中断模型调用，过期输入最多重排队三次；续发进入 Scheduler，显式抢占仅为内部接口。队列和债务不持久化，超过重试上限时不保证重试；独立 QQ Bridge 的入站会话持久化仍未实现。测试：`npm run smoke:cognitive-scheduler-8c`。
+- **Working Memory 版本校验（Phase 8.B）**：`services/workingMemoryVersions.ts` 按通道会话跟踪调度输入版本，ShortTermMemory 跟踪同会话增量；CognitionCore 在模型结果提交前校验版本、任务快照及请求所有权，过期结果不输出消息或 Action，发送完成后的续发也检查版本。测试：`npm run smoke:working-memory-version`。
 - **IntentionStore（Phase 8.A）**：`services/intentionStore.ts` 提供 JSONL 日志、快照、压缩与重启恢复；`ORCA_INTENTION_ENABLED`、`ORCA_INTENTION_DIR`、`ORCA_INTENTION_TTL_MS` 和 `ORCA_INTENTION_COMPACT_THRESHOLD` 控制配置。调度器唤醒到期意图并将需确认操作置为 `pending_confirm`，五分钟超时或意图过期后取消；Action 执行结果通过 `intentionIds` 回连，成功完成后 resolve，失败或无法执行时 defer。确认投递和批准仍保持 fail-closed，因为当前 Feishu webhook、Dashboard 会话和 QQ 入口都没有可验证的用户身份及完整批准授权链路。测试：`npm run smoke:intention`。
 - **EventBus**（services/eventBus.ts）：内存 pub/sub + 滑动窗口（默认 200）；与 `ctx.emit/on` 共存（不替代）；异步 setImmediate 派发不阻塞；handler 异常隔离
 - **WorldState**（services/worldState.ts + plugins/world-state-updater.ts）：4 块（user/device/time/extensions）；reducer 注册表 key = `${source}:${type}`；字段级变化检测才 emit `'orca/state_changed'`；time tick 推导 away（仅 awake→away 单向，严格 30min）
@@ -181,7 +182,7 @@ dev-log.md / TODO.md / README.md
 | 认知调度（Phase A） | `services/cognitive-scheduler.ts` + `plugins/cognitive-scheduler-plugin.ts` | 订阅 `orca/attention` → enqueue() → pendingAttentions → emit `orca/cognition-request`；`cognition/completed` 后 evaluate() 处理 pending |
 | 认知执行（Phase B + D-REACT-01） | `services/cognition-core.ts` + `plugins/cognition-core-plugin.ts` + `services/skillCatalog.ts` | 消费 `orca/cognition-request` → CognitionSession + SkillCatalog/SkillLoader → bounded Action loop → LLM.chat() → emit `cognition/completed/failed`；JSON/`/act` 兼容；WorkingMemory ephemeral |
 | 受控技能与分类 | `services/skillCatalog.ts` + `types/skill.ts` + `types/category.ts` + `plugins/dashboard.ts` | 闭集技能检索、受控说明加载、skill→Action 校验、Memory/Skill 分类和 `/api/runtime/skills` 只读目录；分类不授予权限 |
-| Windows-MCP 只读观察 | `services/windowsMcp.ts` + `plugins/windows-mcp-actions.ts` + `skills/windows-mcp/SKILL.md` | 默认关闭；固定四个 `windows.desktop.*` Action；Streamable HTTP/Bearer/双 allowlist/schema 校验；图片不落盘，失败 fail closed |
+| Windows-MCP 只读观察 | `services/windowsMcp.ts` + `plugins/windows-mcp-actions.ts` + `modules/skills/windows-mcp/SKILL.md` | 默认关闭；固定四个 `windows.desktop.*` Action；Streamable HTTP/Bearer/双 allowlist/schema 校验；图片不落盘，失败 fail closed |
 | LongMemory（Phase 5.0） | `services/memoryStore.ts` + `types/memory.ts` | JsonlMemoryStore：queryFacts/getFact/upsertFact/supersedeFact/mergeFacts/compressFactEvidence/forgetFact/forgetByQuery/createForgetMarker/queryForgetMarkers/queryAudit + Candidate API + Episode API；AuditEvent 无 prevValue/newValue（v1.1） |
 | Episode（Phase 5.1） | `services/episodeEngine.ts` + `plugins/episode-engine.ts` | message.burst（90s 窗口 ≥3 条）+ state.transition（WorldState user.status 转换）；纯规则无 LLM；episodes.jsonl 持久化 |
 | ActionHandler（Phase 5.2） | `services/action.ts` + `plugins/action-executor.ts` | memory.remember（Decision.reason → upsertFact）+ memory.forget（Decision.reason → forgetByQuery）；forget 操作由 MemoryStore own |
@@ -189,7 +190,7 @@ dev-log.md / TODO.md / README.md
 | 前端 Runtime API | `types/runtime-presentation.ts` + `plugins/dashboard.ts` | 稳定展示契约：`GET /api/runtime/state`、`GET /api/runtime/events`、`GET /api/runtime/stream`（SSE）和 `POST /api/runtime/commands`；供任意独立视觉前端消费，不泄漏内部 Runtime 模型 |
 | 调试 / Legacy Dashboard | `plugins/dashboard.ts` | /dashboard HTML（主界面对话 + V2 无框 Runtime Dashboard：Current Focus / Information Sources / Memory Ocean / Event Stream；主题切换、实时活动流）+ 旧 `/api/status`、`/api/events`、`/api/world-state`、`/api/attention`、`/debug/publish-event`；保留兼容，不作为新前端契约 |
 
-> Python 版能力（桌面控制、瑞幸点单、联网搜索、截图）已在 Python 版删除时一并移除；如需迁移为 InfoAgent，见 `guide/orca-cordis-migration-plan.md`。
+> Python 版能力（桌面控制、瑞幸点单、联网搜索、截图）已在 Python 版删除时一并移除；如需迁移为 InfoAgent，按 `guide/branch/info-agent/orca-info-agent-framework.md` 的 InfoAgent 抽象接入。
 
 ---
 
@@ -287,13 +288,13 @@ OLLAMA_LM_MODEL=qwythos:latest
 - **Phase 5.2（2026-08-27）**：memory.remember / memory.forget ActionHandler。`src/services/action.ts`：新增 `createMemoryRememberHandler`（`Decision.reason` JSON → `upsertFact(source='user-explicit')`，upsert 语义同 Phase 5.0）和 `createMemoryForgetHandler`（`Decision.reason` JSON → `forgetByQuery`，forget operation 由 MemoryStore own and orchestrate；marker 创建与 fact purge 都在 MemoryStore 操作内完成；禁止 handler 直接调用 `createForgetMarker`）。**注意**：JSONL 不是数据库级 transaction，写入顺序固定为 `createForgetMarker → persistFact → rejectCandidates → appendAudit`，已尽量减少不一致窗口。`src/plugins/action-executor.ts`：注册两个 memory handler（依赖 `ctx.memory`）；`ctx.on('orca/decision')` 事件流驱动。R21 smoke 51 用例（H1~H14）覆盖 remember 创建/upsert/ActionResult + forget 删除/ForgetMarker幂等/audit隐私/restart持久化/not-found/批量删除/subjectPrefix + 集成 Decision→Executor→handler。**旧 `remember` handler（Phase 4.B）保留不变**，写入 `infoStore`（decision-action/decision-remember），与 Phase 5.2 的 `memory.remember` 路径并存。**未引入**：Reflection / Episode→Candidate / Candidate→LongMemory 自动 promote / LLM。
 - **Phase 5.3（2026-08-27）**：Reflection Engine MVP——Episode → Candidate → LongMemory。`src/services/reflectionEngine.ts`：`createReflectionEngine` 工厂 + `ReflectionEngine` 实例；纯规则无 LLM。Rule A（Repeated Entity Burst）：同一 sender 在最近 30 条 Episode 中出现 ≥3 次 `message.burst` → candidate (type=`behavioral_pattern`, subject=sender, value=`high_burst_frequency`)。confidence 公式：count=3→0.70, count=4→0.75, count=5→0.80, count=6+→min(0.85+(count-6)*0.05, 0.95)。privacy gate：`isSubjectSuppressed(subject)`（subject-only；忽略 type）—— user-explicit fact 被 forget 后，Reflection 不复活该 subject。User-explicit 冲突：若已存在 user-explicit active fact for `(type, subject)`，candidate 被 `rejectCandidate('user-explicit-fact-exists')`。dedup：queryCandidates 返回的 non-expired candidate 视为已处理。`src/services/memoryStore.ts`：新增 `queryCandidates(q)` + `isSubjectSuppressed(subject)` API。`src/types/memory.ts`：FactType 新增 `behavioral_pattern` / `state_pattern`。`src/plugins/reflection-engine.ts`：plugin；提供 `ctx.reflection` service；仅手动 reflect（`reflectNow()` / `reflectRecent(n)`）。`index.ts`：plugin 在 EpisodeEngine 之后装配。R22 smoke 58 用例（R1~R12）覆盖 1/3+ Episode 行为 + confidence 公式 + evidenceEpisodeIds + promote + expire + ForgetMarker suppression（subject-only）+ privacy regression（forget→Episode→Reflection 不复活）+ duplicate promote 安全 + user-explicit 冲突 + restart 持久化。**未引入**：LLM / Episode→Candidate 自动 scheduler / Memory→Attention/Decision/WorldState。
 
-- **Phase 5.3.1（2026-08-27）**：D-AGENT-18 Memory Contract Hardening——三个 contract 缺口收口，不重做 Memory 架构。**①CandidateQuery 正式纳入 contract**：`CandidateQuery{state?, type?, subject?, limit?}` 含 `limit`（默认 100，上限 1000，按 createdAt 降序截断）；`guide/orca-memory-design.md` §3.2 正式定义。**②isSubjectSuppressed 正式确认**：subject-level 抑制 API 与 type-scoped `isSuppressed(type, subject)` 并存；Reflection promotion 必须使用 subject-level；`guide/orca-memory-design.md` §3.5 + §4.6 正式定义；`guide/decisions.md` D-AGENT-18 §18-02 正式落定。**③User-explicit protection 下沉到 MemoryStore**：`MemoryStore.promoteCandidate()` 内部强制 invariant——若 `isSubjectSuppressed(subject)` 为 true 或已存在 user-explicit active fact for `(type, subject)`，则 candidate 被拒绝（state=rejected）；任何 future 调用 `promoteCandidate()` 的 subsystem 自动受到保护；ReflectionEngine 层 guard 仅作 early-exit 优化。**④Rule A 定位收敛**：Rule A 仅用于验证 Reflection pipeline 的 deterministic candidate generation，不作为成熟行为推断，不扩展为 personality inference。`src/services/memoryStore.ts`：promoteCandidate 内部新增 subject-level suppression gate + user-explicit 冲突检查。`src/types/memory.ts`：CandidateQuery 新增 `limit` 字段。`guide/orca-memory-design.md` 升级为 v1.2。`guide/decisions.md` 新增 D-AGENT-18。R23 smoke 44 用例（C1~C8）覆盖 queryCandidates(state/type/subject/limit) + subject-level suppression + forget subject→candidate type B→promote 被拒 + user-explicit fact→reflection candidate→MemoryStore.promoteCandidate 直接拒绝 + 绕过 ReflectionEngine guard 仍被 MemoryStore 拒绝 + 普通 reflection fact 正常 promote + restart 持久化 + 零回归。**未引入**：LLM / vector DB / embedding / new priority system / database abstraction / personality inference。
+- **Phase 5.3.1（2026-08-27）**：D-AGENT-18 Memory Contract Hardening——三个 contract 缺口收口，不重做 Memory 架构。**①CandidateQuery 正式纳入 contract**：`CandidateQuery{state?, type?, subject?, limit?}` 含 `limit`（默认 100，上限 1000，按 createdAt 降序截断）；`guide/branch/memory/orca-memory-design.md` §3.2 正式定义。**②isSubjectSuppressed 正式确认**：subject-level 抑制 API 与 type-scoped `isSuppressed(type, subject)` 并存；Reflection promotion 必须使用 subject-level；`guide/branch/memory/orca-memory-design.md` §3.5 + §4.6 正式定义；`guide/mainline/decisions.md` D-AGENT-18 §18-02 正式落定。**③User-explicit protection 下沉到 MemoryStore**：`MemoryStore.promoteCandidate()` 内部强制 invariant——若 `isSubjectSuppressed(subject)` 为 true 或已存在 user-explicit active fact for `(type, subject)`，则 candidate 被拒绝（state=rejected）；任何 future 调用 `promoteCandidate()` 的 subsystem 自动受到保护；ReflectionEngine 层 guard 仅作 early-exit 优化。**④Rule A 定位收敛**：Rule A 仅用于验证 Reflection pipeline 的 deterministic candidate generation，不作为成熟行为推断，不扩展为 personality inference。`src/services/memoryStore.ts`：promoteCandidate 内部新增 subject-level suppression gate + user-explicit 冲突检查。`src/types/memory.ts`：CandidateQuery 新增 `limit` 字段。`guide/branch/memory/orca-memory-design.md` 升级为 v1.2。`guide/mainline/decisions.md` 新增 D-AGENT-18。R23 smoke 44 用例（C1~C8）覆盖 queryCandidates(state/type/subject/limit) + subject-level suppression + forget subject→candidate type B→promote 被拒 + user-explicit fact→reflection candidate→MemoryStore.promoteCandidate 直接拒绝 + 绕过 ReflectionEngine guard 仍被 MemoryStore 拒绝 + 普通 reflection fact 正常 promote + restart 持久化 + 零回归。**未引入**：LLM / vector DB / embedding / new priority system / database abstraction / personality inference。
 
 - **Phase 5.4.A（2026-08-27）**：MemoryAttentionAdapter 基础——Memory → Attention 的唯一桥接层（第一版 MVP）。`src/services/memoryAttentionAdapter.ts`：`createMemoryAttentionAdapter` 工厂 + `MemoryAttentionAdapter` 实例；轮询 MemoryStore 生成 `type='memory.insight'` 的 AttentionItems。`factToAttentionItem(fact)`：将 LongMemoryFact 映射为 AttentionItem；priority 从 confidence 计算（≥0.9=urgent, ≥0.8=high, ≥0.7=normal, else=low）；`action='remember_only'`；metadata 包含 `factId / memoryType / memorySource / confidence / createdAt / updatedAt`。去重：`seenFacts: Map<factId, updatedAt>`，同一 `updatedAt` 不重新生成。TopK 默认 5。`src/plugins/memory-attention-adapter.ts`：Cordis plugin；依赖 `ctx.memory`；通过 `ctx.emit('orca/attention', item)` 注入事件流；`disposed` 闸门。配置键：`ORCA_MEMORY_ATTENTION_ENABLED`（默认 true）/ `ORCA_MEMORY_ATTENTION_POLL_INTERVAL_MS`（默认 60000）/ `ORCA_MEMORY_ATTENTION_TOP_K`（默认 5）。`src/config.ts`：`OrcaMemoryConfig` 新增 `attentionEnabled` / `attentionPollIntervalMs` / `attentionTopK`。R24 smoke 36 用例（M1~M7）覆盖 active fact → AttentionItem 生成 / superseded 不生成 / forget 后不生成 / duplicate tick 去重 / confidence metadata 正确 / TopK 限制 / factToAttentionItem 单测。**未引入**：Memory type → AttentionItem action 映射（统一 remember_only）/ preference 直接触发 notify / 修改 EventBus / ReflectionEngine 参与。
 
 - **Phase 5.4.B（2026-08-27）**：Memory Event Bridge——MemoryStore mutation event 驱动 MAA。`src/types/memory.ts`：`MemoryChangedEvent` 接口（`type: MemoryEventType` / `factId / subject / factType / timestamp / newFactId?`）+ `MemoryEventType` 枚举（`fact.created | fact.updated | fact.superseded | fact.merged | fact.forgotten`）+ `OrcaMemoryConfig.eventEmitter` 可选注入。`src/services/memoryStore.ts`：4 个 mutation 函数均 emit 相应事件（`upsertFact` → created/updated；`supersedeFact` → created+superseded；`mergeFacts` → merged×n+updated；`forgetFact` → forgotten）。`src/index.ts`：MemoryStore 构造时传入 `eventEmitter: (e) => ctx.emit('memory_changed', e)`。`src/services/memoryAttentionAdapter.ts`：`onMemoryChanged(event)` 处理函数；invalidate 类型（superseded/merged/forgotten）直接删除 `seenFacts`；create/update 类型异步查询当前 fact 状态并 emit AttentionItem；`MemoryAttentionAdapter` 接口新增 `onMemoryChanged`。`src/plugins/memory-attention-adapter.ts`：`ctx.on('memory_changed', ...)` 订阅并转发给 adapter；dispose 时 unsubscribe。R25 smoke 39 用例（EB1~EB7）覆盖 event → AttentionItem 生成 / update 刷新 / forget 消失 / supersede 旧fact失效 / dedup 正确性 / merge 失效 / payload 完整性。**未引入**：Memory 直接产生 Action / 修改 AttentionEngine/DecisionEngine/WorldState / 新存储。
 
-- **Phase 6.A（2026-09-06）**：CEO ContextAssembler——`src/types/context.ts` + `src/services/contextAssembler.ts` + **`src/plugins/context-assembler-provider.ts`**（v1.8.0 hotfix 后）。`ContextAssembler` 是 CEO 访问 Memory/InfoRecords 的唯一入口（不经 MemoryStore 直接查询）；`assemble(input, worldState, options?)` → `ContextAssemblyResult`（四维度 context + formatted summary）。Memory 查询：subject 精确匹配 → type 过滤 → 全局三优先级；Top-K=10（可配置）；per-fact value ≤ 80 字符（可配置）；R3 总计 ≤ 500 字符 budget；排序 confidence↓ then updatedAt↓。格式化：`[Memory:{type}] {subject}: {value} (confidence {confidence})`。`src/config.ts`：新增 `OrcaContextAssemblerConfig` 接口 + `OrcaConfig.contextAssembler`；环境变量 `ORCA_MEMORY_CONTEXT_ENABLED`（默认 1）/ `ORCA_MEMORY_CONTEXT_TOP_K`（默认 10）/ `ORCA_MEMORY_CONTEXT_PER_FACT_CHARS`（默认 80）/ `ORCA_MEMORY_CONTEXT_BUDGET_CHARS`（默认 500）/ `ORCA_MEMORY_CONTEXT_INFO_RECORDS_LIMIT`（默认 3）。`src/context.ts`：新增 `contextAssembler: ContextAssembler` 到 Context 接口声明。`src/index.ts`：**装配通过独立 plugin（context-assembler-provider）+ `inject=['memory','infoStore']` 让 Cordis DI 同步解析依赖**——Cordis v4 `ctx.plugin()` 是异步 Fiber 激活，顶层 `ctx.get('infoStore')` 抢时机拿不到；详见 v1.8.0 hotfix + `guide/decisions.md` D-AGENT-22（Cordis DI 边界：顶层禁用 Service Locator 抢时机模式，依赖解析必须走 plugin inject）。R26 smoke 38 用例（CA1~CA12）覆盖基本 assembly / 格式化 / budget / per-fact 截断 / Top-K / 空数据 / subject 过滤 / type 过滤 / budgetHit flag / disabled 模式 / 排序。**Phase 6.B MemoryCache 已实现**：`ContextAssembler` 局部缓存 `MemoryStore.queryFacts()` 原始结果，默认 TTL 300000ms，规范化完整 query key，`memory_changed` 全量失效，in-flight Promise 合并，generation 防迟到回填；`ORCA_MEMORY_CONTEXT_CACHE_ENABLED` / `ORCA_MEMORY_CONTEXT_CACHE_TTL_MS` 可配置。**未修改** AttentionEngine / DecisionEngine / WorldState / MemoryStore 事实语义。**380/380 smoke PASS（Phase 5.4.B 342 + Phase 6.A 38 + Phase 6.B 专项 11）**。
+- **Phase 6.A（2026-09-06）**：CEO ContextAssembler——`src/types/context.ts` + `src/services/contextAssembler.ts` + **`src/plugins/context-assembler-provider.ts`**（v1.8.0 hotfix 后）。`ContextAssembler` 是 CEO 访问 Memory/InfoRecords 的唯一入口（不经 MemoryStore 直接查询）；`assemble(input, worldState, options?)` → `ContextAssemblyResult`（四维度 context + formatted summary）。Memory 查询：subject 精确匹配 → type 过滤 → 全局三优先级；Top-K=10（可配置）；per-fact value ≤ 80 字符（可配置）；R3 总计 ≤ 500 字符 budget；排序 confidence↓ then updatedAt↓。格式化：`[Memory:{type}] {subject}: {value} (confidence {confidence})`。`src/config.ts`：新增 `OrcaContextAssemblerConfig` 接口 + `OrcaConfig.contextAssembler`；环境变量 `ORCA_MEMORY_CONTEXT_ENABLED`（默认 1）/ `ORCA_MEMORY_CONTEXT_TOP_K`（默认 10）/ `ORCA_MEMORY_CONTEXT_PER_FACT_CHARS`（默认 80）/ `ORCA_MEMORY_CONTEXT_BUDGET_CHARS`（默认 500）/ `ORCA_MEMORY_CONTEXT_INFO_RECORDS_LIMIT`（默认 3）。`src/context.ts`：新增 `contextAssembler: ContextAssembler` 到 Context 接口声明。`src/index.ts`：**装配通过独立 plugin（context-assembler-provider）+ `inject=['memory','infoStore']` 让 Cordis DI 同步解析依赖**——Cordis v4 `ctx.plugin()` 是异步 Fiber 激活，顶层 `ctx.get('infoStore')` 抢时机拿不到；详见 v1.8.0 hotfix + `guide/mainline/decisions.md` D-AGENT-22（Cordis DI 边界：顶层禁用 Service Locator 抢时机模式，依赖解析必须走 plugin inject）。R26 smoke 38 用例（CA1~CA12）覆盖基本 assembly / 格式化 / budget / per-fact 截断 / Top-K / 空数据 / subject 过滤 / type 过滤 / budgetHit flag / disabled 模式 / 排序。**Phase 6.B MemoryCache 已实现**：`ContextAssembler` 局部缓存 `MemoryStore.queryFacts()` 原始结果，默认 TTL 300000ms，规范化完整 query key，`memory_changed` 全量失效，in-flight Promise 合并，generation 防迟到回填；`ORCA_MEMORY_CONTEXT_CACHE_ENABLED` / `ORCA_MEMORY_CONTEXT_CACHE_TTL_MS` 可配置。**未修改** AttentionEngine / DecisionEngine / WorldState / MemoryStore 事实语义。**380/380 smoke PASS（Phase 5.4.B 342 + Phase 6.A 38 + Phase 6.B 专项 11）**。
 
 - **Phase 6.B（2026-09-06）**：CEO Context Integration——`src/plugins/agent.ts`：在 feishu/message + dashboard/message 两个入口处接入 `ctx.contextAssembler`，在 `persona + archive.context` 之后追加【长期记忆】区块。CEO context 构造路径（已确认在 `src/plugins/agent.ts` 第 109 行）：`personaPrompt() + archive.context + memoryContext`，其中 `memoryContext` = `ctx.contextAssembler.assemble(userInput, worldState)` 的 memoryFacts 格式化字符串拼接。`agent.inject` 扩展为 `['feishu', 'llm', 'sessions', 'infoAgents', 'infoStore', 'eventBus', 'worldState', 'contextAssembler']`。Memory disabled 或 contextAssembler 不可用时 graceful degradation：memoryContext 为空字符串，不影响主流程（CE3/CE4）。infoRecords 注入（R2）完全保留，向后兼容（CE5）。WorldState snapshot 通过 `ctx.worldState.getState()` 透传到 `assemble()`（CE9）。R27 smoke 29 用例（CE1~CE9）覆盖 assemble 格式化 / 空 facts / disabled / infoRecords 兼容 / summary 分层 / CEO prompt 格式 / confidence 排序 / worldState 透传。**未修改**：AttentionEngine / DecisionEngine / MemoryStore 核心语义 / 其他 Agent 行为。**409/409 smoke PASS（Phase 5.4.B 342 + Phase 6.A 38 + Phase 6.B 29）**。
 
@@ -303,7 +304,7 @@ OLLAMA_LM_MODEL=qwythos:latest
 
 - **Phase 6.C.3（2026-09-06）**：MemoryUsageTracker 实现。`src/services/memoryUsageTracker.ts`：**新增** —— `createMemoryUsageTracker(config)` 返回 `MemoryUsageTracker` 接口；in-memory ring buffer（默认容量 100，可配置）；`record(record: MemoryUsageRecord)` 和 `getRecords()` API；`enabled=false` 时零开销。`src/services/contextAssembler.ts`：新增可选参数 `memoryUsageTracker?: MemoryUsageTracker`；`assemble()` 成功后记录 `MemoryUsageRecord`（**隐私保护：query 只记录长度，不记录内容**）。`MemoryUsageRecord`：timestamp / queryLength / returnedFactIds / conflictFilteredIds / semanticConflictCount / charsUsed / budgetHit / scoringPreset / semanticDetectionEnabled。**不写 JSONL / 不持久化 / 不进入 MemoryStore / 不产生 mutation**。U1~U10 smoke 31 用例。**485/485 smoke PASS（新增 31 + 之前 454）**。
 
-- **Phase 6.C Closeout（2026-09-06）**：完整 Phase 6.C（6.C.1 + 6.C.2 + 6.C.3）正式完成。**485/485 smoke PASS；E1-E9 evaluation 77/81（4 项为设计约束）；无 P0/P1 问题。** D-AGENT-21 §21-07 新增 Phase 6.C implementation closeout，记录已验证 invariant / known limitations / architecture boundary。详见 `guide/decisions.md` D-AGENT-21 §21-07。
+- **Phase 6.C Closeout（2026-09-06）**：完整 Phase 6.C（6.C.1 + 6.C.2 + 6.C.3）正式完成。**485/485 smoke PASS；E1-E9 evaluation 77/81（4 项为设计约束）；无 P0/P1 问题。** D-AGENT-21 §21-07 新增 Phase 6.C implementation closeout，记录已验证 invariant / known limitations / architecture boundary。详见 `guide/mainline/decisions.md` D-AGENT-21 §21-07。
 
 - **Phase 7.1A（GPT Review Phase 7.0）**：WorldState 架构重构——RuntimeAdapter 统一接口 + EventBus 唯一状态入口 + Scheduler 收敛为纯 Time Producer。**GPT Review 核心修正**：否决 `WorldStateExtensionAdapter.poll() → applyUpdate()` 模式；保持 EventBus 是唯一状态来源；WorldState 必须始终是 Pure Reducer + Snapshot。
 
@@ -615,13 +616,13 @@ Memory → Attention（唯一路径）：
 - 因此无法在 active facts 中保留"同 subject+type + 不同 source 两个 facts"
 - L2/L3 逻辑正确，依赖 MemoryStore 未来支持方可覆盖上述场景
 
-- **v1.8.0 hotfix（2026-09-08）**：ContextAssembler 插件激活顺序修复。**根因**：Cordis v4 `ctx.plugin()` 是**异步 Fiber 激活**——顶层 `ctx.plugin(infoAgents, config)` 紧跟 `ctx.get('infoStore')` 时，infoStore 仍是 undefined（fiber 还没跑完），ContextAssembler 永远跳过 → `agent.inject['contextAssembler']` 缺失 → agent INACTIVE → `ctx.on('feishu/message', ...)` 从未注册 → 飞书不回。**修复**：新建独立 plugin `src/plugins/context-assembler-provider.ts`，`inject=['memory','infoStore']`，plugin 体内同步 `ctx.provide('contextAssembler', ...)`，依赖由 Cordis DI 在 fiber 激活时保证就绪；同时补 index.ts L195/L198/L201 三处 plugin 调用漏传 `config`（v0.6.4 漏传 bug，并行 fix）。**架构边界冻结（详见 `guide/decisions.md` D-AGENT-22）**：顶层禁用 `ctx.get()` 抢 Service Locator 模式，依赖解析必须走 plugin inject。`tsc --noEmit` 通过；dist 启动日志确认 `Phase 6.A ContextAssembler 已启用`。**AGENT.md 已同步**。
+- **v1.8.0 hotfix（2026-09-08）**：ContextAssembler 插件激活顺序修复。**根因**：Cordis v4 `ctx.plugin()` 是**异步 Fiber 激活**——顶层 `ctx.plugin(infoAgents, config)` 紧跟 `ctx.get('infoStore')` 时，infoStore 仍是 undefined（fiber 还没跑完），ContextAssembler 永远跳过 → `agent.inject['contextAssembler']` 缺失 → agent INACTIVE → `ctx.on('feishu/message', ...)` 从未注册 → 飞书不回。**修复**：新建独立 plugin `src/plugins/context-assembler-provider.ts`，`inject=['memory','infoStore']`，plugin 体内同步 `ctx.provide('contextAssembler', ...)`，依赖由 Cordis DI 在 fiber 激活时保证就绪；同时补 index.ts L195/L198/L201 三处 plugin 调用漏传 `config`（v0.6.4 漏传 bug，并行 fix）。**架构边界冻结（详见 `guide/mainline/decisions.md` D-AGENT-22）**：顶层禁用 `ctx.get()` 抢 Service Locator 模式，依赖解析必须走 plugin inject。`tsc --noEmit` 通过；dist 启动日志确认 `Phase 6.A ContextAssembler 已启用`。**AGENT.md 已同步**。
 
 ### 8.2 待办（TODO.md）
-- **D-REACT-01（2026-10-12，基础阶段已落地）**：采用受控技能发现与有限 ReAct：SkillCatalog 检索闭集技能 → SkillLoader 按需读受控说明 → 选择固定原子 Action → bounded loop 根据 ActionResult 继续/结束。已落地 JSON/`/act` 意图校验、4 轮/2 分钟/同 Action 2 次预算；写操作确认仍未开放。详细路径见 `guide/decisions.md` D-REACT-01 和 `TODO.md`。
-- **D-WIN-01（2026-10-08，只读适配器已落地）**：Windows-MCP 只读桌面观察接入。Orca 通过受保护 Streamable HTTP 连接，固定开放 Screenshot / Snapshot / DisplayInventory / ControlStatus，系统命令、文件、注册表、进程和键鼠工具均禁用；默认关闭，live endpoint 需用户环境验证。详细规格见 `skills/windows-mcp/SKILL.md` 与 `guide/decisions.md` D-WIN-01。
-- **D-ORG-01（2026-10-08，基础阶段已落地）**：Memory 与技能按“领域 / 子领域 / 功能”浏览检索；SkillCatalog 与 MemoryFact 分类过滤已实现，旧 Memory 兼容 `uncategorized`，不改变 Memory identity/mutation authority 或 ActionExecutor 边界。详细方法与验收标准见 `guide/decisions.md` D-ORG-01 和 `TODO.md`。
-- **Phase 6 设计稿（2026-08-27）**：Memory-aware CEO Context——`guide/orca-memory-consumption-design.md` §12 + D-AGENT-20。CEO Context 四元组：input / worldState / info / memory；R3 层注入 memoryFacts，按 subject 匹配 → type 过滤 → 全局查询三优先级；Top-K=10，字符限制每条 ≤ 80 / R3 总计 ≤ 500；Token 预算 500 token 固定配额。**Phase 6.A（ContextAssembler）已实现（见 Phase 6.A 条目）**。**Phase 6.B：MemoryCache（TTL 5 分钟，`memory_changed` 事件失效）未实现**。
+- **D-REACT-01（2026-10-12，基础阶段已落地）**：采用受控技能发现与有限 ReAct：SkillCatalog 检索闭集技能 → SkillLoader 按需读受控说明 → 选择固定原子 Action → bounded loop 根据 ActionResult 继续/结束。已落地 JSON/`/act` 意图校验、4 轮/2 分钟/同 Action 2 次预算；写操作确认仍未开放。详细路径见 `guide/mainline/decisions.md` D-REACT-01 和 `TODO.md`。
+- **D-WIN-01（2026-10-08，只读适配器已落地）**：Windows-MCP 只读桌面观察接入。Orca 通过受保护 Streamable HTTP 连接，固定开放 Screenshot / Snapshot / DisplayInventory / ControlStatus，系统命令、文件、注册表、进程和键鼠工具均禁用；默认关闭，live endpoint 需用户环境验证。详细规格见 `modules/skills/windows-mcp/SKILL.md` 与 `guide/mainline/decisions.md` D-WIN-01。
+- **D-ORG-01（2026-10-08，基础阶段已落地）**：Memory 与技能按“领域 / 子领域 / 功能”浏览检索；SkillCatalog 与 MemoryFact 分类过滤已实现，旧 Memory 兼容 `uncategorized`，不改变 Memory identity/mutation authority 或 ActionExecutor 边界。详细方法与验收标准见 `guide/mainline/decisions.md` D-ORG-01 和 `TODO.md`。
+- **Phase 6 设计稿（2026-08-27）**：Memory-aware CEO Context——`guide/branch/memory/orca-memory-consumption-design.md` §12 + D-AGENT-20。CEO Context 四元组：input / worldState / info / memory；R3 层注入 memoryFacts，按 subject 匹配 → type 过滤 → 全局查询三优先级；Top-K=10，字符限制每条 ≤ 80 / R3 总计 ≤ 500；Token 预算 500 token 固定配额。**Phase 6.A（ContextAssembler）已实现（见 Phase 6.A 条目）**。**Phase 6.B：MemoryCache（TTL 5 分钟，`memory_changed` 事件失效）未实现**。
 - **Phase 4.F**：ActionPlan 拆分（payload / channel / target）；真实 act handler（最小权限 + 白名单校验）；支持 bark / 邮件等其他通知渠道（NotifyHandler 按 event.source 分支扩展）；urgency=2 推送门控
 - 迁移 search_web / capture_screenshot / analyze_image 为 InfoAgent（Pull）
 - 会话持久化（jsonl）；独立飞书 bot 的 app_id 路由（远期）
@@ -647,7 +648,7 @@ Memory → Attention（唯一路径）：
 - **MemoryStore 是 LongMemory 的唯一 mutation authority（Phase 5.0）**：Reflection 永远不直接修改 JSONL 或 in-memory LongMemoryFact 对象；所有写必须经过 MemoryStore API。`upsertFact` identity = (type, subject)，同 identity 原地更新保持原 id。`forgetFact` **owned by MemoryStore**：forget operation 是 MemoryStore 内部编排，marker 创建与 fact purge 在 MemoryStore 操作内按固定顺序完成（JSONL 非数据库 transaction；写入顺序已尽量减少不一致窗口）。
 - **ForgetMarker fingerprint salt 必须稳定**：`ORCA_MEMORY_SALT` 必须跨进程重启保持不变；随机 salt 导致 restart 后 fingerprint 不一致，ForgetMarker 无法 suppress 新事实。
 - **AuditEvent 不保存 prevValue / newValue（v1.1）**：仅通过 `changedFields[]` 表达字段变化；`forgotten` kind 的 `changedFields = undefined`。
-- **memory.remember / memory.forget ActionHandler**：Phase 5.2 才实现；当前 `createRememberHandler` 写的是 `infoStore`（Phase 4.B），与 D-AGENT-16-03 四态 decision 的 remember_only 存在历史冲突（见 `guide/orca-memory-design.md` v1.1 §10.2-A），Phase 5.0 不修改现有 handler。
+- **memory.remember / memory.forget ActionHandler**：Phase 5.2 才实现；当前 `createRememberHandler` 写的是 `infoStore`（Phase 4.B），与 D-AGENT-16-03 四态 decision 的 remember_only 存在历史冲突（见 `guide/branch/memory/orca-memory-design.md` v1.1 §10.2-A），Phase 5.0 不修改现有 handler。
 
 ---
 
@@ -656,14 +657,16 @@ Memory → Attention（唯一路径）：
 | 文档 | 内容 | 何时读 |
 |------|------|--------|
 | **本文档 AGENT.md** | 当前状态全貌 | 每次会话必读 |
-| `guide/memory-pack.md` | 设计哲学（早期 PTE 架构，已随 Python 版过时，保留作历史） | 理解历史动机时 |
-| `guide/decisions.md` | D-* 架构决议（D-VER 版本规则仍有效；D-AGENT-* InfoAgent 决议） | 改架构/加机制前必读 |
-| `guide/orca-cordis-migration-plan.md` | Cordis 迁移方案（v1.0 定稿） | 做迁移工作时 |
-| `guide/orca-info-agent-framework.md` | InfoAgent 框架设计（v0.2，CEO-员工-档案室，D-AGENT-01~12） | 接信息源/改 agents 时 |
-| `guide/orca-iphone-channel.md` | iPhone 数据通道调研（三通道/D-AGENT-13） | 接手机数据时 |
+| `guide/README.md` | guide/ 分类导航（vision/mainline/branch） | 找具体设计文档时 |
+| `guide/mainline/orca-phases.md` | **主线阶段清单（Phase 1–9）** | 了解主线进度与下一步时 |
+| `guide/vision/orca-final-target.md` | Orca 设计愿景与最终目标 | 理解长期方向时 |
+| `guide/mainline/decisions.md` | D-* 架构决议（D-VER 版本规则仍有效；D-AGENT-* InfoAgent 决议） | 改架构/加机制前必读 |
+| `guide/mainline/orca-final-runtime-architecture.md` | 最终运行时边界 | 改 Runtime 链路时 |
+| `guide/branch/info-agent/orca-info-agent-framework.md` | InfoAgent 框架设计（v0.2，CEO-员工-档案室，D-AGENT-01~12；核心抽象已实现） | 接信息源/改 agents 时 |
+| `guide/branch/info-agent/orca-iphone-channel.md` | iPhone 数据通道调研（三通道/D-AGENT-13） | 接手机数据时 |
 | `dev-log.md` | 版本历史 v1.0→v0.6.0+Phase 3 | 查"为什么这么改"时 |
 | `README.md` | 对外概述（当前主线 app-cordis） | 对外介绍时 |
-| `TODO.md` | 待办清单 | 规划下一步时 |
+| `TODO.md` | 待办清单（主线 Phase 9 + 支线 T1-T8 优先级） | 规划下一步时 |
 
 深读优先级（改代码前）：`app-cordis/src/index.ts` → `src/config.ts` → `src/context.ts` → 对应 plugin/service。
 
@@ -684,4 +687,4 @@ Memory → Attention（唯一路径）：
 
 ---
 
-*维护者：ka。本文档与代码同步于 **app-cordis v0.8.0 + Phase 8.B（2026-11-14）**；设计稿 **Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/orca-memory-quality-design.md（2026-09-08）**。*
+*维护者：ka。本文档与代码同步于 **app-cordis v0.8.3 + Phase 8.B（2026-11-14）**；设计稿 **Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/branch/memory/orca-memory-quality-design.md（2026-09-08）**。*

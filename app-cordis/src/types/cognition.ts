@@ -95,6 +95,9 @@ export interface CognitiveSchedulerService {
    * Scheduler 内部维护队列，不修改 AttentionItem。
    */
   enqueue(attention: AttentionItem): void
+  enqueueContinuation(request: CognitiveRequest): void
+  requeue(request: CognitiveRequest): void
+  preemptActive(): boolean
 
   /**
    * 当前 pending 队列中的 AttentionItem 数量（测试/监控用）。

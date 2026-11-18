@@ -1,5 +1,5 @@
 /**
- * 信息获取框架核心抽象（对应 guide/orca-info-agent-framework.md §3）。
+ * 信息获取框架核心抽象（对应 guide/branch/info-agent/orca-info-agent-framework.md §3）。
  * CEO-员工-档案室模型：Orca=CEO，InfoAgent=员工，InfoRecordStore=档案室。
  */
 

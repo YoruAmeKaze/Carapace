@@ -23,6 +23,7 @@
  * - 等待 Scheduler 实现自动 defer——当前阶段直接拒绝
  */
 
+import { getInitialState } from './worldState.js'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ChatMessage } from './llm.js'
@@ -137,21 +138,34 @@ export function createCognitionCore(ctx: Context) {
   const MAX_CONVERSATION_DURATION_MS = 30 * 60 * 1000
   const controllers = new Map<string, AbortController>()
   const interrupted = new Set<string>()
+  const preempted = new Set<string>()
   const continuationStartedAt = new Map<string, number>()
-  const pendingRequests = new Map<string, CognitiveRequest>()
+  const pendingRequests: CognitiveRequest[] = []
+  const staleRetries = new Map<string, number>()
+  const continuedMessages = new Set<string>()
+  const receivedRequests = new Set<string>()
   const requestOwners = new Map<string, string>()
   const ownerGenerations = new Map<string, number>()
   const ownsRequest = (channelKey: string, request: CognitiveRequest): boolean =>
     requestOwners.get(channelKey) === request.id && ownerGenerations.get(channelKey) === (request.generation ?? ownerGenerations.get(channelKey)) && !interrupted.has(channelKey)
 
-  const cancelChannel = (channelSessionId?: string, reason = 'new-user-message') => {
-    if (!channelSessionId) return
-    const controller = controllers.get(channelSessionId)
-    if (controller) controller.abort(reason)
-    interrupted.add(channelSessionId)
+  ctx.on('feishu/message', (message: { sessionId?: string; chatId?: string }) => {
+    const channel = `feishu:${message.chatId || message.sessionId || ''}`
+    if (controllers.has(channel)) interrupted.add(channel)
+  })
+  ctx.on('dashboard/message', (message: { sessionId?: string }) => {
+    const channel = message.sessionId ? `dashboard:${message.sessionId}` : 'dashboard:default'
+    if (controllers.has(channel)) interrupted.add(channel)
+  })
+  const scheduler = () => ctx.get('cognitiveScheduler') as (typeof ctx.cognitiveScheduler & {
+    enqueueContinuation?: (request: CognitiveRequest) => void
+    requeue?: (request: CognitiveRequest) => void
+  }) | undefined
+  const drainPending = () => {
+    if (activeSession !== null) return
+    const next = pendingRequests.shift()
+    if (next) void processRequest(next)
   }
-  ctx.on('feishu/message', (message: { sessionId?: string; chatId?: string }) => cancelChannel(`feishu:${message.chatId || message.sessionId || ''}`))
-  ctx.on('dashboard/message', (message: { sessionId?: string }) => cancelChannel(message.sessionId ? `dashboard:${message.sessionId}` : 'dashboard:default'))
 
   ctx.on('orca/cognition-sent', (output: CognitionOutput, result: { ok: boolean; status?: string }) => {
     if (!result.ok || output.outputType !== 'text/reply') return
@@ -172,19 +186,26 @@ export function createCognitionCore(ctx: Context) {
       continuationStartedAt.delete(output.channelSessionId ?? '')
       return
     }
+    if (continuedMessages.has(output.messageId)) return
+    continuedMessages.add(output.messageId)
+    if (continuedMessages.size > 512) continuedMessages.delete(continuedMessages.values().next().value!)
     const attention = {
       id: randomUUID(), ruleId: 'conversation-continuation', priority: 'normal' as const,
       reason: '上一条消息已成功发送。请根据最新同会话上下文生成下一条完整消息。',
       action: 'no_action' as const, eventId: output.messageId, source: 'orca',
       sessionId: output.channelSessionId, chatId: output.chatId,
       dashboardMessageId: output.dashboardMessageId, evaluatedAt: Date.now(),
+      stateSnapshot: structuredClone(ctx.get('worldState')?.getState() ?? getInitialState()),
     }
-    ctx.emit('orca/cognition-request', {
+    const request: CognitiveRequest = {
       id: randomUUID(), attentions: [attention], createdAt: Date.now(),
       trigger: 'conversation continuation after successful send', sessionId: output.channelSessionId,
       conversationTurnId: output.conversationTurnId, sequence: output.sequence + 1,
       continuationCount: output.sequence,
-    })
+    }
+    const target = scheduler()
+    if (target?.enqueueContinuation) target.enqueueContinuation(request)
+    else ctx.emit('orca/cognition-request', request)
   })
 
   /**
@@ -207,20 +228,12 @@ export function createCognitionCore(ctx: Context) {
         continuationStartedAt.delete(requestChannel)
         deferWokenIntentions()
         ctx.emit('cognition/failed', request.id, 'expired')
+        drainPending()
         return
       }
     }
     if (activeSession !== null) {
-      if (activeSession.attentions[0]?.sessionId === requestChannel) cancelChannel(requestChannel, 'new-request')
-      const displaced = pendingRequests.get(requestChannel)
-      if (displaced) {
-        const store = ctx.get('intentionStore') as IntentionStore | undefined
-        for (const id of intentionIds(displaced)) {
-          try { store?.defer(id, Date.now() + 60_000) }
-          catch (error) { ctx.logger.warn('[cognition-core] intention deferral failed: %s', error instanceof Error ? error.message : String(error)) }
-        }
-      }
-      pendingRequests.set(requestChannel, request)
+      pendingRequests.push(request)
       ctx.logger.info('[cognition-core] cognition queued: request=%s channel=%s', request.id, requestChannel)
       return
     }
@@ -259,6 +272,32 @@ export function createCognitionCore(ctx: Context) {
     interrupted.delete(channelKey)
     const controller = new AbortController()
     controllers.set(channelKey, controller)
+    const retryKey = request.attentions.map((attention) => attention.id).sort().join('|')
+    const markCancelled = (completed = false) => {
+      if (session.status !== 'running') return
+      const attempts = staleRetries.get(retryKey) ?? 0
+      let requeued = false
+      if ((!controller.signal.aborted || preempted.has(sessionId)) && attempts < 3 && request.sequence === undefined) {
+        staleRetries.set(retryKey, attempts + 1)
+        try {
+          const target = scheduler()
+          if (target?.requeue) {
+            target.requeue(request)
+            requeued = true
+          }
+        } catch (error) {
+          ctx.logger.warn('[cognition-core] requeue failed: %s', error instanceof Error ? error.message : String(error))
+        }
+      }
+      preempted.delete(sessionId)
+      if (!requeued) { staleRetries.delete(retryKey); deferWokenIntentions() }
+      session.status = 'failed'
+      session.endedAt = Date.now()
+      if (activeSession?.id === sessionId) activeSession = null
+      if (!completed) ctx.emit('cognition/failed', sessionId, 'cancelled')
+    }
+    ctx.emit('cognition/started', sessionId, request.id)
+    try {
     const taskState = ctx.get('taskState') as { getOrCreate(conversationId: string, goal: string): { taskId: string } } | undefined
     if (!request.taskId) taskState?.getOrCreate('orca-main', session.attentions.map((attention) => attention.reason).join(' ').slice(0, 500))
     const currentTask = taskService?.getActive?.(request.conversationId ?? 'orca-main')
@@ -293,17 +332,6 @@ export function createCognitionCore(ctx: Context) {
       }
     }
 
-    // 取消/抢占必须完整结束 Cognition 生命周期，否则 Scheduler 仍会认为
-    // 旧 session 正在运行。该闭包只允许当前 session 清理自己的状态。
-    const markCancelled = () => {
-      if (session.status !== 'running') return
-      deferWokenIntentions()
-      session.status = 'failed'
-      session.endedAt = Date.now()
-      if (activeSession?.id === sessionId) activeSession = null
-      ctx.emit('cognition/failed', sessionId, 'cancelled')
-    }
-
     // 创建 WorkingMemory（Phase B 极简版）
     const workingMemory: WorkingMemory = {
       version: workingMemoryVersion,
@@ -316,7 +344,6 @@ export function createCognitionCore(ctx: Context) {
     }
 
     // 发 cognition/started
-    ctx.emit('cognition/started', sessionId, request.id)
     ctx.logger.info('[cognition-core] cognition started: session=%s request=%s channelSession=%s attentions=%d',
       sessionId, request.id, request.sessionId ?? '(none)', request.attentions.length)
 
@@ -325,7 +352,6 @@ export function createCognitionCore(ctx: Context) {
 
     // 调用 LLM
     const durationMs = Date.now() - startedAt
-    try {
       const llm = (ctx as { llm?: { chat(messages: ChatMessage[], signal?: AbortSignal): Promise<string> } }).llm
       if (!llm?.chat) {
         throw new Error('llm service not available')
@@ -421,6 +447,13 @@ export function createCognitionCore(ctx: Context) {
         durationMs: Date.now() - startedAt,
       }
 
+      if (activeSession?.id === sessionId) activeSession = null
+      ctx.emit('cognition/completed', sessionId, result)
+      if (!contextCurrent() || !ownsRequest(channelKey, request)) {
+        markCancelled(true)
+        return
+      }
+      staleRetries.delete(retryKey)
       const intentionStore = ctx.get('intentionStore') as IntentionStore | undefined
       if (intentionStore) {
         const candidate = intent?.action === 'defer' ? intent.arguments : undefined
@@ -464,14 +497,6 @@ export function createCognitionCore(ctx: Context) {
         }
       }
 
-      // 更新 session 状态
-      session.status = 'completed'
-      session.endedAt = Date.now()
-      // 先释放 cognition slot，再通知 Scheduler；否则 Scheduler 的 pending
-      // request 会在本函数 finally 之前被 activeSession 误拒绝。
-      activeSession = null
-
-      ctx.emit('cognition/completed', sessionId, result)
       if (!contextCurrent() || !ownsRequest(channelKey, request)) return
       ctx.emit('orca/cognition-output', {
         workingMemoryVersion,
@@ -492,6 +517,8 @@ export function createCognitionCore(ctx: Context) {
         dashboardMessageId: session.attentions[0]?.dashboardMessageId,
         channelSessionId: request.sessionId ?? session.attentions[0]?.sessionId,
       } satisfies CognitionOutput)
+      session.status = 'completed'
+      session.endedAt = Date.now()
       ctx.logger.info('[cognition-core] cognition completed: session=%s request=%s channelSession=%s output=%s',
         sessionId, request.id, request.sessionId ?? '(none)', output.slice(0, 80))
 
@@ -541,11 +568,7 @@ export function createCognitionCore(ctx: Context) {
       // Scheduler 可能在 completed/failed 事件里同步启动下一 session；
       // 旧请求不能覆盖新 session 的 active slot。
       if (activeSession?.id === sessionId) activeSession = null
-      const pending = pendingRequests.get(channelKey)
-      if (pending && activeSession === null) {
-        pendingRequests.delete(channelKey)
-        void processRequest(pending)
-      }
+      drainPending()
       // WorkingMemory 丢弃（ephemeral，不持久化）
     }
   }
@@ -711,9 +734,16 @@ Action 输出
   }
 
   return {
-    /**
-     * 获取当前活跃 session（测试/监控用）
-     */
+    preempt(sessionId: string): boolean {
+      if (activeSession?.id !== sessionId) return false
+      const channel = activeSession.attentions[0]?.sessionId ?? 'runtime'
+      const controller = controllers.get(channel)
+      if (!controller) return false
+      preempted.add(sessionId)
+      interrupted.add(channel)
+      controller.abort('scheduler-preemption')
+      return true
+    },
     getActiveSession(): CognitionSession | null {
       return activeSession
     },
@@ -727,8 +757,9 @@ Action 输出
      * 内部事件处理器：订阅 'orca/cognition-request'
      */
     onCognitionRequest(request: CognitiveRequest): void {
-      // Phase B 策略：直接 process，不 queue
-      // 后续 phase 会改这里实现 defer/priority
+      if (receivedRequests.has(request.id)) return
+      receivedRequests.add(request.id)
+      if (receivedRequests.size > 512) receivedRequests.delete(receivedRequests.values().next().value!)
       void processRequest(structuredClone(request))
     },
   }
