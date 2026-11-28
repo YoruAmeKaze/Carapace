@@ -44,9 +44,13 @@ function tick() { return new Promise(r => setImmediate(r)) }
     ],
   })
   const env = normalizeQQEvent(event, 'im.qq', '20001')
+  check('N1. OneBot protocol provider identity trusted', env?.trustedSender === true)
   check('N1. @自己识别', env?.metadata?.mentionedMe === true)
   check('N1. 附件归一化', env?.metadata?.attachments?.[0]?.kind === 'image')
   check('N1. 群会话映射', env?.conversationId === '50002' && env?.metadata?.isGroup === true)
+  check('N1. 丢弃非数组消息', normalizeQQEvent({ ...event, message: 'bad' }, 'im.qq') === null)
+  const mixed = normalizeQQEvent({ ...event, message: [null, { type: 'text', data: null }, { type: 'text', data: { text: 'valid' } }] }, 'im.qq')
+  check('N1. 坏消息段不影响其他消息段', mixed?.content === 'valid')
 }
 
 /**
@@ -89,6 +93,7 @@ function makeOneBotEvent(type, overrides = {}) {
   // 模拟 OneBot event 推送
   const env = {
     messageId: '12345',
+    trustedSender: true,
     source: 'im.qq',
     direction: 'in',
     senderId: '10001',
@@ -112,7 +117,7 @@ function makeOneBotEvent(type, overrides = {}) {
   check('Q3. 私聊 isGroup=false', envelopes[0]?.metadata?.isGroup === false)
   check('Q4. direction=in', envelopes[0]?.direction === 'in')
   check('Q1. content 保留', envelopes[0]?.content === 'hello')
-}
+  check('Q2. OneBot envelope trustedSender', envelopes[0]?.trustedSender === true)
 
 // ── Q3：群聊事件 ────────────────────────────────────────────────────────
 {
@@ -131,6 +136,7 @@ function makeOneBotEvent(type, overrides = {}) {
     timestamp: Date.now(),
     content: '群消息',
     metadata: { senderName: 'GroupUser', isGroup: true },
+    trustedSender: false,
   })
 
   adapter.stop()
@@ -226,6 +232,26 @@ function makeOneBotEvent(type, overrides = {}) {
 
   await tick()
   await tick()
+  const postBatch = async events => {
+    const response = await fetch('http://127.0.0.1:19997/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(events) })
+    if (!response.ok) throw new Error(`QQ mock POST failed: ${response.status}`)
+  }
+  const first = makeOneBotEvent('message', { message_type: 'group', group_id: 100, message_id: 30000 })
+  const other = { ...first, group_id: 101 }
+  await postBatch([first, first, other])
+  await tick()
+  check('H2. 不同群的同一消息号不冲突且同群去重', events.filter(e => e.data.envelope.messageId === '30000').length === 2)
+  for (let offset = 0; offset < 2001; offset += 100) {
+    await postBatch(Array.from({ length: Math.min(100, 2001 - offset) }, (_, i) => ({ ...first, message_id: 40000 + offset + i })))
+  }
+  await tick()
+  const count = events.length
+  await postBatch([{ ...first, message_id: 42000 }])
+  await tick()
+  check('H2. 容量内的近期消息保持去重', events.length === count)
+  await postBatch([{ ...first, message_id: 40000 }])
+  await tick()
+  check('H2. 超出容量时淘汰最早的消息', events.length === count + 1)
   adapter.stop()
 
   check('H2. HTTP POST 后 EventBus 收到事件', events.length >= 1)
@@ -349,4 +375,5 @@ if (failed > 0) {
   console.log('FAILED:')
   results.filter(r => !r.ok).forEach(r => console.log(`  ${r.name}`))
   process.exit(1)
+}
 }

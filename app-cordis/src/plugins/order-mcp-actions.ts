@@ -4,10 +4,12 @@ import { createOrderActionHandlers, createOrderMcpService } from '../services/or
 import type { ActionExecutorService } from '../types/action.js'
 import type { LocationService } from '../services/location.js'
 
-/** 两个独立官方 MCP 服务的只读 ActionHandler 装配；不注册任何写工具。 */
+/** 默认装配只读 ActionHandler；订单取消需按供应商显式启用。 */
 export function orderMcpActions(ctx: Context, config: OrcaConfig) {
   const location = ctx.get('location') as LocationService | undefined
   const service = createOrderMcpService(config.orderMcp, ctx.logger, location)
+  const allowLuckinCancel = !config.dryRun && process.env.ORCA_LUCKIN_CANCEL_ENABLED === '1'
+  const allowMcdCancel = !config.dryRun && process.env.ORCA_MCD_CANCEL_ENABLED === '1'
   ctx.provide('orderMcp', service)
   let disposed = false
 
@@ -20,6 +22,16 @@ export function orderMcpActions(ctx: Context, config: OrcaConfig) {
     }
     for (const handler of createOrderActionHandlers({ service, logger: ctx.logger })) {
       executor.registry.register(handler)
+    }
+    if (allowLuckinCancel) {
+      const cancellation = service.luckinCancellationHandler()
+      if (cancellation) executor.registry.register(cancellation)
+      else ctx.logger.warn('[order-mcp] 瑞幸取消工具不可用，未注册取消 Action')
+    }
+    if (allowMcdCancel) {
+      const cancellation = service.mcdCancellationHandler()
+      if (cancellation) executor.registry.register(cancellation)
+      else ctx.logger.warn('[order-mcp] 麦当劳取消工具不可用，未注册取消 Action')
     }
     ctx.logger.info('[order-mcp] 只读 Action 已注册，%d 项', service.availableActions().length)
   }).catch((err: unknown) => {

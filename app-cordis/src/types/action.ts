@@ -77,6 +77,14 @@ export interface ActionPlan {
 export interface ActionHandler {
   /** 该 handler 处理的 action（一个 handler 一个 action） */
   action: ActionName
+  /** Runtime-enforced approval; never inferred from model output. */
+  requiresConfirmation?: boolean
+  /** Prepare a read-only preview and bind its exact execution to the approval. */
+  prepareConfirmation?(input: ActionExecution, identity: Readonly<import('../services/channelIdentity.js').ChannelIdentity>): Promise<{
+    summary: string
+    expiresAt: number
+    execute(): Promise<ActionResult>
+  }>
   /** 可选的模型可见说明；未声明的内部 handler 不会作为可调用能力暴露给模型。 */
   llmDescription?: string
   /**

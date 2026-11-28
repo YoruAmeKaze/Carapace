@@ -34,7 +34,10 @@ export function createCampusNoticesAgent(manager: StdioMcpClientManager, store: 
       const started = Date.now()
       const input = req.input as { limit?: unknown; includeContent?: unknown }
       if (!input || typeof input !== 'object' || (input.limit !== undefined && (!Number.isInteger(input.limit) || Number(input.limit) < 1 || Number(input.limit) > 10)) || (input.includeContent !== undefined && typeof input.includeContent !== 'boolean')) return { ok: false, error: { code: 'BAD_INPUT', message: 'Invalid campus notice arguments', retryable: false } }
+      const cancelled = (): InfoResult => ({ ok: false, error: { code: 'CANCELLED', message: 'Campus notice fetch cancelled', retryable: true } })
+      if (deps.signal?.aborted) return cancelled()
       const response = await manager.callTool('campus', { name: 'campus_notices_fetch', arguments: { limit: input.limit ?? 5, includeContent: input.includeContent ?? false } })
+      if (deps.signal?.aborted) return cancelled()
       if (!response.ok) {
         let code = response.error.code
         try { const body = JSON.parse(response.error.message) as { code?: unknown }; if (typeof body.code === 'string') code = body.code } catch {}
@@ -45,18 +48,24 @@ export function createCampusNoticesAgent(manager: StdioMcpClientManager, store: 
       try { data = parseData(JSON.parse(response.content.find(item => item.type === 'text')?.text ?? '')) }
       catch { return { ok: false, error: { code: 'BAD_OUTPUT', message: 'Invalid campus notice response', retryable: false } } }
       const write = async () => {
+        if (deps.signal?.aborted) return false
         const existing = (await store.query({ namespaces: ['campus'], types: ['notice'] })).filter(record => record.namespace === 'campus')
         for (const notice of data.notices) {
+          if (deps.signal?.aborted) return false
           const old = existing.find(record => (record.payload as Notice)?.url === notice.url)
           if (old && (notice.contentStatus !== 'success' || (old.payload as Notice).contentStatus === 'success')) continue
           const record = { id: randomUUID(), namespace: 'campus', type: 'notice', ts: Date.now(), source: 'cqupt-jwc', urgency: 0 as const, ttlDays: 30, payload: notice, ...(old ? { supersedes: old.id } : {}) }
           await store.append(record)
           existing.push(record)
         }
+        return !deps.signal?.aborted
       }
       const task = writes.then(write)
-      writes = task.catch(() => {})
-      try { await task } catch { deps.logger.warn('[campus] unable to persist notices') }
+      writes = task.then(() => {}, () => {})
+      try { if (!await task) return cancelled() } catch {
+        deps.logger.warn('[campus] unable to persist notices')
+        return { ok: false, error: { code: 'STORE_FAILED', message: 'Unable to persist campus notices', retryable: true } }
+      }
       return { ok: true, data, tookMs: Date.now() - started, source: 'cqupt-jwc' }
     },
   }

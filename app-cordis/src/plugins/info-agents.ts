@@ -4,6 +4,7 @@ import { InfoAgentRegistry } from '../agents/registry.js'
 import { InfoExecutor } from '../agents/executor.js'
 import { JsonlInfoRecordStore } from '../agents/store.js'
 import { foodLogAgent } from '../agents/builtins/food-log.js'
+import { createWeatherAgent, createWebSearchAgent } from '../agents/builtins/public-information.js'
 
 /**
  * 信息获取框架装配插件（§4，D-AGENT-01/02/09）：
@@ -22,6 +23,9 @@ export function infoAgents(ctx: Context, config: OrcaConfig) {
 
   // 内置信息源注册（闭集：LLM 只能从 registry.list() 选，不能发明 agent）
   registry.register(foodLogAgent)
+  if (process.env.ORCA_WEATHER_ENABLED === '1') registry.register(createWeatherAgent())
+  const serperKey = process.env.ORCA_SERPER_API_KEY?.trim()
+  if (serperKey) registry.register(createWebSearchAgent(serperKey))
 
   // Push 入口：InfoAgent 或外部通道通过事件写档
   ctx.on('info/record', (record) => {

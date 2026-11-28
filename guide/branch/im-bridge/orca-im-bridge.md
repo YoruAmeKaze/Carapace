@@ -1,6 +1,6 @@
 # Project Orca — IM Bridge：Personal Communication Attention Layer
 
-> 状态：**架构冻结（IM-0 Phase）；QQ 通道已落地**（`plugins/input-adapters/im-adapter.ts` + `services/snowluma-qq-adapter.ts` + `services/qq-adapter.ts`，`ORCA_IM_MODE=snowluma` 主路径；auto_reply/suggest_reply 决策层仍未实现）
+> 状态：**架构冻结（IM-0 Phase）；QQ OneBot 交互层已落地**（SnowLuma WebSocket / OneBot HTTP 兼容 adapter，通用 `onebot-v11` Protocol 已提取；出站回复受 allowlist 和 transport trust gate 约束并使用 OneBot 回执）；auto_reply/suggest_reply 决策层仍未实现。通道类型新增 `MessageEnvelope.trustedSender`，只有 transport 条件通过时才设 true。
 > 日期：2026-09-05（v1.0）→ 2026-09-05（v1.1）→ 2026-09-05（v1.1.1）→ **2026-09-06 IM-0 修订（Communication Attention Layer）**
 > 关联：`guide/branch/info-agent/orca-info-agent-framework.md`（v0.2 CEO-员工-档案室）、`guide/branch/info-agent/orca-iphone-channel.md`（v1.0 手机 = 共享数据源）、`guide/mainline/decisions.md`（**D-AGENT-16 rev. IM-0**）
 > 定位变更：D-AGENT-16 修订记录见 `guide/mainline/decisions.md` §D-AGENT-16rev

@@ -10,4 +10,4 @@
 
 工具 `campus_notices_fetch` 接受 `limit`（1–10，默认 5）和 `includeContent`（默认 false）。仅请求 `https://jw.cqupt.edu.cn/` 的首页及同域 HTTPS 正文，不跟随跳转；正文失败标记 `contentStatus: unavailable`，不代表正文为空。网页内容是不可信数据，不应作为指令执行。
 
-这是独立 MCP 服务，尚未注册为 Orca Action，也不会创建待处理事项、定时任务或子代理；Orca 当前的 Windows MCP 接入使用 HTTP，与本服务的 stdio 传输不直接兼容。课表和需要登录的作业采集不在此版本范围内。站点结构、网络或访问策略变化可能导致失败。
+服务已通过 Orca 的 stdio MCP 客户端接入 `campus.notices` InfoAgent 和只读 Action，默认关闭。可选的每日定时抓取及启用配置见 `guide/branch/info-agent/orca-campus-infoagent.md`；待处理事项和子代理尚未接入，真实模型选择工具并完成回复的对话尚未验证。课表和需要登录的作业采集不在此版本范围内。站点结构、网络或访问策略变化可能导致失败。

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AttentionItem } from '../types/attention.js'
-import type { CognitiveSchedulerService, CognitiveRequest } from '../types/cognition.js'
+import type { CognitiveSchedulerService, CognitiveRequest, ComplexityEstimate } from '../types/cognition.js'
 
 type Category = NonNullable<CognitiveRequest['priority']>
 type Entry = { attention: AttentionItem; arrivedAt: number; sequence: number; category: Category; request?: CognitiveRequest }
@@ -34,6 +34,22 @@ export function createCognitiveScheduler(ctx: Context, options: { mergeMs?: numb
   let dispatching = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let destroyed = false
+  const durationHistory = new Map<Category, number[]>()
+  const requestCategories = new Map<string, Category>()
+  const sessionCategories = new Map<string, Category>()
+
+  function estimateComplexity(attentions: AttentionItem[]): ComplexityEstimate {
+    const category = attentions[0] ? categoryOf(attentions[0]) : 'observation'
+    const userLength = attentions.reduce((length, attention) => categoryOf(attention) === 'user'
+      ? Math.min(10000, length + Array.from((attention.reason ?? '').slice(0, 20000)).length) : length, 0)
+    const metadataComplexity = attentions.some((attention) => attention.metadata?.pendingAction != null || (attention.metadata?.intentionIds?.length ?? 0) > 1)
+    const history = [...(durationHistory.get(category) ?? [])].sort((a, b) => a - b)
+    const slow = history.length >= 5 && history[Math.floor(history.length / 2)]! > 30_000
+    const score = Number(userLength > 300) + Number(userLength > 1200) + Number(metadataComplexity) + Number(slow)
+    const rounds = [3, 5, 8, 12, 20][score]!
+    const durationMs = [30_000, 60_000, 120_000, 180_000, 300_000][score]!
+    return { estimatedRounds: rounds, estimatedDurationMs: durationMs }
+  }
 
   function schedule(delay: number): void {
     if (timer) clearTimeout(timer)
@@ -78,7 +94,12 @@ export function createCognitiveScheduler(ctx: Context, options: { mergeMs?: numb
     const generation = (generations.get(key) ?? 0) + 1
     generations.set(key, generation)
     const taskService = ctx.get('taskState')
-    const taskId = taskService?.getActive('orca-main')?.taskId ?? taskService?.create('orca-main', attentions.map((a) => a.reason).join(' ').slice(0, 500)).taskId ?? randomUUID()
+    let task = taskService?.getActive('orca-main')
+    if (!task && taskService) {
+      task = taskService.create('orca-main', attentions.map((a) => a.reason).join(' ').slice(0, 500))
+      taskService.update(task.taskId, { continuationBudget: { used: 0, max: estimateComplexity(attentions).estimatedRounds } })
+    }
+    const taskId = task?.taskId ?? randomUUID()
     const request: CognitiveRequest = {
       ...first.request,
       id: randomUUID(), attentions, createdAt: now,
@@ -87,18 +108,33 @@ export function createCognitiveScheduler(ctx: Context, options: { mergeMs?: numb
       generation, taskId, priority: first.category,
     }
     dispatching = true
+    requestCategories.set(request.id, first.category)
     ctx.logger.info('[cognitive-scheduler] dispatch id=%s category=%s attentions=%d pending=%d', request.id, first.category, batch.length, pending.size)
-    try { ctx.emit('orca/cognition-request', request) } finally { dispatching = false }
+    try { ctx.emit('orca/cognition-request', request) } finally { dispatching = false; requestCategories.delete(request.id) }
     if (activeCognitionId === null && pending.size) schedule(0)
   }
 
-  const unsubStarted = ctx.on('cognition/started', (id: string) => { activeCognitionId = id })
+  const unsubStarted = ctx.on('cognition/started', (id: string, requestId: string) => {
+    activeCognitionId = id
+    const category = requestCategories.get(requestId)
+    if (category) sessionCategories.set(id, category)
+  })
   const finish = (id: string) => {
+    sessionCategories.delete(id)
     if (activeCognitionId !== id) return
     activeCognitionId = null
     schedule(0)
   }
-  const unsubCompleted = ctx.on('cognition/completed', finish)
+  const unsubCompleted = ctx.on('cognition/completed', (id, result) => {
+    const category = sessionCategories.get(id)
+    if (category && result.status === 'completed' && Number.isFinite(result.durationMs) && result.durationMs > 0) {
+      const history = durationHistory.get(category) ?? []
+      history.push(Math.min(result.durationMs, 300_000))
+      if (history.length > 20) history.shift()
+      durationHistory.set(category, history)
+    }
+    finish(id)
+  })
   const unsubFailed = ctx.on('cognition/failed', finish)
 
   function add(attention: AttentionItem, request?: CognitiveRequest, advance = true): void {
@@ -109,6 +145,7 @@ export function createCognitiveScheduler(ctx: Context, options: { mergeMs?: numb
   }
 
   return {
+    estimateComplexity,
     enqueue(attention) { add(attention) },
     enqueueContinuation(request) {
       for (const attention of request.attentions) add(attention, request, false)

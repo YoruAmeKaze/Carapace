@@ -1,4 +1,7 @@
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { serveDashboardAsset } from './dashboard-assets.js'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { trustChannelMessage } from '../services/channelIdentity.js'
 import { createConnection } from 'node:net'
 import type { Context } from '@deepseek-ai/cordis'
 import type { OrcaConfig } from '../config.js'
@@ -36,8 +39,43 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     lastReflectionAt: null as number | null,
     timeline: [] as Array<{ at: number; label: string; detail: string }>,
   }
-  let cognitionCoreFaulted = false
+  const dashboardSessions = new Map<string, { id: string; expiresAt: number; csrf: string; pending?: string; pendingUntil?: number }>()
+  const dashboardSecret = process.env.ORCA_DASHBOARD_AUTH_TOKEN?.trim() ?? ''
+  const localAuth = dashboardSecret === ''
 
+  function localBrowser(req: IncomingMessage): boolean {
+    return req.socket.remoteAddress === '127.0.0.1'
+      && req.headers['sec-fetch-site'] === 'same-origin'
+      && !Object.keys(req.headers).some(name => name === 'forwarded' || name === 'via' || name === 'x-real-ip' || name.startsWith('x-forwarded-'))
+  }
+
+  function sameOrigin(req: IncomingMessage): boolean {
+    const origin = req.headers.origin
+    return typeof origin === 'string' && origin === `http://${req.headers.host}` && (req.headers.host === `127.0.0.1:${DASHBOARD_PORT}` || req.headers.host === `localhost:${DASHBOARD_PORT}`)
+  }
+
+  function dashboardSession(req: IncomingMessage): { token: string; id: string; csrf: string; pending?: string; expiresAt: number } | undefined {
+    if (localAuth && !localBrowser(req)) return undefined
+    const raw = typeof req.headers.cookie === 'string' ? req.headers.cookie : ''
+    const token = raw.split(';').map(part => part.trim()).find(part => part.startsWith('orca_dashboard_session='))?.slice('orca_dashboard_session='.length)
+    if (!token || !/^[a-f0-9]{64}$/.test(token)) return undefined
+    const session = dashboardSessions.get(token)
+    if (!session || session.expiresAt <= Date.now()) { dashboardSessions.delete(token); return undefined }
+    return { token, ...session }
+  }
+
+  const dashboardConfirmation = {
+    send(sessionId: string, text: string): boolean {
+      const id = sessionId.startsWith('dashboard:') ? sessionId.slice('dashboard:'.length) : ''
+      const session = [...dashboardSessions.values()].find(item => item.id === id)
+      if (!session || session.expiresAt <= Date.now() || (session.pending && (session.pendingUntil ?? 0) > Date.now())) return false
+      session.pending = text
+      session.pendingUntil = Date.now() + 300_000
+      return true
+    },
+  }
+  ctx.provide('dashboardConfirmation', dashboardConfirmation)
+  let cognitionCoreFaulted = false
   function pushFocusEvent(label: string, detail: string): void {
     runtimeFocus.timeline.unshift({ at: Date.now(), label, detail })
     runtimeFocus.timeline.splice(3)
@@ -109,7 +147,12 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', `http://localhost:${DASHBOARD_PORT}`)
-    if (url.pathname.startsWith('/api/runtime/') && req.method === 'OPTIONS') {
+    if (serveDashboardAsset(url.pathname, req, res)) return
+    if (url.pathname === '/api/dashboard/auth' && req.method === 'POST') {
+      void handleDashboardAuth(req, res)
+    } else if (url.pathname === '/api/dashboard/confirmation' && req.method === 'POST') {
+      void handleDashboardConfirmation(req, res)
+    } else if (url.pathname.startsWith('/api/runtime/') && req.method === 'OPTIONS') {
       setRuntimeCors(res)
       res.writeHead(204)
       res.end()
@@ -615,6 +658,71 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     sendRuntimeJson(res, 200, { ok: true, skills })
   }
 
+  async function readDashboardBody(req: IncomingMessage): Promise<Record<string, unknown> | undefined> {
+    const chunks: Buffer[] = []
+    let size = 0
+    for await (const chunk of req) {
+      size += chunk.length
+      if (size > 4096) return undefined
+      chunks.push(Buffer.from(chunk))
+    }
+    try {
+      const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+    } catch { return undefined }
+  }
+
+  let authFailures = 0
+  let authRetryAt = 0
+  async function handleDashboardAuth(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    res.setHeader('Cache-Control', 'no-store')
+    if (!sameOrigin(req) || (localAuth ? !localBrowser(req) : dashboardSecret.length < 32 || Date.now() < authRetryAt)) {
+      sendJson(res, 403, { ok: false }); return
+    }
+    const body = await readDashboardBody(req)
+    if (localAuth) {
+      if (!body || Object.keys(body).length !== 0) { sendJson(res, 400, { ok: false }); return }
+    } else {
+      const supplied = typeof body?.token === 'string' ? Buffer.from(body.token) : Buffer.alloc(0)
+      const expected = Buffer.from(dashboardSecret)
+      if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+        if (++authFailures >= 5) { authRetryAt = Date.now() + 60_000; authFailures = 0 }
+        sendJson(res, 401, { ok: false }); return
+      }
+      authFailures = 0
+    }
+    const previous = dashboardSession(req)
+    if (localAuth && previous) { sendJson(res, 200, { ok: true, csrf: previous.csrf }); return }
+    if (previous) dashboardSessions.delete(previous.token)
+    for (const [token, session] of dashboardSessions) if (session.expiresAt <= Date.now()) dashboardSessions.delete(token)
+    if (dashboardSessions.size >= 32) { sendJson(res, 503, { ok: false }); return }
+    const token = randomBytes(32).toString('hex')
+    const csrf = randomBytes(32).toString('hex')
+    dashboardSessions.set(token, { id: `auth-${randomUUID()}`, csrf, expiresAt: Date.now() + 8 * 60 * 60_000 })
+    res.setHeader('Set-Cookie', `orca_dashboard_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`)
+    sendJson(res, 200, { ok: true, csrf })
+  }
+
+  async function handleDashboardConfirmation(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    res.setHeader('Cache-Control', 'no-store')
+    const session = dashboardSession(req)
+    if (!sameOrigin(req) || !session || req.headers['x-orca-csrf'] !== session.csrf) { sendJson(res, 403, { ok: false }); return }
+    const live = dashboardSessions.get(session.token)!
+    const body = await readDashboardBody(req)
+    if (body?.approval !== undefined) {
+      if (typeof body.approval !== 'string' || !/^确认\s+[a-f0-9]{24}$/u.test(body.approval)) { sendJson(res, 400, { ok: false }); return }
+      const message = { id: randomUUID(), text: body.approval, sessionId: session.id }
+      trustChannelMessage(message, { senderId: session.id, sessionId: `dashboard:${session.id}`, messageId: message.id, text: message.text, receivedAt: Date.now() })
+      ctx.emit('dashboard/action-confirmation', message)
+      sendJson(res, 202, { ok: true })
+      return
+    }
+    const prompt = (live.pendingUntil ?? 0) > Date.now() ? live.pending ?? null : null
+    live.pending = undefined
+    live.pendingUntil = undefined
+    sendJson(res, 200, { ok: true, prompt })
+  }
+
   /**
    * 命令发送端点：POST /api/chat
    * Body: { text: string }
@@ -646,7 +754,11 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     const device = body.device === 'mobile' || body.device === 'tablet' || body.device === 'desktop'
       ? body.device
       : 'unknown'
-    ctx.emit('dashboard/message', { text, id, sessionId: clientSession, device })
+    const session = dashboardSession(req)
+    const authenticated = session && sameOrigin(req) && req.headers['x-orca-csrf'] === session.csrf
+    const message = { text, id, sessionId: authenticated ? session.id : clientSession, device }
+    if (authenticated) trustChannelMessage(message, { senderId: session.id, sessionId: `dashboard:${session.id}`, messageId: id, text, receivedAt: Date.now() })
+    ctx.emit('dashboard/message', message)
     ctx.logger.info('[dashboard-chat] 收到消息: %s', text.slice(0, 60))
 
     sendJson(res, 202, { ok: true, id, status: 'processing' })
@@ -786,7 +898,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Mono:wght@400&display=swap" rel="stylesheet">
+<script type="importmap">{"imports":{"three":"/dashboard/assets/three.module.js"}}</script>
 <style>
 :root {
   --ff: 'Inter', -apple-system, sans-serif;
@@ -834,18 +946,6 @@ body::before {
   opacity: .82;
   mix-blend-mode: screen;
 }
-
-.mono-orbit-fallback { position: fixed; top: 0; left: 0; width: 56px; height: 56px; z-index: 1; pointer-events: none; overflow: visible; }
-.mono-orbit-fallback path { fill: none; stroke: rgba(255,255,255,.78); stroke-width: 2.5; }
-body[data-theme="underwater"] .mono-orbit-fallback { display: none; }
-body.shader-ready .mono-orbit-fallback { display: none; }
-body[data-core-ready="true"] .mono-orbit-fallback .fallback-arcs { animation: fallbackOrbit 38s linear infinite; transform-origin: 28px 28px; }
-body[data-thinking="true"] .mono-orbit-fallback .fallback-arcs { animation-duration: 6s; }
-@keyframes fallbackOrbit { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { body[data-core-ready="true"] .mono-orbit-fallback .fallback-arcs { animation: none; } }
-
-body[data-theme="orca-prime"] .core-wrap,
-body:not([data-theme]) .core-wrap { visibility: hidden; }
 
 .ambient::before {
   content: '';
@@ -906,38 +1006,6 @@ body:not([data-theme]) .core-wrap { visibility: hidden; }
 .titem { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 12px; color: var(--muted); transition: all .15s ease; white-space: nowrap; }
 .titem:hover, .titem.active { background: rgba(255,255,255,.06); color: var(--text); }
 .tdot { width: 8px; height: 8px; border-radius: 50%; background: #fff; flex-shrink: 0; }
-
-/* ---- Theme: Orca Prime (default) ---- */
-body[data-theme="orca-prime"],
-body:not([data-theme]) {
-  --bg: #050505;
-  --text: #f2f2f2;
-  --muted: #929292;
-  --dim: #414141;
-  --accent: #ffffff;
-  --cyan: #cccccc;
-  --green: #dddddd;
-  --amber: #aaaaaa;
-}
-
-body[data-theme="underwater"] {
-  --bg: #0b0f1a;
-  --text: #e8eeff;
-  --muted: #8899bb;
-  --dim: #3d4f6a;
-  --accent: #7dd3fc;
-  --cyan: #22d3ee;
-  --green: #4ade80;
-  --amber: #f59e0b;
-}
-
-body[data-theme="underwater"] .t-cyan > b { color: #22d3ee; filter: drop-shadow(0 0 8px #22d3ee) drop-shadow(0 0 22px rgba(34,211,238,.45)); }
-body[data-theme="underwater"] .t-blue > b { color: #7dd3fc; filter: drop-shadow(0 0 8px #7dd3fc) drop-shadow(0 0 22px rgba(125,211,252,.45)); }
-body[data-theme="underwater"] .t-pink > b { color: #f472b6; filter: drop-shadow(0 0 8px #f472b6) drop-shadow(0 0 22px rgba(244,114,182,.35)); }
-body[data-theme="underwater"] .t-white > b { color: rgba(230,240,255,.7); text-shadow: 0 0 12px rgba(255,255,255,.9), 0 0 34px rgba(125,211,252,.55); }
-body[data-theme="underwater"] .ambient::before {
-  background: conic-gradient(from 200deg at 55% 40%, transparent 0deg, rgba(125,211,252,.035) 55deg, rgba(99,179,237,.06) 90deg, rgba(167,139,250,.04) 130deg, transparent 170deg);
-}
 
 /* ---- Layout — snap scrolling ---- */
 html, body {
@@ -1683,19 +1751,26 @@ body::after {
 }
 
 .conversation-page { display: none; align-items: center; justify-content: center; padding: 72px 32px 96px; }
-.conversation-page.active { display: flex; }
-.conversation-shell { width: min(720px, 100%); height: min(72vh, 680px); display: flex; flex-direction: column; position: relative; padding: 28px 30px 24px; border: 1px solid rgba(125,211,252,.18); background: linear-gradient(145deg, rgba(125,211,252,.055), rgba(255,255,255,.018) 45%, rgba(255,255,255,.006)); box-shadow: 0 28px 90px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.05); opacity: 0; transform: translateY(22px); transition: opacity .7s ease, transform .9s cubic-bezier(.2,.8,.2,1); }
-.conversation-page.active .conversation-shell { opacity: 1; transform: translateY(0); }
+body.chat-mode .conversation-page { display: flex; }
+.conversation-wrapper { width: min(720px, 100%); display: flex; flex-direction: column; gap: 10px; }
+.conversation-shell { width: 100%; height: min(72vh, 680px); display: flex; flex-direction: column; position: relative; padding: 28px 30px 24px; border: 1px solid rgba(125,211,252,.18); background: linear-gradient(145deg, rgba(125,211,252,.055), rgba(255,255,255,.018) 45%, rgba(255,255,255,.006)); box-shadow: 0 28px 90px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.05); opacity: 0; transform: translateY(22px); transition: opacity .7s ease, transform .9s cubic-bezier(.2,.8,.2,1); }
+body.chat-mode .conversation-shell { opacity: 1; transform: translateY(0); }
 .conversation-label { display: flex; justify-content: space-between; align-items: center; padding-bottom: 14px; border-bottom: 1px solid rgba(255,255,255,.09); color: var(--dim); font: 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; }
 .conversation-label strong { color: var(--accent); font-weight: 400; }
 .conversation-actions { display: flex; align-items: center; gap: 10px; }
-.conversation-collapse { padding: 5px 9px; border: 1px solid rgba(125,211,252,.22); border-radius: 5px; background: rgba(125,211,252,.055); color: var(--muted); font: 9px var(--mono); letter-spacing: .06em; cursor: pointer; }
-.conversation-collapse:hover { border-color: rgba(125,211,252,.48); color: var(--accent); background: rgba(125,211,252,.11); }
 .conversation-shell .chat-thread { flex: 1; min-height: 0; max-height: none; margin: 18px 0; padding: 4px 3px; overflow-y: auto; opacity: 1; scrollbar-width: thin; scrollbar-color: rgba(125,211,252,.3) transparent; }
 .conversation-shell .chat-close { top: 22px; right: 26px; opacity: 1; pointer-events: auto; }
 .conversation-shell .cmd { flex: 0 0 auto; margin-top: 0; opacity: 1; animation: none; }
 .conversation-shell .cmd-hints { display: none; }
 .conversation-shell .cmd-field { background: rgba(5,10,20,.62); }
+.conversation-page .dashboard-auth-bar { opacity: 0; transform: translateY(8px); transition: opacity .6s ease .1s, transform .7s cubic-bezier(.2,.8,.2,1) .1s; }
+body.chat-mode .dashboard-auth-bar { opacity: 1; transform: translateY(0); }
+.dashboard-auth-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 8px 12px; border: 1px solid rgba(125,211,252,.14); border-radius: 5px; background: rgba(5,10,20,.35); backdrop-filter: blur(12px); font-size: 10px; }
+.dashboard-auth-bar input { flex: 1 1 180px; min-width: 0; padding: 5px 8px; border: 1px solid rgba(125,211,252,.16); border-radius: 3px; background: rgba(5,10,20,.3); color: var(--muted); font: inherit; }
+.dashboard-auth-bar input::placeholder { color: var(--dim); opacity: .7; }
+.dashboard-auth-bar button { flex: none; padding: 5px 10px; border: 1px solid rgba(125,211,252,.26); border-radius: 3px; background: rgba(125,211,252,.08); color: var(--accent); font: inherit; cursor: pointer; transition: border-color .2s, background .2s; }
+.dashboard-auth-bar button:hover { border-color: rgba(125,211,252,.5); background: rgba(125,211,252,.15); }
+.dashboard-auth-bar span { flex: none; color: var(--dim); font-size: 9px; }
 
 body[data-theme="orca-prime"] .conversation-shell,
 body:not([data-theme]) .conversation-shell { border: 0; background: transparent; box-shadow: none; }
@@ -2290,6 +2365,9 @@ body[data-theme="underwater"] .ambient::after {
   .sbar-i:nth-child(2), .sbar-i:nth-child(3), .sbar-r { display: none; }
 }
 </style>
+<link rel="stylesheet" href="/dashboard/assets/themes/orca-prime/theme.css">
+<link rel="stylesheet" href="/dashboard/assets/themes/underwater/theme.css">
+<link rel="stylesheet" href="/dashboard/assets/themes/y2k/theme.css">
 </head>
 <body>
 
@@ -2343,14 +2421,21 @@ body[data-theme="underwater"] .ambient::after {
 
   <!-- PAGE 2: Conversation workspace -->
   <div class="page conversation-page" id="conversationPage">
-    <section class="conversation-shell" aria-label="Conversation">
-      <div class="conversation-label"><strong>ORCA / CONVERSATION</strong><div class="conversation-actions"><span id="conversation-state">READY</span><button class="conversation-collapse" id="conversationCollapse" type="button">收起</button></div></div>
-      <div class="chat-thread" id="chatThread" aria-live="polite"></div>
-      <button class="chat-close" id="chatClose" type="button" title="Close conversation" aria-label="Close conversation">×</button>
-      <div class="cmd">
-        <div class="cmd-field"><div class="cmd-icon">⬡</div><input type="text" class="cmd-input" placeholder="Ask Orca anything…" id="conversationCmdIn" autocomplete="off" spellcheck="false"></div>
-      </div>
-    </section>
+    <div class="conversation-wrapper">
+      ${localAuth ? '' : `<div class="dashboard-auth-bar">
+        <input id="dashboardAuthToken" type="password" autocomplete="off" aria-label="Dashboard authentication token" placeholder="Authorization token">
+        <button id="dashboardAuthButton" type="button">Unlock</button>
+        <span id="dashboardAuthStatus" role="status"></span>
+      </div>`}
+      <section class="conversation-shell" aria-label="Conversation">
+        <div class="conversation-label"><strong>ORCA / CONVERSATION</strong><div class="conversation-actions"><span id="conversation-state">READY</span></div></div>
+        <div class="chat-thread" id="chatThread" aria-live="polite"></div>
+        <button class="chat-close" id="chatClose" type="button" title="Close conversation" aria-label="Close conversation">×</button>
+        <div class="cmd">
+          <div class="cmd-field"><div class="cmd-icon">⬡</div><input type="text" class="cmd-input" placeholder="Ask Orca anything…" id="conversationCmdIn" autocomplete="off" spellcheck="false"></div>
+        </div>
+      </section>
+    </div>
   </div>
 
   <!-- PAGE 3: Runtime Dashboard V2 -->
@@ -2404,12 +2489,13 @@ body[data-theme="underwater"] .ambient::after {
 
 </div>
 
-<!-- Theme picker: only the currently installed Orca Prime theme is listed. -->
+<!-- Theme picker -->
 <div class="tpicker">
   <button class="tbtn" id="tBtn" title="Switch theme" aria-label="Switch theme">◈</button>
   <div class="tmenu" id="tMenu">
     <div class="titem active" data-theme="orca-prime"><div class="tdot"></div>Orca Prime / Mono</div>
     <div class="titem" data-theme="underwater"><div class="tdot" style="background:#7dd3fc;box-shadow:0 0 6px #7dd3fc"></div>Orca Underwater</div>
+    <div class="titem" data-theme="y2k"><div class="tdot" style="background:#214c87"></div>Y2K / Crystal Array</div>
   </div>
 </div>
 
@@ -2432,10 +2518,18 @@ body[data-theme="underwater"] .ambient::after {
   <div class="sbar-r" id="sbar-time">${new Date().toLocaleString('zh-CN', { hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>
 </div>
 
+<script type="module" src="/dashboard/assets/themes/y2k/index.js"></script>
+
+<script src="/dashboard/assets/themes/orca-prime/shader.js"></script>
+<script src="/dashboard/assets/themes/underwater/shader.js"></script>
+<script src="/dashboard/assets/themes/shared/renderer.js"></script>
+<script src="/dashboard/assets/themes/orca-prime/effects.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
   /* ─── Helpers ─── */
   var $ = function(id) { return document.getElementById(id) }
+  var themeRenderer = window.createDashboardThemeRenderer(${dashboardSecret.length < 32})
+  var primeEffects = window.createOrcaPrimeEffects()
 
   function relTime(ts) {
     if (!ts) return '—'
@@ -2455,7 +2549,7 @@ document.addEventListener('DOMContentLoaded', function() {
   var tBtn = $('tBtn')
   var tMenu = $('tMenu')
   var savedTheme = localStorage.getItem('orca-theme')
-  if (savedTheme === 'orca-prime' || savedTheme === 'underwater') applyTheme(savedTheme, false)
+  if (savedTheme === 'orca-prime' || savedTheme === 'underwater' || savedTheme === 'y2k') applyTheme(savedTheme, false)
   tBtn && tBtn.addEventListener('click', function(e) {
     e.stopPropagation()
     tMenu && tMenu.classList.toggle('open')
@@ -2469,18 +2563,20 @@ document.addEventListener('DOMContentLoaded', function() {
     })
   })
   function applyTheme(theme, save) {
-    if (theme !== 'orca-prime' && theme !== 'underwater') return
+    if (theme !== 'orca-prime' && theme !== 'underwater' && theme !== 'y2k') return
     document.body.setAttribute('data-theme', theme)
     if (save) localStorage.setItem('orca-theme', theme)
     tMenu && tMenu.querySelectorAll('.titem').forEach(function(it) { it.classList.toggle('active', it.dataset.theme === theme) })
-    if (typeof setUnderwaterTheme === 'function') setUnderwaterTheme(theme === 'underwater')
+    themeRenderer.setUnderwaterTheme(theme === 'underwater')
+    if (snapViewport) alignY2KPage()
   }
 
   /* ─── Status bar & hero live update ─── */
   async function refreshStatus() {
+    var started = performance.now()
     try {
       var r = await fetch('/api/runtime/state')
-      if (!r.ok) return
+      if (!r.ok) throw new Error('state unavailable')
       var d = await r.json()
       var runtime = d.state || {}
       var agents = runtime.agents || []
@@ -2511,7 +2607,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
       renderAgentList(agents)
       renderFocus(runtime)
-    } catch (_) {}
+      document.dispatchEvent(new CustomEvent('orca:state-latency', { detail: Math.round(performance.now() - started) }))
+    } catch (_) { document.dispatchEvent(new CustomEvent('orca:state-latency', { detail: null })) }
   }
 
   function renderAgentList(agents) {
@@ -2532,6 +2629,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function renderFocus(runtime) {
     var status = runtime.mode || 'idle'
+    document.dispatchEvent(new CustomEvent('orca:runtime-state', { detail: runtime }))
     var statusEl = $('focus-status')
     var badge = $('focus-state')
     var description = $('focus-description')
@@ -2676,27 +2774,72 @@ document.addEventListener('DOMContentLoaded', function() {
   var fld = $('cmdFld')
   var chatThread = $('chatThread')
   var chatClose = $('chatClose')
-  var conversationCollapse = $('conversationCollapse')
-  fld && fld.addEventListener('click', function() { inp && inp.focus() })
+  fld && fld.addEventListener('click', function(e) { if (!e.target.closest('button')) inp?.focus() })
   chatClose && chatClose.addEventListener('click', function() {
     closeConversation()
   })
-  conversationCollapse && conversationCollapse.addEventListener('click', function() {
-    closeConversation()
-  })
   conversationInp && conversationInp.addEventListener('keydown', function(e) {
-    if (e.key !== 'Enter' || !conversationInp.value.trim() || !inp) return
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !conversationInp.value.trim() || !inp) return
     inp.value = conversationInp.value
     conversationInp.value = ''
     inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   })
   document.addEventListener('keydown', function(e) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); inp && inp.focus() }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+      e.preventDefault()
+      if (document.body.dataset.theme === 'y2k' && document.body.dataset.dashboardPage !== 'overview') enterChatMode(true)
+      else inp?.focus()
+    }
     if (e.key === 'Escape' && document.activeElement === inp) { inp.value = ''; inp.blur() }
   })
 
+  var dashboardCsrf = ''
+  var localDashboardAuth = ${JSON.stringify(localAuth)}
+  var localDashboardLogin
+  function ensureLocalDashboardSession() {
+    if (!localDashboardAuth || dashboardCsrf) return Promise.resolve()
+    if (!localDashboardLogin) {
+      localDashboardLogin = fetch('/api/dashboard/auth', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+      }).then(function(response) {
+        if (!response.ok) throw new Error('local authentication failed')
+        return response.json()
+      }).then(function(result) {
+        dashboardCsrf = result.csrf
+      }).finally(function() { localDashboardLogin = undefined })
+    }
+    return localDashboardLogin
+  }
+  var authButton = document.getElementById('dashboardAuthButton')
+  var authInput = document.getElementById('dashboardAuthToken')
+  var authStatus = document.getElementById('dashboardAuthStatus')
+  if (authButton && authInput && authStatus) authButton.addEventListener('click', async function() {
+    var token = authInput.value
+    authInput.value = ''
+    try {
+      var response = await fetch('/api/dashboard/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: token }) })
+      if (!response.ok) throw new Error('authentication failed')
+      var result = await response.json()
+      dashboardCsrf = result.csrf
+      authStatus.textContent = 'Unlocked'
+    } catch (_) { dashboardCsrf = ''; authStatus.textContent = 'Authentication failed' }
+  })
+  var confirmationPolling = false
+  window.setInterval(async function() {
+    if (!dashboardCsrf || confirmationPolling) return
+    confirmationPolling = true
+    try {
+      var response = await fetch('/api/dashboard/confirmation', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orca-csrf': dashboardCsrf }, body: '{}' })
+      if (!response.ok) { dashboardCsrf = ''; if (authStatus) authStatus.textContent = 'Session expired'; return }
+      var result = await response.json()
+      if (result.prompt && window.confirm(result.prompt)) {
+        var approval = result.prompt.match(/确认 [a-f0-9]{24}$/)
+        if (approval) await fetch('/api/dashboard/confirmation', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orca-csrf': dashboardCsrf }, body: JSON.stringify({ approval: approval[0] }) })
+      }
+    } catch (_) {} finally { confirmationPolling = false }
+  }, 1500)
   inp && inp.addEventListener('keydown', async function(e) {
-    if (e.key !== 'Enter' || !inp.value.trim()) return
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !inp.value.trim()) return
     var text = inp.value.trim()
     inp.value = ''
 
@@ -2717,15 +2860,16 @@ document.addEventListener('DOMContentLoaded', function() {
       else if (/Android|iPhone|iPod|Mobile/i.test(ua) || (touch > 1 && window.innerWidth < 800)) dashboardDevice = 'mobile'
       else dashboardDevice = 'desktop'
     } catch (_) {}
-    enterChatMode()
+    enterChatMode(true)
     appendChatMessage(id + '-user', 'user', text)
     appendChatMessage(id, 'orca pending', 'Orca is thinking…')
     appendActivity('◉', 'act-av-g', esc(text), 'sending…', id)
 
     try {
+      await ensureLocalDashboardSession()
       var r = await fetch('/api/runtime/commands', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: dashboardCsrf ? { 'content-type': 'application/json', 'x-orca-csrf': dashboardCsrf } : { 'content-type': 'application/json' },
         body: JSON.stringify({ text: text, id: id, sessionId: dashboardSessionId || undefined, device: dashboardDevice }),
       })
       if (!r.ok) throw new Error('chat failed')
@@ -2735,12 +2879,17 @@ document.addEventListener('DOMContentLoaded', function() {
     }
   })
 
-  function enterChatMode() {
+  function enterChatMode(focusInput) {
     document.body.classList.add('chat-mode')
     var conversationPage = $('conversationPage')
     if (conversationPage) conversationPage.classList.add('active')
     refreshVisiblePages()
     resetConversationIdle()
+    if (document.body.dataset.theme === 'y2k') {
+      goToY2KPage(1, focusInput && function() { conversationInp?.focus({ preventScroll: true }) })
+      return
+    }
+    document.body.dataset.dashboardPage = 'conversation'
     if (snapViewport && pages[1]) {
       currentPage = 1
       isScrolling = true
@@ -2764,11 +2913,23 @@ document.addEventListener('DOMContentLoaded', function() {
     if (conversationClosing) return
     if (conversationIdleTimer) window.clearTimeout(conversationIdleTimer)
     var conversationPage = $('conversationPage')
+    if (document.body.dataset.theme === 'y2k') {
+      var wasRuntime = document.body.dataset.dashboardPage === 'runtime'
+      var wasConversation = document.body.dataset.dashboardPage === 'conversation'
+      document.body.classList.remove('chat-mode')
+      conversationPage?.classList.remove('active')
+      refreshVisiblePages()
+      currentPage = wasRuntime ? pages.length - 1 : 0
+      alignY2KPage()
+      if (wasConversation) document.querySelector('.y2k-nav [data-y2k-view="overview"]')?.focus({ preventScroll: true })
+      return
+    }
     var finishClose = function() {
       document.body.classList.remove('chat-mode')
       if (conversationPage) conversationPage.classList.remove('active')
       refreshVisiblePages()
       currentPage = 0
+      document.body.dataset.dashboardPage = 'overview'
       conversationClosing = false
       isScrolling = false
       window.setTimeout(function() { wheelCooldown = false }, 360)
@@ -2828,390 +2989,6 @@ document.addEventListener('DOMContentLoaded', function() {
       '</div>'
   }
 
-  /* Three.js + GLSL underwater layer. It is isolated from chat layout and
-     falls back to the CSS background when WebGL or the CDN is unavailable. */
-  var underwaterCanvas = $('underwaterCanvas')
-  var underwaterRenderer = null
-  var underwaterMaterial = null
-  var underwaterFrame = 0
-  var underwaterPulseStart = -Infinity
-  var lastUnderwaterPulseAt = -Infinity
-  var underwaterPulsePending = false
-  var underwaterReducedMotion = false
-  var underwaterThinking = false
-  var underwaterTheme = false
-  var cognitionCoreReady = false
-  var thinkingStartedAt = 0
-  var thinkingElapsedAtEnd = 0
-  var thinkingLevelFrom = 0
-  var thinkingLevelTo = 0
-  var thinkingLevelStartedAt = -Infinity
-  var thinkingLevelDuration = 0
-  var monochromeWaveCanvas = null
-  var monochromeWaveFrame = 0
-  var monochromeWaveResizeHandler = null
-  function setUnderwaterTheme(active) {
-    underwaterTheme = active
-    if (underwaterMaterial && underwaterMaterial.uniforms.uTheme) underwaterMaterial.uniforms.uTheme.value = active ? 1 : 0
-  }
-  setUnderwaterTheme(document.body.getAttribute('data-theme') === 'underwater')
-  function triggerUnderwaterPulse() {
-    if (!underwaterCanvas || underwaterReducedMotion) return
-    var now = performance.now()
-    if (underwaterTheme && now - lastUnderwaterPulseAt < 5000) return
-    lastUnderwaterPulseAt = now
-    underwaterPulsePending = true
-    if (underwaterMaterial) {
-      underwaterPulseStart = now
-      underwaterPulsePending = false
-    }
-  }
-  function triggerMonochromeComponentWave() {
-    if (underwaterTheme || underwaterReducedMotion) return
-    if (monochromeWaveFrame) window.cancelAnimationFrame(monochromeWaveFrame)
-    if (monochromeWaveResizeHandler) window.removeEventListener('resize', monochromeWaveResizeHandler)
-    monochromeWaveResizeHandler = null
-    if (monochromeWaveCanvas && monochromeWaveCanvas.parentNode) monochromeWaveCanvas.parentNode.removeChild(monochromeWaveCanvas)
-    monochromeWaveCanvas = null
-
-    var originX = 28
-    var originY = 28
-    var duration = 2700
-    var ratio = Math.min(window.devicePixelRatio || 1, 1.5)
-    var canvas = document.createElement('canvas')
-    var context = canvas.getContext('2d')
-    if (!context) return
-    monochromeWaveCanvas = canvas
-    canvas.setAttribute('aria-hidden', 'true')
-    canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:99;pointer-events:none;'
-    document.body.appendChild(canvas)
-
-    var points = []
-    var glyphs = []
-    var maxDistance = Math.hypot(Math.max(originX, window.innerWidth - originX), Math.max(originY, window.innerHeight - originY))
-    function whiteTone(value) {
-      var parts = String(value || '').match(/[\d.]+/g)
-      if (!parts || parts.length < 3) return false
-      var r = Number(parts[0]), g = Number(parts[1]), b = Number(parts[2])
-      var alpha = parts.length > 3 ? Number(parts[3]) : 1
-      return alpha > .035 && Math.min(r, g, b) > 112 && Math.max(r, g, b) - Math.min(r, g, b) < 100
-    }
-    function addLine(x1, y1, x2, y2) {
-      var length = Math.hypot(x2 - x1, y2 - y1)
-      var steps = Math.max(1, Math.ceil(length / 2.5))
-      for (var i = 0; i <= steps; i++) {
-        var t = i / steps
-        var x = x1 + (x2 - x1) * t
-        var y = y1 + (y2 - y1) * t
-        points.push({ x: x, y: y, distance: Math.hypot(x - originX, y - originY) })
-      }
-    }
-    function collectGeometry() {
-      points = []
-      glyphs = []
-      var elements = document.querySelectorAll('body *')
-      Array.prototype.forEach.call(elements, function(el) {
-        if (el === canvas || el === underwaterCanvas || el.matches('.ambient, .scanlines, .mono-orbit-fallback')) return
-        var style = window.getComputedStyle(el)
-        if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) < .04) return
-        var rect = el.getBoundingClientRect()
-        if (rect.width < 1 || rect.height < 1) return
-
-        ;['Top', 'Right', 'Bottom', 'Left'].forEach(function(side) {
-          var width = parseFloat(style['border' + side + 'Width']) || 0
-          var color = style['border' + side + 'Color']
-          if (width <= 0 || style['border' + side + 'Style'] === 'none' || !whiteTone(color)) return
-          if (side === 'Top') addLine(rect.left, rect.top + width / 2, rect.right, rect.top + width / 2)
-          else if (side === 'Right') addLine(rect.right - width / 2, rect.top, rect.right - width / 2, rect.bottom)
-          else if (side === 'Bottom') addLine(rect.left, rect.bottom - width / 2, rect.right, rect.bottom - width / 2)
-          else addLine(rect.left + width / 2, rect.top, rect.left + width / 2, rect.bottom)
-        })
-
-        if (el.matches('.conversation-shell')) {
-          var corner = 28
-          addLine(rect.left, rect.top, rect.left + corner, rect.top)
-          addLine(rect.left, rect.top, rect.left, rect.top + corner)
-          addLine(rect.right - corner, rect.top, rect.right, rect.top)
-          addLine(rect.right, rect.top, rect.right, rect.top + corner)
-          addLine(rect.left, rect.bottom - corner, rect.left + corner, rect.bottom)
-          addLine(rect.left, rect.bottom - corner, rect.left, rect.bottom)
-          addLine(rect.right - corner, rect.bottom, rect.right, rect.bottom)
-          addLine(rect.right, rect.bottom - corner, rect.right, rect.bottom)
-        } else if (el.matches('.conversation-shell .cmd-field')) {
-          addLine(rect.left, rect.top, rect.left + 18, rect.top)
-          addLine(rect.left, rect.top, rect.left, rect.top + 12)
-          addLine(rect.right - 18, rect.top, rect.right, rect.top)
-          addLine(rect.right, rect.top, rect.right, rect.top + 12)
-          addLine(rect.left, rect.bottom, rect.right, rect.bottom)
-        }
-
-        Array.prototype.forEach.call(el.childNodes, function(node) {
-          if (node.nodeType !== 3 || !node.nodeValue || !node.nodeValue.trim() || !whiteTone(style.color)) return
-          var range = document.createRange()
-          var offset = 0
-          Array.from(node.nodeValue).forEach(function(char) {
-            range.setStart(node, offset)
-            range.setEnd(node, offset + char.length)
-            offset += char.length
-            var glyphRect = range.getBoundingClientRect()
-            if (!glyphRect.width || !glyphRect.height) return
-            glyphs.push({
-              char: char,
-              x: glyphRect.left + glyphRect.width / 2,
-              y: glyphRect.top + glyphRect.height / 2,
-              distance: Math.hypot(glyphRect.left + glyphRect.width / 2 - originX, glyphRect.top + glyphRect.height / 2 - originY),
-              font: style.font || style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily,
-              size: parseFloat(style.fontSize) || 12,
-            })
-          })
-        })
-      })
-
-      var svgLines = document.querySelectorAll('svg path, svg line, svg polyline, svg polygon, svg circle, svg ellipse, svg rect')
-      Array.prototype.forEach.call(svgLines, function(shape) {
-        if (shape.closest('.mono-orbit-fallback')) return
-        var style = window.getComputedStyle(shape)
-        if (!whiteTone(style.stroke) || (parseFloat(style.strokeWidth) || 0) <= 0 || typeof shape.getTotalLength !== 'function' || typeof shape.getPointAtLength !== 'function') return
-        try {
-          var length = shape.getTotalLength()
-          var matrix = shape.getScreenCTM()
-          if (!matrix || !length) return
-          var steps = Math.max(1, Math.ceil(length / 2.5))
-          for (var i = 0; i <= steps; i++) {
-            var local = shape.getPointAtLength(length * i / steps)
-            var screen = local.matrixTransform(matrix)
-            points.push({ x: screen.x, y: screen.y, distance: Math.hypot(screen.x - originX, screen.y - originY) })
-          }
-        } catch (_) {}
-      })
-    }
-    function resizeCanvas() {
-      ratio = Math.min(window.devicePixelRatio || 1, 1.5)
-      canvas.width = Math.round(window.innerWidth * ratio)
-      canvas.height = Math.round(window.innerHeight * ratio)
-      context.setTransform(ratio, 0, 0, ratio, 0, 0)
-    }
-    resizeCanvas()
-    collectGeometry()
-    monochromeWaveResizeHandler = function() {
-      if (monochromeWaveCanvas !== canvas) return
-      resizeCanvas()
-      maxDistance = Math.hypot(Math.max(originX, window.innerWidth - originX), Math.max(originY, window.innerHeight - originY))
-      collectGeometry()
-    }
-    window.addEventListener('resize', monochromeWaveResizeHandler)
-    var startedAt = performance.now()
-    function frame(now) {
-      if (monochromeWaveCanvas !== canvas) return
-      var elapsed = now - startedAt
-      var progress = Math.min(elapsed / duration, 1)
-      var eased = progress * progress * (3 - 2 * progress)
-      var waveRadius = eased * maxDistance
-      var envelope = Math.min(1, elapsed / 120) * Math.min(1, (duration - elapsed) / 400)
-      context.clearRect(0, 0, window.innerWidth, window.innerHeight)
-
-      // ── Layer 1: radial background glow from origin ──
-      var burstAlpha = Math.max(0, (1 - progress * 1.6)) * envelope * .38
-      if (burstAlpha > .004) {
-        var burstGrad = context.createRadialGradient(originX, originY, 0, originX, originY, waveRadius * .9 + 60)
-        burstGrad.addColorStop(0, 'rgba(255,255,255,' + Math.min(burstAlpha * 1.4, .32) + ')')
-        burstGrad.addColorStop(.3, 'rgba(255,255,255,' + Math.min(burstAlpha * .6, .14) + ')')
-        burstGrad.addColorStop(1, 'rgba(255,255,255,0)')
-        context.globalAlpha = 1
-        context.shadowBlur = 0
-        context.fillStyle = burstGrad
-        context.beginPath()
-        context.arc(originX, originY, waveRadius * .9 + 60, 0, Math.PI * 2)
-        context.fill()
-      }
-
-      // ── Layer 2: expanding arc rings at wave front ──
-      var ringAlpha = envelope * (1 - progress * .55)
-      if (ringAlpha > .01 && waveRadius > 2) {
-        // primary ring — bright tight
-        context.globalAlpha = Math.min(ringAlpha * .9, .82)
-        context.shadowColor = '#fff'
-        context.shadowBlur = 18
-        context.strokeStyle = 'rgba(255,255,255,' + Math.min(ringAlpha * .95, .88) + ')'
-        context.lineWidth = 1.2
-        context.beginPath()
-        context.arc(originX, originY, waveRadius, 0, Math.PI * 2)
-        context.stroke()
-        // outer halo ring — wide glow
-        context.globalAlpha = Math.min(ringAlpha * .45, .4)
-        context.shadowBlur = 42
-        context.lineWidth = 4
-        context.beginPath()
-        context.arc(originX, originY, waveRadius, 0, Math.PI * 2)
-        context.stroke()
-        // secondary trailing ring
-        var trailR = waveRadius * .82
-        if (trailR > 2) {
-          context.globalAlpha = Math.min(ringAlpha * .22, .2)
-          context.shadowBlur = 24
-          context.lineWidth = 1
-          context.beginPath()
-          context.arc(originX, originY, trailR, 0, Math.PI * 2)
-          context.stroke()
-        }
-      }
-
-      // ── Layer 3: existing geometry points (borders, SVG strokes) ──
-      context.shadowColor = '#fff'
-      points.forEach(function(point) {
-        var width = 14 + Math.min(point.distance * .009, 28)
-        var delta = point.distance - waveRadius
-        var strength = Math.exp(-(delta * delta) / (2 * width * width)) * envelope * (.92 - .18 * progress)
-        if (strength < .02) return
-        context.globalAlpha = Math.min(strength * .55, .52)
-        context.shadowBlur = 24 + strength * 32
-        context.fillStyle = '#fff'
-        context.fillRect(point.x - 1.5, point.y - 1.5, 3, 3)
-        context.globalAlpha = Math.min(strength * 1.1, .95)
-        context.shadowBlur = 5 + strength * 8
-        context.fillRect(point.x - .8, point.y - .8, 1.6, 1.6)
-      })
-
-      // ── Layer 4: glyph illumination ──
-      var lastFont = ''
-      glyphs.forEach(function(glyph) {
-        var width = 20 + Math.min(glyph.distance * .007, 22)
-        var delta = glyph.distance - waveRadius
-        var strength = Math.exp(-(delta * delta) / (2 * width * width)) * envelope * (.92 - .18 * progress)
-        if (strength < .03) return
-        if (lastFont !== glyph.font) { context.font = glyph.font; lastFont = glyph.font }
-        context.globalAlpha = Math.min(strength * .48, .44)
-        context.shadowColor = '#fff'
-        context.shadowBlur = glyph.size * (1.2 + strength * 1.4)
-        context.fillStyle = '#fff'
-        context.textAlign = 'center'
-        context.textBaseline = 'middle'
-        context.fillText(glyph.char, glyph.x, glyph.y)
-        context.globalAlpha = Math.min(strength * .82, .78)
-        context.shadowBlur = glyph.size * .4
-        context.fillText(glyph.char, glyph.x, glyph.y)
-      })
-      context.globalAlpha = 1
-      context.shadowBlur = 0
-      if (progress < 1) monochromeWaveFrame = window.requestAnimationFrame(frame)
-      else {
-        canvas.parentNode && canvas.parentNode.removeChild(canvas)
-        monochromeWaveCanvas = null
-        monochromeWaveFrame = 0
-        if (monochromeWaveResizeHandler) window.removeEventListener('resize', monochromeWaveResizeHandler)
-        monochromeWaveResizeHandler = null
-      }
-    }
-    monochromeWaveFrame = window.requestAnimationFrame(frame)
-  }
-  function getUnderwaterThinkingLevel(now) {
-    if (thinkingLevelStartedAt === -Infinity) return thinkingLevelTo
-    var progress = Math.min(Math.max((now - thinkingLevelStartedAt) / Math.max(thinkingLevelDuration, 1), 0), 1)
-    if (progress >= 1) {
-      thinkingLevelFrom = thinkingLevelTo
-      thinkingLevelStartedAt = -Infinity
-      return thinkingLevelTo
-    }
-    var eased = progress * progress * (3 - 2 * progress)
-    return thinkingLevelFrom + (thinkingLevelTo - thinkingLevelFrom) * eased
-  }
-  function setUnderwaterThinking(active) {
-    if (active === underwaterThinking) return
-    var now = performance.now()
-    var currentLevel = getUnderwaterThinkingLevel(now)
-    if (active) {
-      thinkingStartedAt = now
-      thinkingElapsedAtEnd = 0
-    } else {
-      thinkingElapsedAtEnd = Math.max(0, (now - thinkingStartedAt) / 1000)
-    }
-    underwaterThinking = active
-    thinkingLevelFrom = currentLevel
-    thinkingLevelTo = active ? 1 : 0
-    thinkingLevelStartedAt = now
-    thinkingLevelDuration = active ? 550 : 1500
-    document.body.setAttribute('data-thinking', active ? 'true' : 'false')
-    if (underwaterMaterial && underwaterMaterial.uniforms.uThinking) underwaterMaterial.uniforms.uThinking.value = currentLevel
-  }
-  function setCognitionCoreReady(ready) {
-    cognitionCoreReady = ready
-    document.body.setAttribute('data-core-ready', ready ? 'true' : 'false')
-    if (underwaterMaterial && underwaterMaterial.uniforms.uCoreReady) underwaterMaterial.uniforms.uCoreReady.value = ready ? 1 : 0
-  }
-  function initUnderwaterShader(THREE) {
-    if (!underwaterCanvas || !THREE || underwaterRenderer) return
-    try {
-      underwaterRenderer = new THREE.WebGLRenderer({ canvas: underwaterCanvas, alpha: true, antialias: false, powerPreference: 'high-performance' })
-      underwaterRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
-      underwaterRenderer.setSize(window.innerWidth, window.innerHeight, false)
-      var scene = new THREE.Scene()
-      var camera = new THREE.Camera()
-      var vertex = 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position,1.0);}'
-      var fragment = [
-        // ── Preamble & uniforms ──
-        'precision highp float; varying vec2 vUv;',
-        'uniform vec2 uResolution; uniform float uTime; uniform float uPulse; uniform float uThinking; uniform float uTheme; uniform float uCoreReady; uniform float uThinkingElapsed;',
-        // ── Utility functions ──
-        'float ring(vec2 p,float r,float w){return smoothstep(w,0.,abs(length(p)-r));}',
-        'float lseg(vec2 p,float a,float w){float c=cos(a),s=sin(a);return smoothstep(w,0.,abs(p.x*c+p.y*s));}',
-        'float arc(vec2 p,float radius,float startAngle,float endAngle,float rotation,float width){float a=atan(p.y,p.x)-rotation;float r=abs(length(p)-radius);float angle=mod(a-startAngle+6.283185,6.283185);float span=mod(endAngle-startAngle+6.283185,6.283185);float mask=step(angle,span);return smoothstep(width,0.,r)*mask;}',
-        'float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
-        'float vnoise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}',
-        // ── Common state ──
-        'void main(){float aspect=uResolution.x/uResolution.y;vec2 p=(vUv-.5)*vec2(aspect,1.);float thinkRamp=smoothstep(0.,12.,uThinkingElapsed);float idleSpeed=.165;float thinkingSpeed=mix(idleSpeed,1.02,thinkRamp);float speed=mix(idleSpeed,thinkingSpeed,uThinking);float rotation=uCoreReady*uTime*speed;float breathe=.5+.5*sin(uTime*(mix(1.2,2.3,thinkRamp*uThinking)));float thinkExtra=uThinking*thinkRamp;',
-        // ── Orca Prime: 3 rotating arc segments at (28,28) + 2 fixed lines ──
-        'vec2 monoCenter=vec2(aspect*(28./uResolution.x-.5),.5-28./uResolution.y);vec2 ml=p-monoCenter;vec2 monoQ=vec2(ml.x*cos(rotation)+ml.y*sin(rotation),-ml.x*sin(rotation)+ml.y*cos(rotation));',
-        'float monoGeometry=arc(monoQ,.022,.12,1.72,0.,.0022)+arc(monoQ,.022,2.22,3.82,0.,.0022)+arc(monoQ,.022,4.32,5.92,0.,.0022);monoGeometry+=lseg(ml,.72,.0012)*.18+lseg(ml,-.72,.0012)*.12;',
-        'float mR=length(ml);float pulseT=clamp(uPulse,0.,1.);float maxR=length(vec2(aspect*.84,.86));float waveRadius=pulseT*maxR;',
-        'float mWave=exp(-pow((mR-waveRadius)/.045,2.))*sin(3.14159265*pulseT);float mBurst=exp(-pow((mR-.022)/.025,2.))*exp(-pulseT*6.);',
-        'float mStatic=monoGeometry*(.12+.08*breathe+.08*thinkRamp*uThinking);float mOrdered=monoGeometry*(mWave*1.6+mBurst*1.4);float mCenter=(arc(monoQ,.022,.12,1.72,0.,.0038)+arc(monoQ,.022,2.22,3.82,0.,.0038)+arc(monoQ,.022,4.32,5.92,0.,.0038))*(.85+.35*breathe+.35*uThinking*thinkRamp);',
-        'float mBright=mStatic+mOrdered+mCenter;vec3 monoColor=vec3(.008)+vec3(1.0)*mBright;',
-        // ── Underwater: deep sea facility atmosphere ──
-        // background vertical gradient — darker at bottom (depth), slightly lighter upper
-        'float vy=vUv.y;vec3 bgColor=mix(vec3(.004,.009,.022),vec3(.007,.016,.036),smoothstep(.1,.82,vy));',
-        // narrow cold light column entering from upper-left (facility window / surface refraction)
-        'float lb=p.x/aspect+.26+p.y*.22;float lightBeam=exp(-lb*lb*140.)*smoothstep(0.,.72,vy)*.04;',
-        // soft diffuse ambient from upper region
-        'float aR=length(p-vec2(-.12*aspect,.34));float ambientL=exp(-aR*aR/.2)*.022;',
-        // layered caustic noise — two octaves moving at different speeds and directions
-        'float n1=vnoise(vec2(p.x*3.2+uTime*.038,p.y*2.6-uTime*.029));float n2=vnoise(vec2(p.x*5.1-uTime*.052,p.y*4.1+uTime*.041));',
-        'float caustic=pow(max(0.,n1*.7+n2*.3-.38),2.2)*.026*smoothstep(.12,.58,vy)*(1.-smoothstep(0.,.42*aspect,abs(p.x)));',
-        // faint structural geometry: floor, ceiling suggestion, side walls
-        'float structure=smoothstep(.004,0.,abs(p.y+.26))*.036+smoothstep(.003,0.,abs(p.y-.32))*.02+(smoothstep(.004,0.,abs(p.x+.37*aspect))+smoothstep(.004,0.,abs(p.x-.37*aspect)))*.016;',
-        // 6 slowly drifting suspended particles
-        'float parts=0.;for(int i=0;i<6;i++){float fi=float(i);vec2 pp=vec2((hash(vec2(fi*1.37,fi*2.71))*2.-1.)*aspect*.82+sin(uTime*(.011+hash(vec2(fi+.5,.5))*.007)+fi*2.1)*.07,(hash(vec2(fi*3.17,fi*.93))*2.-1.)*.75+cos(uTime*(.009+hash(vec2(fi+.5,1.5))*.006)+fi*1.4)*.05);parts+=exp(-dot(p-pp,p-pp)/.000018)*.11*(0.48+0.52*sin(uTime*.28+fi));}',
-        // orbital ring geometry — dimmed, serve as facility structure outlines
-        'float wGeom=ring(p,.13,.0018)*.38+ring(p,.27,.0014)*.26+ring(p,.46,.001)*.17+ring(p,.68,.00075)*.1+lseg(p,.22,.0008)*.48+lseg(p,-.51,.0007)*.36;',
-        // pulse wave for underwater (same trigger, cyan-blue color)
-        'float wWaveDelta=length(p)-pulseT*maxR;float wWW=.042;',
-        'float wWave2=exp(-(wWaveDelta*wWaveDelta)/(2.*wWW*wWW))*sin(3.14159265*pulseT);float wBurst2=exp(-pow(length(p)/.025,2.))*exp(-pulseT*5.);',
-        'float wBright=wGeom*(.058+.02*breathe+thinkExtra*.1)+wGeom*(wWave2*.88+wBurst2*.65)+caustic+parts+structure;',
-        'vec3 waterColor=bgColor+vec3(.3,.58,.9)*wBright+vec3(.18,.46,.82)*(lightBeam+ambientL);',
-        'gl_FragColor=vec4(mix(monoColor,waterColor,uTheme),1.);}',
-      ].join(' ')
-      underwaterMaterial = new THREE.ShaderMaterial({ uniforms: { uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) }, uTime: { value: 0 }, uPulse: { value: 1 }, uThinking: { value: getUnderwaterThinkingLevel(performance.now()) }, uTheme: { value: underwaterTheme ? 1 : 0 }, uCoreReady: { value: cognitionCoreReady ? 1 : 0 }, uThinkingElapsed: { value: underwaterThinking ? Math.max(0, (performance.now() - thinkingStartedAt) / 1000) : thinkingElapsedAtEnd } }, vertexShader: vertex, fragmentShader: fragment, depthWrite: false, depthTest: false })
-      document.body.classList.add('shader-ready')
-      scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), underwaterMaterial))
-      var resize = function() { underwaterRenderer.setSize(window.innerWidth, window.innerHeight, false); underwaterMaterial.uniforms.uResolution.value.set(window.innerWidth, window.innerHeight) }
-      window.addEventListener('resize', resize)
-      var render = function(now) {
-        if (!underwaterRenderer || !underwaterMaterial) return
-        underwaterMaterial.uniforms.uTime.value = now / 1000
-        underwaterMaterial.uniforms.uPulse.value = underwaterPulseStart === -Infinity ? 1 : Math.min(Math.max((now - underwaterPulseStart) / 1900, 0), 1)
-        underwaterMaterial.uniforms.uThinking.value = getUnderwaterThinkingLevel(now)
-        underwaterMaterial.uniforms.uThinkingElapsed.value = underwaterThinking ? Math.max(0, (now - thinkingStartedAt) / 1000) : thinkingElapsedAtEnd
-        underwaterMaterial.uniforms.uCoreReady.value = cognitionCoreReady ? 1 : 0
-        underwaterRenderer.render(scene, camera)
-        underwaterFrame = window.requestAnimationFrame(render)
-      }
-      underwaterFrame = window.requestAnimationFrame(render)
-      if (underwaterPulsePending) { underwaterPulseStart = performance.now(); underwaterPulsePending = false }
-      window.addEventListener('beforeunload', function() { window.cancelAnimationFrame(underwaterFrame); underwaterRenderer.dispose(); underwaterMaterial.dispose() }, { once: true })
-    } catch (_) { underwaterRenderer = null; underwaterMaterial = null }
-  }
-  underwaterReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  if (underwaterCanvas && !underwaterReducedMotion) void import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js').then(initUnderwaterShader).catch(function() {})
-
   /* ─── SSE — real-time Orca replies ─── */
   var evtSrc = null
   function connectSSE() {
@@ -3221,16 +2998,16 @@ document.addEventListener('DOMContentLoaded', function() {
       try {
         var runtime = JSON.parse(e.data)
         renderFocus(runtime)
-        setCognitionCoreReady(runtime.cognitionCoreReady === true)
-        if (runtime.cognition && runtime.cognition.active) setUnderwaterThinking(true)
+        themeRenderer.setCognitionCoreReady(runtime.cognitionCoreReady === true)
+        if (runtime.cognition && runtime.cognition.active) themeRenderer.setUnderwaterThinking(true)
       } catch (_) {}
     })
     evtSrc.addEventListener('runtime-event', function(e) {
       try {
         var ev = JSON.parse(e.data)
         if (ev.type === 'cognition.started') {
-          setCognitionCoreReady(true)
-          setUnderwaterThinking(true)
+          themeRenderer.setCognitionCoreReady(true)
+          themeRenderer.setUnderwaterThinking(true)
         } else if (ev.type === 'message.completed') {
           var replyFinished = ev.next !== 'continue' && ev.next !== 'wait'
           if (!document.body.classList.contains('chat-mode')) enterChatMode()
@@ -3240,12 +3017,12 @@ document.addEventListener('DOMContentLoaded', function() {
           if (pendingBubble && pendingBubble.classList.contains('pending') && pendingBubble.parentNode) pendingBubble.parentNode.removeChild(pendingBubble)
           if (reply) appendChatMessage(ev.messageId || ev.correlationId, 'orca', reply)
           if (replyFinished) {
-            setUnderwaterThinking(false)
-            triggerUnderwaterPulse()
-            triggerMonochromeComponentWave()
+            themeRenderer.setUnderwaterThinking(false)
+            themeRenderer.triggerUnderwaterPulse()
+            primeEffects.triggerMonochromeComponentWave()
           }
         } else if (ev.type === 'message.silent' || ev.type === 'cognition.completed' || ev.type === 'cognition.failed') {
-          setUnderwaterThinking(false)
+          themeRenderer.setUnderwaterThinking(false)
           // Cognition may intentionally produce no reply (for example no_action).
           // End only the pending bubble associated with this dashboard request.
           var pendingId = ev.correlationId && 'chat-' + ev.correlationId
@@ -3282,8 +3059,55 @@ document.addEventListener('DOMContentLoaded', function() {
   var wheelCooldown = false
   var scrollAnimationToken = 0
 
+  function syncY2KPage() {
+    var isY2K = document.body.dataset.theme === 'y2k'
+    var page = pages[currentPage]
+    if (!page || !snapViewport) return
+    var name = page.id === 'conversationPage' ? 'conversation' : page.querySelector('.hero') ? 'overview' : 'runtime'
+    document.body.dataset.dashboardPage = name
+    snapViewport.querySelectorAll('.page').forEach(function(item) { item.inert = isY2K && item !== page })
+    document.querySelectorAll('.y2k-nav [data-y2k-view]').forEach(function(button) {
+      if (button.dataset.y2kView === name) button.setAttribute('aria-current', 'page')
+      else button.removeAttribute('aria-current')
+    })
+  }
+
+  function alignY2KPage() {
+    var page = pages[currentPage]
+    if (!page || !snapViewport) return
+    ++scrollAnimationToken
+    isScrolling = false
+    wheelCooldown = false
+    snapViewport.scrollTop = page.offsetTop
+    syncY2KPage()
+  }
+
+  function goToY2KPage(index, after) {
+    if (!snapViewport || !pages[index]) return
+    currentPage = index
+    syncY2KPage()
+    var duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 440
+    smoothScrollTo(snapViewport, pages[index].offsetTop, duration, after)
+  }
+
+  document.addEventListener('click', function(e) {
+    if (document.body.dataset.theme !== 'y2k' || !snapViewport) return
+    var trigger = e.target.closest('[data-y2k-view]')
+    if (!trigger) return
+    var view = trigger.dataset.y2kView
+    if (view === 'conversation') { enterChatMode(true); return }
+    var index = view === 'runtime' ? pages.length - 1 : 0
+    document.querySelector('.y2k-nav [data-y2k-view="' + view + '"]')?.focus({ preventScroll: true })
+    goToY2KPage(index)
+  })
+  window.addEventListener('resize', function() {
+    if (document.body.dataset.theme === 'y2k') alignY2KPage()
+  })
+  syncY2KPage()
+
   if (snapViewport) {
     document.addEventListener('wheel', function(e) {
+      if (document.body.dataset.theme === 'y2k') return
       // The transcript is the only native scroll zone in chat mode. Everywhere
       // else preserves the full-page animated switch between page one and two.
       var target = e.target
@@ -3310,7 +3134,7 @@ document.addEventListener('DOMContentLoaded', function() {
     var animationToken = ++scrollAnimationToken
     var startTop = el.scrollTop
     var diff = targetTop - startTop
-    if (Math.abs(diff) < 1) { onDone && onDone(); return }
+    if (!duration || Math.abs(diff) < 1) { el.scrollTop = targetTop; onDone && onDone(); return }
     var startTime = null
     function step(timestamp) {
       if (animationToken !== scrollAnimationToken) return
@@ -3357,6 +3181,7 @@ document.addEventListener('DOMContentLoaded', function() {
   })
 
   return () => {
+    dashboardSessions.clear()
     unsubscribers.forEach((unsubscribe) => unsubscribe())
     server.close()
   }

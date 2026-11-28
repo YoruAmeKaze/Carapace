@@ -1,6 +1,6 @@
 # Project Orca — Agent 启动上下文（AGENT.md）
 
-> **给新会话/新代理的启动引导**：开工前先通读本文档，再按需深读具体文件。本文档是当前代码（**app-cordis v0.8.3 + Phase 8.B + 点餐只读 MCP MVP**）+ 设计稿（**Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/branch/memory/orca-memory-quality-design.md**）的权威快照。
+> **给新会话/新代理的启动引导**：开工前先通读本文档，再按需深读具体文件。本文档是当前代码（**app-cordis v0.9.3 + Phase 9 + 点餐只读 MCP MVP**）+ 设计稿（**Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/branch/memory/orca-memory-quality-design.md**）的权威快照。
 > 与 `README.md`（对外概述）、`dev-log.md`（历史日志）、`TODO.md`（待办）配合使用；冲突时**以本文档 + 源码为准**。
 > **维护规则（硬性，见 `guide/mainline/decisions.md` D-VER-04）**：每次代码有实质变更（新机制、版本升级），**提交前必须同步本文档**——改目录结构/机制/配置键/版本号/待办中任一项即必改对应板块；dev-log 条目末尾标注"AGENT.md 已同步"。代码改了但本文档停在旧状态 = 违规提交。
 
@@ -15,6 +15,28 @@
 - 如果无法确定应创建新远程分支，还是继续使用现有分支，必须先向用户确认，不自行猜测。
 
 ---
+
+## 当前开发状态补充
+
+Dashboard 提供 Orca Prime、Underwater 和 Y2K 主题，主题选择保存在浏览器本地。Y2K 前端资源位于 `app-cordis/dashboard/`，通过 Dashboard 本机服务提供。Y2K 的总览、对话和运行详情共用现有页面与 Runtime 接口。前景晶体随输入状态变化，减少动态效果时保留静态构图，本地 Three.js 无法加载时使用 CSS 晶体。
+
+- 共享文件系统：`fs.list/read/find/grep/mkdir/write/append` 已实现并仅授权给可信认证 Dashboard 会话；`ORCA_FS_ALLOWED_PATHS` 默认空数组。Worker/Mandate 尚未实现，因此子 Agent 没有文件系统权限。现有 `filesystem.read` 仍沿用独立的旧根目录配置。
+
+- 确认预览：同一会话和发送者同时只能准备一个预览；准备中与待确认请求共用容量限制，预览超过五分钟则拒绝，迟到的结果不会发出确认或执行。确认提示投递卡住时，超时或服务关闭会结束等待，迟到回执不能恢复确认。超时不保证预览或投递内部的外部请求已取消，预览不得执行写操作。
+
+- QQ 通道去重：内置 SnowLuma 和 HTTP 兼容适配器按会话隔离消息标识，最多保留 2000 条；达到上限时淘汰最早条目，超出窗口的重复消息可能再次进入运行时。归一化跳过非数组消息及无效消息段，避免畸形事件中断同批有效消息。
+
+- QQ 文件下载：默认关闭，启用后只接受绑定用户发出的可信、限时、单附件明确请求；dry-run 不注册，下载地址、大小及文件名均受限，避免覆盖已有文件。真实 QQ 文件下载尚未验收。
+
+- Windows 通知观察：NotifBridge MSIX 已安装并授权；publish 路径可输出 snapshot，exit 返回码 0，`NotificationChanged` 返回 `0x80070490` 时以 3 秒轮询兜底。WNL IM 当前发布 `im.notification.glimpsed`（只读、`trustedSender=false`），系统通知发布 `system.notification.received`；`extensions.im.pending_messages[channelType]` 由 WorldState reducer 设置/清除。QQ 新 toast 的旧 `im.message.received` 实机验收发生在事件迁移前；新版事件仍需重新实测。
+
+- InfoExecutor：支持调用方取消；串行队列中已取消或超时的请求不会在之后启动，同步异常统一返回执行失败。校园通知在 MCP 响应后及每次档案写入前检查取消信号；已开始的单次写入无法回滚，超时或取消也不代表底层 MCP 请求已停止。Phase 9 模拟回归可运行 `npm run smoke:phase-9`（在 `app-cordis` 目录）。
+
+- 点餐价格试算：麦当劳试算必须返回结构化成功状态及有效的人民币分金额，摘要以元展示并明确标注未下单；缺少结构化结果或金额无效时拒绝展示。瑞幸和麦当劳的建单工具清单均未列出报价标识或金额上限，建单仍关闭。
+
+- 点餐订单取消：`ORCA_LUCKIN_CANCEL_ENABLED=1` 和 `ORCA_MCD_CANCEL_ENABLED=1` 分别启用瑞幸和麦当劳的取消 Action。受信任的本机 Dashboard 或绑定用户的 QQ 消息须包含品牌及完整订单号，同一身份在 60 秒内确认后发送一次固定工具请求。麦当劳仅支持点餐订单，确认摘要显示固定原因“改主意了”。接口定义变化时拒绝提交，结果未知时先查询订单状态，禁止自动重试。默认关闭，真实取消尚未验收。
+
+Phase 9 尚未完成。订单预览确认支持 ActionHandler 在确认前准备摘要、有效期和绑定的执行回调；`pendingOrders` 提供会话及发送者绑定的内存订单快照，但尚未接入供应商预览或建单，不能用于真实下单。除可选的瑞幸和麦当劳点餐订单取消外，点餐和桌面 MCP 保持只读。`ORCA_IM_QQ_USER_ID` 配置用户本人的 QQ 号，用于可信内置 QQ 消息身份区分；QQ 写操作确认还必须匹配该 ID，未配置时拒绝，匹配本身不替代其他授权检查。内置 SnowLuma QQ 适配器可通过 `ORCA_QQ_REPLY_TARGETS` 显式允许指定群或私聊回复，并按回执确定发送状态；绑定食物识别的 QQ 群可处理受限图片并写入 food-log。写操作确认门禁支持内置 QQ 可信来源、配置 `FEISHU_ENCRYPT_KEY` 后通过签名和加密校验的飞书回调，以及配置 `ORCA_DASHBOARD_AUTH_TOKEN` 后通过 Dashboard 本机认证会话；Dashboard 会话使用 HttpOnly Cookie、CSRF token 和私有确认接口，默认未配置时拒绝。确认机制已接入 IntentionStore 的待确认及终态记录，令牌和动作参数仅保存在内存。天气与搜索为可选只读信息源，校园每日抓取需显式启用。配置与当前限制见 `guide/mainline/orca-final-runtime-architecture.md` 和 `guide/branch/info-agent/orca-info-agent-framework.md`。
 
 ## 0. 一句话定位
 
@@ -36,14 +58,14 @@ npm install --cache .npm-cache    # 沙箱环境需指定工作区内缓存
 npm run build                     # tsc 编译到 dist/
 npm start                         # node dist/index.js；或 npm run dev（tsx watch）
 
-# Windows 一键启动（含 SSH 隧道到 47.76.188.165）：根目录 start-cordis.bat
+# Windows 一键启动或重启：根目录 start-orca.bat；关闭：stop-orca.bat
 ```
 
 服务监听：`8100` 飞书 webhook（`POST /feishu/webhook`）、`8101` 外部 Push 通道、`8200` Dashboard。`ORCA_DRY_RUN=1` 本地调试（AI 回复只写日志不发飞书）。
 
 ---
 
-## 2. 当前架构（app-cordis v0.8.3 + Phase 8.B）
+## 2. 当前架构（app-cordis v0.9.3 + Phase 9）
 
 ```
 飞书 webhook → feishu-channel（ctx.emit feishu/message + feishu/image，p2p/群聊带 chat_id）
@@ -61,7 +83,7 @@ npm start                         # node dist/index.js；或 npm run dev（tsx w
             → ShortTermMemory（事件驱动的近期事件/话题/任务/状态快照，容量与 TTL 受限）
             → CognitionCore（消费 orca/cognition-request → 创建 CognitionSession → 读取 ShortTermMemory + 当前会话原文 → 受控 Action loop → LLM.chat() → 发 cognition/completed/failed）
         → ActionExecutor（Phase 4.B + 4.D + Phase 5.2：registry + builtin handlers + deferred store + scheduler consume + memory.remember/forget）→ emit 'orca/action-result'
-        → order-mcp-actions（独立瑞幸 / 麦当劳官方 MCP 只读 ActionHandler；schema 动态核验；默认关闭；不注册任何写操作）
+        → order-mcp-actions（独立瑞幸 / 麦当劳官方 MCP 查询；订单取消须分别启用及确认）
         → NotifyHandler（Phase 4.C：EventBus.get(id) 反查 → FeishuClient.sendToChat）
         → Phase 4.E：deferred-scheduler 按 chatId 分组合并 → emit merged notify Decision（上限 5 条）
   → MemoryStore（Phase 5.0：LongMemory mutation authority；JSONL + 内存索引；提供 queryFacts/getFact/upsertFact/supersedeFact/mergeFacts/compressFactEvidence/forgetFact/forgetByQuery/createForgetMarker/queryForgetMarkers/queryAudit + Candidate promote/reject/expire）
@@ -687,4 +709,4 @@ Memory → Attention（唯一路径）：
 
 ---
 
-*维护者：ka。本文档与代码同步于 **app-cordis v0.8.3 + Phase 8.B（2026-11-14）**；设计稿 **Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/branch/memory/orca-memory-quality-design.md（2026-09-08）**。*
+*维护者：ka。本文档与代码同步于 **app-cordis v0.9.3 + Phase 9（2026-11-27）**；设计稿 **Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/branch/memory/orca-memory-quality-design.md（2026-09-08）**。*

@@ -132,6 +132,29 @@ for (const mode of ['unknown', 'failed', 'sent']) {
   else check(`Feishu ${mode} 不写 conversation-reply 且不续发`, replies === 0 && calls === 1)
 }
 
+// QQ replies continue only after an acknowledged send.
+for (const status of ['sent', 'unknown']) {
+  const ctx = baseContext()
+  ctx.provide('eventBus', new EventBus())
+  ctx.provide('feishu', { sendToChat: async () => { throw new Error('wrong route') } })
+  let sends = 0
+  let calls = 0
+  ctx.provide('qqReplySender', { sendReply: async (session, key) => {
+    if (session !== 'qq:123' || key !== 'route-key') throw new Error('wrong QQ route')
+    sends++
+    return status === 'sent' ? { status: 'sent', ok: true, externalMessageId: '1' } : { status: 'unknown', ok: false, retryable: false }
+  } })
+  ctx.provide('llm', { chat: async () => { calls++; return message('QQ reply', calls === 1 ? 'continue' : 'done') } })
+  await ctx.plugin(cognitionOutputPlugin, { runtime: { enabled: true } })
+  const core = createCognitionCore(ctx)
+  ctx.on('orca/cognition-request', req => core.onCognitionRequest(req))
+  const req = request(`qq-${status}`, 'qq:123', 'original')
+  req.attentions[0].qqReplyKey = 'route-key'
+  core.onCognitionRequest(req)
+  await wait(80)
+  check(`QQ ${status} acknowledgement controls continuation`, sends === (status === 'sent' ? 2 : 1) && calls === (status === 'sent' ? 2 : 1))
+}
+
 // 10. continuation 达到最大消息数后停止。
 {
   const ctx = baseContext()

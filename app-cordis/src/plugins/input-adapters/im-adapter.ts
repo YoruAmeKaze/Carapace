@@ -27,14 +27,24 @@ import type { OrcaIMConfig } from '../../config.js'
 import { createMockIMAdapter } from '../../services/mock-im-adapter.js'
 import { createQQAdapter } from '../../services/qq-adapter.js'
 import { createSnowLumaQQAdapter } from '../../services/snowluma-qq-adapter.js'
+import { markTrustedQQEnvelope } from '../qq-food-image.js'
+import { trustQQEnvelope } from '../../services/channelIdentity.js'
 import type { RuntimeAdapter } from '../../types/runtime-adapter.js'
 import type { MessageEnvelope } from '../../types/im.js'
 import type { ConversationStore } from '../../types/orca-domain.js'
+import { onebotV11Protocol } from '../channels/protocols/onebot-v11.js'
 
 /**
  * 创建 IM Adapter RuntimeAdapter（内部）
  * 根据 config.mode 选择 mock、SnowLuma WebSocket 或兼容 HTTP
  */
+function trustedQQTransport(wsUrl: string, token?: string): boolean {
+  try {
+    const url = new URL(wsUrl)
+    return (url.protocol === 'ws:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) || (url.protocol === 'wss:' && !!token)
+  } catch { return false }
+}
+
 function createIMRuntimeAdapter(
   bus: EventBus,
   config: OrcaIMConfig,
@@ -50,12 +60,18 @@ function createIMRuntimeAdapter(
     }
     return createSnowLumaQQAdapter(
       {
-        onEnvelope(envelope: MessageEnvelope) {
+        onEnvelope(envelope: MessageEnvelope, qqReplyKey?: string) {
+          const trustedSender = onebotV11Protocol.capabilities.senderIdentity === 'provider-reported' && trustedQQTransport(config.qq!.wsUrl!, config.qq!.wsAccessToken)
+          envelope.trustedSender = trustedSender
+          if (trustedSender) {
+            markTrustedQQEnvelope(envelope)
+            trustQQEnvelope(envelope, qqReplyKey)
+          }
           appendConversationMessage(conversationStore, envelope)
           bus.publish({
             source: envelope.source as 'im.qq' | 'im.wechat',
             type: envelope.direction === 'out' ? 'im.message.sent' : 'im.message.received',
-            data: { envelope },
+            data: { envelope, qqReplyKey },
             sessionId: `${envelope.source === 'im.qq' ? 'qq' : 'wechat'}:${envelope.conversationId}`,
             priority: 1,
           })
@@ -67,6 +83,8 @@ function createIMRuntimeAdapter(
         selfId: config.qq.selfId,
         reconnectMinMs: config.qq.reconnectMinMs,
         reconnectMaxMs: config.qq.reconnectMaxMs,
+        reconnectMaxAttempts: config.qq.reconnectMaxAttempts,
+        replyTargets: new Set((process.env.ORCA_QQ_REPLY_TARGETS ?? '').split(',').map(value => value.trim()).filter(Boolean)),
       },
       logger,
     )
@@ -80,6 +98,7 @@ function createIMRuntimeAdapter(
     return createQQAdapter(
       {
         onEnvelope(envelope: MessageEnvelope) {
+          envelope.trustedSender = Boolean(config.qq?.accessToken)
           appendConversationMessage(conversationStore, envelope)
           bus.publish({
             source: envelope.source as 'im.qq' | 'im.wechat',
@@ -110,7 +129,7 @@ function createIMRuntimeAdapter(
 function appendConversationMessage(store: ConversationStore | undefined, envelope: MessageEnvelope): void {
   store?.append({
     messageId: envelope.messageId,
-    conversationId: envelope.conversationId,
+    conversationId: 'orca-main',
     channelSessionId: `qq:${envelope.conversationId}`,
     direction: envelope.direction === 'in' ? 'user' : 'assistant',
     text: envelope.content,
@@ -171,6 +190,7 @@ export function imAdapter(ctx: Context, config: OrcaConfig): (() => void) | unde
   }
 
   const adapter = createIMRuntimeAdapter(bus, imConfig, ctx.logger, conversationStore)
+  if ('sendReply' in adapter) ctx.provide('qqReplySender', adapter as RuntimeAdapter & import('../../services/snowluma-qq-adapter.js').QQReplySender)
   adapter.start()
   return () => {
     adapter.stop()

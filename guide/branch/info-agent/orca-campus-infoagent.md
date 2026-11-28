@@ -1,6 +1,6 @@
 # Campus Crawler InfoAgent 设计文档
 
-> 状态：**已实现**（`plugins/info-agents-campus.ts` + `plugins/campus-notices-action.ts`；MCP 服务器 `modules/campus-crawler-mcp/` 已完成）
+> 状态：**Pull、只读 Action 和可选每日定时抓取已实现；真实完整对话待验证**（`plugins/info-agents-campus.ts`、`plugins/campus-notices-action.ts`、`plugins/campus-notice-schedule.ts`；MCP 服务器 `modules/campus-crawler-mcp/`）
 > 日期：2026-11-17
 > 前置依赖：`guide/branch/info-agent/orca-stdio-mcp-client.md`（stdio MCP 客户端基座）
 > 关联：`modules/campus-crawler-mcp/`（已完成的 MCP 服务器）
@@ -17,13 +17,15 @@ ORCA_RUNTIME_ENABLED=1
 ORCA_ACTION_ENABLED=1
 ORCA_STDIO_MCP_SERVERS='{"campus":{"command":"node","args":["D:/vibeCoding/Project_ORCA/modules/campus-crawler-mcp/src/server.js"]}}'
 ORCA_CAMPUS_AGENT_ENABLED=1
+# 可选：启用重庆时间每天 08 时抓取
+ORCA_CAMPUS_DAILY_ENABLED=1
 ```
 
 - MCP 依赖需分别在 `app-cordis` 和 `modules/campus-crawler-mcp` 目录安装；子进程只继承 MCP SDK 默认环境变量及显式配置的 `env`，不放敏感信息。
 - `campus.notices` 当前可通过 InfoExecutor 调用，启用 Runtime Action 时也注册为模型可见的只读 Action。
-- 抓取成功会尝试写入校园记录；正文成功后会补全原有列表记录；写档失败不会导致 Pull 失败。
-- 定时规则与待处理事项尚未接入；真实模型选择工具 → 结果回流 → 最终用户回复的完整对话尚未验证。
-- 验证：`node scripts/smoke-stdio-mcp.mjs`、`node scripts/smoke-campus-infoagent.mjs`、`node scripts/smoke-campus-action.mjs`。
+- 抓取成功会写入校园记录；正文成功后会补全原有列表记录；写档失败返回 `STORE_FAILED`，已写入的记录不会回滚。
+- 设置 `ORCA_CAMPUS_DAILY_ENABLED=1` 后，通过心跳在重庆时间每天 08 时调用一次；去重状态仅在进程内保存，重启后可能重复调用。待处理事项尚未接入，真实模型选择工具到最终用户回复的完整对话尚未验证。
+- 验证：`node scripts/smoke-stdio-mcp.mjs`、`node scripts/smoke-campus-infoagent.mjs`、`node scripts/smoke-campus-action.mjs`。2026-11-22 通过 stdio 直接调用真实校园 MCP，返回两条通知；未验证真实对话或定时落盘。
 
 ---
 
@@ -34,12 +36,13 @@ Campus Crawler InfoAgent 是 Orca 获取重庆邮电大学教务处通知的信�
 **职责：**
 - 将 `modules/campus-crawler-mcp` 的 `campus_notices_fetch` 工具包装为 Orca InfoAgent
 - 提供 Pull 模式查询（Orca 主动获取通知列表）
-- 提供 Push 模式写档（定时抓取新通知并写入 InfoRecordStore）
-- 在 Orca 对话中可被 LLM 发现和调用
+- Pull 成功后尝试写入 InfoRecordStore
+- 通过只读 Action 向 LLM 暴露能力；完整对话尚未验证
+- 可选地在每天 08 时触发抓取；通知主动推送留待后续设计
 
 **不做什么：**
 - 不爬取需要登录的内容（作业、成绩、课表）
-- 不执行任何写操作（只读信息源）
+- 不对外部网站执行写操作；Pull 成功后可在本地写入通知档案
 - 不直接回复用户（由 Orca 汇总后回复）
 - 不处理飞书/QQ 消息（只提供信息能力）
 
@@ -50,13 +53,9 @@ Campus Crawler InfoAgent 是 Orca 获取重庆邮电大学教务处通知的信�
 ```
 用户消息："最近有什么教务通知？"
   ↓
-Orca CognitionCore 理解意图
+Orca CognitionCore 选择 campus.notices Action（完整对话待验证）
   ↓
-查档案（InfoRecordStore.query({namespace:'campus', type:'notice'})）
-  ↓
-档案未命中（或太旧，> 6h）
-  ↓
-派活（InfoExecutor.execute({agent:'campus.notices', input:{limit:5}})）
+ActionExecutor → InfoExecutor → campus.notices InfoAgent
   ↓
 ┌────────────────────────────────────────────────────┐
 │ Campus InfoAgent (MCP 适配器)                      │
@@ -82,62 +81,11 @@ Orca 汇总 + 回复用户
 
 ### 3.1 注册信息
 
-```typescript
-// 伪代码示例
-const campusNoticesAgent: InfoAgent = {
-  meta: {
-    name: 'campus.notices',
-    description: '获取重庆邮电大学教务处公开通知列表（最近发布的课程、考试、活动通知）',
-    tags: ['education', 'campus', 'notice', 'cqupt'],
-    
-    inputSchema: z.object({
-      limit: z.number().int().min(1).max(10).default(5)
-        .describe('返回通知数量，1-10'),
-      includeContent: z.boolean().default(false)
-        .describe('是否包含通知正文（会增加请求时间）')
-    }),
-    
-    outputSchema: z.object({
-      sourceId: z.literal('cqupt-jwc'),
-      fetchedAt: z.string(),  // ISO 8601
-      notices: z.array(z.object({
-        title: z.string(),
-        url: z.string(),
-        publishedAt: z.string().nullable(),  // YYYY-MM-DD
-        content: z.string().nullable().optional(),
-        contentStatus: z.enum(['success', 'unavailable']).optional()
-      }))
-    }),
-    
-    modes: ['pull', 'push'],
-    recordTypes: ['notice'],
-    
-    kind: 'tool',
-    timeoutMs: 30000,  // 单次爬取最多 30s
-    isConcurrencySafe: true,  // 只读操作，可并发
-    costHint: 'free'
-  },
-  
-  execute: async (req, deps) => {
-    // 实现见 §4
-  }
-}
-```
+当前元信息采用 InfoExecutor 支持的 JSON Schema 子集，`modes: ['pull']`、`backend: 'mcp'`、`timeoutMs: 180000`、`isConcurrencySafe: true`。输入 `limit` 为 1–10 的整数，默认 5；`includeContent` 为布尔值，默认 false。Agent 在调用后校验 MCP 返回的数据，具体契约以 `app-cordis/src/plugins/info-agents-campus.ts` 为准。
 
 ### 3.2 Prompt 注入（给 LLM 看的能力描述）
 
-当 LLM 需要选择信息源时，`campus.notices` 会以以下形式注入 prompt：
-
-```
-【可用信息源】
-
-campus.notices
-  获取重庆邮电大学教务处公开通知列表（最近发布的课程、考试、活动通知）
-  参数：
-    - limit: 返回通知数量，1-10，默认 5
-    - includeContent: 是否包含通知正文（会增加请求时间），默认 false
-  标签：education, campus, notice, cqupt
-```
+Action 的 `llmDescription` 由运行时技能目录暴露给模型，说明通知来源、参数和外部网页内容的不可信边界。是否在真实对话中被选择并形成最终回复尚未验证。
 
 ---
 
@@ -145,8 +93,10 @@ campus.notices
 
 ### 4.1 execute() 逻辑
 
+以下为流程示意，不是可直接调用的实现：实际 MCP 管理器和档案库在创建 Agent 时注入；写档时会去重，写档失败返回 `STORE_FAILED`，详见 §5.2。解析失败返回 `BAD_OUTPUT`。
+
 ```typescript
-// 伪代码
+// 流程伪代码
 async function execute(req: InfoRequest, deps: AgentDeps): Promise<InfoResult> {
   const { limit = 5, includeContent = false } = req.input
   
@@ -206,55 +156,38 @@ async function execute(req: InfoRequest, deps: AgentDeps): Promise<InfoResult> {
 
 | MCP 错误码 | InfoAgent 错误码 | retryable | 说明 |
 |---|---|---|---|
-| `NOTICE_LAYOUT_CHANGED` | `LAYOUT_CHANGED` | false | 网站结构变化，需更新爬虫代码 |
-| `NOTICE_HTTP_*` | `HTTP_ERROR` | true | 网络或服务器错误，可重试 |
-| `NOTICE_RESPONSE_TOO_LARGE` | `RESPONSE_TOO_LARGE` | false | 返回内容超限 |
-| `NOTICE_URL_REJECTED` | `SECURITY_VIOLATION` | false | URL 验证失败（不应发生） |
-| `NOTICE_FETCH_FAILED` | `FETCH_FAILED` | true | 未知错误，保守可重试 |
+| `NOTICE_LAYOUT_CHANGED` | `NOTICE_LAYOUT_CHANGED` | false | 网站结构变化，需更新爬虫代码 |
+| `NOTICE_HTTP_*` | 原错误码 | true | HTTP 错误 |
+| `NOTICE_RESPONSE_TOO_LARGE` | 原错误码 | false | 返回内容超限 |
+| `NOTICE_URL_REJECTED` | 原错误码 | false | URL 验证失败 |
+| `NOTICE_FETCH_FAILED` | 原错误码 | true | 网络错误或未知错误 |
+| `MCP_NOT_READY` / `MCP_ERROR` / `TIMEOUT` | 原错误码 | true | MCP 不可用或调用超时 |
+| 无法解析或不符合结构的结果 | `BAD_OUTPUT` | false | MCP 返回数据无效 |
 
 ---
 
-## 5. Push 模式实现
+## 5. 档案写入与定时抓取
 
 ### 5.1 定时抓取
 
-**触发方式：**
-- 由 `ScheduledRuleRegistry` 注册定时规则
-- 每天 08:00、14:00、20:00 各执行一次（避免高频爬取）
-- 触发后自动调用 `InfoExecutor.execute({agent:'campus.notices', input:{limit:10}})`
-
-**规则注册（伪代码）：**
-```typescript
-// 在 info-agents-campus.ts 插件中
-ctx.scheduledRules.register({
-  id: 'campus-notices-fetch',
-  cron: '0 0 8,14,20 * * *',  // 每天 3 次
-  handler: async () => {
-    await ctx.infoExecutor.execute({
-      agent: 'campus.notices',
-      input: { limit: 10, includeContent: false },
-      sessionId: 'background-task'
-    })
-  }
-})
-```
+启用 `ORCA_CAMPUS_DAILY_ENABLED=1` 并注册校园 Agent 后，`campus-notice-schedule` 监听调度心跳，在重庆时间 08 时调用 `campus.notices`，每次最多获取 10 条。每个进程在同一天的 08 时最多触发一次；失败不会在当日重试，进程重启后可能再次触发。该机制不提供自定义时间表或跨进程持久去重。
 
 ### 5.2 档案去重
 
-**去重策略：**
-- `InfoRecord.id` = `hash(namespace + type + url)`（通知 URL 是唯一标识）
-- InfoRecordStore 在 `append()` 时检查是否已存在同 ID 记录
-- 已存在则跳过（不重复写入）
+**当前策略：**
+- 单个 Agent 实例串行处理写入，并在 `campus` / `notice` 记录中按 URL 查重；记录 ID 使用随机 UUID。
+- 已存在的通知通常跳过；新结果有正文而旧记录没有时，追加使用 `supersedes` 指向旧记录的新记录。
+- 该去重只在单个实例内串行化，不保证跨进程原子去重，也不跟踪已有正文的后续修改。
 
 **TTL 策略：**
-- 通知记录 `ttlDays: 30`（30 天后自动清理）
-- 定期执行 `InfoRecordStore.pruneExpired()`（每天 04:00）
+- 通知记录 `ttlDays: 30`；过期记录可通过 `pruneExpired()` 清理。
+- 框架启动时执行清理；每天 04:00 的定期清理尚未实现。
 
 ### 5.3 urgency 门控
 
-所有 Push 写入的通知记录 `urgency: 0`（静默入库），不主动推送给用户。
+当前 Pull 写入的通知记录 `urgency: 0`（静默入库），不主动推送给用户。
 
-**未来扩展（Phase 10.C）：**
+**未来扩展（Phase 9 后续：自主 Briefing）：**
 - 如果通知标题包含"紧急""重要""必读"等关键词 → `urgency: 1`（进入待汇报队列）
 - Orca 在下次对话时自动检索 `urgency: 1` 的记录，在回复中提及
 
@@ -267,7 +200,7 @@ ctx.scheduledRules.register({
 ```typescript
 // 单条通知记录
 interface CampusNoticeRecord {
-  id: string           // hash(namespace + type + url)
+  id: string           // 随机 UUID
   namespace: 'campus'
   type: 'notice'
   ts: number           // 抓取时间（毫秒）
@@ -317,18 +250,18 @@ const records = await ctx.infoStore.query({
 ORCA_STDIO_MCP_ENABLED=1
 ORCA_STDIO_MCP_SERVERS='{"campus":{"command":"node","args":["D:/vibeCoding/Project_ORCA/modules/campus-crawler-mcp/src/server.js"]}}'
 
-ORCA_INFO_AGENTS_ENABLED=1
+ORCA_RUNTIME_ENABLED=1
+ORCA_ACTION_ENABLED=1
 ORCA_CAMPUS_AGENT_ENABLED=1
-ORCA_CAMPUS_AUTO_FETCH=1  # 启用定时抓取
 ```
 
 ### 7.2 插件注册
 
 ```
 app-cordis/src/plugins/info-agents-campus.ts
-  → 注册 campusNoticesAgent
-  → 注册定时规则（如果 ORCA_CAMPUS_AUTO_FETCH=1）
-  → 依赖 ctx.stdioMcp、ctx.infoExecutor、ctx.infoStore
+  → 注册 campus.notices InfoAgent，依赖 ctx.stdioMcp、ctx.infoAgents、ctx.infoStore
+app-cordis/src/plugins/campus-notices-action.ts
+  → 注册只读 Action，依赖 ActionExecutor 和 InfoAgent 框架
 ```
 
 ### 7.3 Cordis 依赖链
@@ -351,8 +284,8 @@ infoCampusPlugin (业务层，已实现)
 
 **Orca 内部流程：**
 1. CognitionCore 理解意图 → 需要 campus 信息
-2. 查档案 → 未命中或超过 6h
-3. InfoExecutor.execute('campus.notices', {limit:5})
+2. 选择 campus.notices Action（真实模型选择尚未验证）
+3. Action 通过 InfoExecutor 调用 InfoAgent；当前不做 6 小时缓存判断
 4. 返回 5 条通知
 5. Orca 汇总
 
@@ -364,7 +297,7 @@ infoCampusPlugin (业务层，已实现)
 > 
 > 详情可以访问教务处官网查看完整内容。
 
-### 8.2 定时抓取 + 被动提及
+### 8.2 定时抓取 + 被动提及（未来设想）
 
 **背景：** 定时规则在 08:00 抓取到一条新通知
 
@@ -378,7 +311,7 @@ infoCampusPlugin (业务层，已实现)
 **MVP 阶段回复：**
 > 今天重庆多云，12-18°C。
 
-**Phase 10.C 后回复：**
+**Phase 9 后续（自主 Briefing）后回复：**
 > 今天重庆多云，12-18°C。
 > 
 > 顺便提醒你，今天早上教务处发布了一条关于期末考试安排的通知，可能需要关注。
@@ -395,24 +328,26 @@ infoCampusPlugin (业务层，已实现)
 
 ### 9.2 爬取频率限制
 
-- 定时抓取最多每天 3 次（08:00、14:00、20:00）
-- 单次用户查询触发的爬取不受限制（但有 MCP 超时 30s）
-- 不支持用户自定义定时规则（防止滥用）
+- 每天 08:00 的可选抓取由调度心跳触发，重启后当日可能重复调用。
+- 当前不设用户查询频率限制；单次 HTTP 请求超时 15 秒，Agent 和 MCP 工具调用各设 180 秒超时。
+- 不支持用户自定义定时规则。
 
 ### 9.3 错误隔离
 
 - MCP 子进程崩溃不影响 Orca 主进程
 - 爬取失败时返回错误，不阻塞 Orca 回复其他内容
-- 档案写入失败不影响 Pull 模式返回结果
+- 档案写入失败返回 `STORE_FAILED`，此前已写入的记录保留。
 
 ---
 
 ## 10. 验收标准
 
+以下为验收目标，不能仅凭组件测试推断真实对话通过。当前 smoke 覆盖注册、模拟 Pull、错误、写档、去重、TTL、模拟正文和并发；C6 尚未实现，C8 完整真实对话尚未验证。真实站点返回数量取决于网站实际数据。
+
 | 测试组 | 覆盖点 |
 |---|---|
 | **C1 注册** | InfoAgentRegistry.list() 包含 `campus.notices` |
-| **C2 Pull 调用** | execute({limit:5}) → 返回 5 条通知 → 格式符合 outputSchema |
+| **C2 Pull 调用** | execute({limit:5}) → 返回至多 5 条有效通知 |
 | **C3 错误处理** | 模拟网站不可达 → 返回 `{ok:false, retryable:true}` |
 | **C4 档案写入** | Pull 成功后 → InfoRecordStore.query() 能查到记录 |
 | **C5 去重** | 连续两次 Pull → 档案中同一通知只有一条记录 |
@@ -447,7 +382,7 @@ infoCampusPlugin (业务层，已实现)
 - **校园新闻**：`campus.news`（news.cqupt.edu.cn）
 - **学院通知**：`college.notices`（按学院分 namespace）
 
-### 12.2 智能汇总（Phase 10.B）
+### 12.2 智能汇总（Phase 9 后续：LLM Reflection）
 
 定时抓取后，用 LLM 生成通知摘要：
 

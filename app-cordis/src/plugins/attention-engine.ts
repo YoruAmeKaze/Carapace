@@ -65,6 +65,8 @@ function emitItemsWithDedupAndThrottle(
   let droppedByDedup = 0
   let droppedByThrottle = 0
   for (const item of items) {
+    // Pending state is updated by WorldStateUpdater from the original event; do not enqueue cognition.
+    if (item.ruleId === 'im-notification-glimpsed') continue
     if (!dedup.shouldEmit(item)) {
       droppedByDedup++
       continue

@@ -17,6 +17,7 @@
  *   OneBot HTTP client → HTTP POST → qqAdapter.handleHTTP() → MessageEnvelope → EventBus.publish()
  */
 
+import { createOneBotV11Protocol } from '../plugins/channels/protocols/onebot-v11.js'
 import http from 'node:http'
 import type { ServerResponse } from 'node:http'
 import type { IncomingMessage } from 'node:http'
@@ -36,96 +37,11 @@ export interface QQAdapterConfig {
   maxBodyBytes?: number
 }
 
-// ── OneBot v11 类型 ─────────────────────────────────────────────────────
 
-interface OneBotMessageEvent {
-  post_type: 'message' | 'message_sent'
-  sub_type?: string
-  message_id: number
-  message_seq?: number
-  group_id?: number
-  discuss_id?: number
-  user_id: number
-  message: Array<{ type: string; data: Record<string, unknown> }>
-  raw_message?: string
-  font?: number
-  sender?: { user_id: number; nickname?: string; card?: string; role?: string }
-  self_id: number
-  time: number
-  message_type: 'private' | 'group' | 'discuss'
+// Preserve the legacy API while delegating protocol translation to the shared OneBot Protocol.
+export function normalizeQQEvent(event: unknown, platform: string, _selfId?: string): MessageEnvelope | null {
+  return createOneBotV11Protocol(platform).normalize(event)
 }
-
-type OneBotEvent = OneBotMessageEvent | Record<string, unknown>
-
-// ── 辅助函数 ─────────────────────────────────────────────────────────────
-
-function extractText(message: Array<{ type: string; data: Record<string, unknown> }>): string {
-  return message
-    .filter(seg => seg.type === 'text')
-    .map(seg => String(seg.data['text'] ?? ''))
-    .join('')
-}
-
-function extractAttachments(message: Array<{ type: string; data: Record<string, unknown> }>): Array<{ kind: string; ref: string; name?: string }> {
-  return message
-    .filter(seg => ['image', 'file', 'record', 'video'].includes(seg.type))
-    .map(seg => ({
-      kind: seg.type === 'record' ? 'audio' : seg.type,
-      ref: String(seg.data['url'] ?? seg.data['file'] ?? seg.data['path'] ?? ''),
-      ...(seg.data['name'] ? { name: String(seg.data['name']) } : {}),
-    }))
-    .filter(item => item.ref.length > 0)
-}
-
-function mentionsSelf(message: Array<{ type: string; data: Record<string, unknown> }>, selfId?: string): boolean {
-  if (!selfId) return false
-  return message.some(seg => seg.type === 'at' && String(seg.data['qq'] ?? seg.data['user_id'] ?? '') === selfId)
-}
-
-function isGroupEvent(event: OneBotMessageEvent): boolean {
-  return event.message_type === 'group'
-}
-
-function buildConversationId(event: OneBotMessageEvent): string {
-  if (event.group_id) return String(event.group_id)
-  return String(event.user_id)
-}
-
-function isMessageEvent(e: OneBotEvent): e is OneBotMessageEvent {
-  const postType = (e as OneBotMessageEvent).post_type
-  return postType === 'message' || postType === 'message_sent'
-}
-
-// ── OneBot → MessageEnvelope ─────────────────────────────────────────────
-
-export function normalizeQQEvent(event: OneBotEvent, platform: string, selfId?: string): MessageEnvelope | null {
-  if (!isMessageEvent(event)) return null
-
-  const msgEvent = event
-  const dir: 'in' | 'out' = msgEvent.post_type === 'message' ? 'in' : 'out'
-  const senderId = String(msgEvent.sender?.user_id ?? msgEvent.user_id ?? 0)
-  const conversationId = buildConversationId(msgEvent)
-  const text = extractText(msgEvent.message ?? [])
-
-  const attachments = extractAttachments(msgEvent.message ?? [])
-  return {
-    messageId: String(msgEvent.message_id ?? `${platform}-${Date.now()}`),
-    source: platform,
-    direction: dir,
-    senderId,
-    conversationId,
-    timestamp: (msgEvent.time ?? Math.floor(Date.now() / 1000)) * 1000,
-    content: text,
-    metadata: {
-      senderName: msgEvent.sender?.nickname,
-      isGroup: isGroupEvent(msgEvent),
-      mentionedMe: mentionsSelf(msgEvent.message ?? [], selfId ?? String(msgEvent.self_id ?? '')),
-      ...(attachments.length > 0 ? { attachments } : {}),
-      selfId: String(msgEvent.self_id ?? ''),
-    },
-  }
-}
-
 // ── HTTP Server ─────────────────────────────────────────────────────────
 
 export function createQQAdapter(
@@ -194,19 +110,20 @@ export function createQQAdapter(
       }
       try {
         const raw = JSON.parse(body)
-        const events: OneBotEvent[] = Array.isArray(raw) ? raw : [raw]
+        const events: unknown[] = Array.isArray(raw) ? raw : [raw]
 
         for (const rawEvent of events) {
           const envelope = normalizeQQEvent(rawEvent, config.platform, config.selfId)
           if (envelope) {
             // 某些桥接层会把自己的消息以 message 事件回放；接收链路必须丢弃，避免回环。
             if (envelope.direction === 'in' && config.selfId && envelope.senderId === config.selfId) continue
-            const dedupKey = `${envelope.source}:${envelope.messageId}:${envelope.direction}`
+            const dedupKey = JSON.stringify([envelope.source, envelope.conversationId, envelope.messageId, envelope.direction])
             if (seen.has(dedupKey)) continue
             seen.set(dedupKey, Date.now())
             if (seen.size > 2000) {
               const cutoff = Date.now() - 10 * 60 * 1000
               for (const [key, at] of seen) if (at < cutoff) seen.delete(key)
+              while (seen.size > 2000) seen.delete(seen.keys().next().value!)
             }
             handlers.onEnvelope(envelope)
             logger.info(

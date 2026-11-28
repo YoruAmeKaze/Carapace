@@ -598,6 +598,21 @@ Subagent 可以存在，但它不应该被定义为另一个独立的 Orca。
 
 最终的主体仍然是 Orca。
 
+### Orca 自己执行 vs 派生 Worker 的划分标准
+
+Orca 不是纯调度者，也不是把所有工作外包的 Router。大多数日常任务由 Orca 在主 Cognition 中直接完成；只有满足以下条件时才派生 Worker：
+
+| 条件 | 例子 |
+|---|---|
+| 需要并行的独立子任务 | 同时读三份文档做对比 |
+| 长时间执行会阻塞主认知 | 批量处理大量文件、运行测试套件 |
+| 子任务的中间步骤不应污染主 Working Memory | 代码重构的中间尝试 |
+| 需要隔离执行环境 | 沙箱运行不可信代码 |
+
+对话、单步工具调用（读文件、查天气、回复消息、设提醒）等日常操作不应派生 Worker——这些任务需要 Orca 的人格、记忆和上下文在场，隔离反而破坏认知连续性，开销也大于收益。
+
+Worker 的权限由创建时的 Mandate 确定，不能超出 Orca 授权的范围。后续消息如果超出原始授权，Worker 应退回给 Orca 重新评估，而不是自行扩权。
+
 ------
 
 ## 13. 持续存在与异步性
@@ -1018,3 +1033,56 @@ JE V 暂定为候选的认知前置层，不作为第二个聊天主体，也不
 6. 在上述闭环稳定后，再以可替换 provider 方式评估 JE V；不得让它绕过 Scheduler、ActionExecutor 或既有安全边界。
 
 当前明确不做：为每个意图创建独立定时器、每条消息启动一个 LLM、把所有历史重新塞回 Prompt、把 Attention 规则直接扩展成 Action 决策器、或新增并行的 Manager/执行器层。
+
+
+------
+
+## 22. Worker Session 与主会话 Context 演进方向（2026-11-22）
+
+本节记录对 DeepSeek Router + Worker 架构的参考与 Orca 的差异化选择。
+
+### 22.1 参考来源
+
+DeepSeek Harness 团队于 2026-10-31 发布了 Router + Worker 两层架构的技术文章与开源原型（dsh-superagent-prototype，MIT 协议）。其核心设计是：Router 作为持续运行的全局协调层（不持有 Bash 权限，只做调度），Worker 在独立 Session 和目录中执行具体任务，结果通过 Report 回传 Router。
+
+官方实验数据：与中性 prompt 的单 Session 方案相比，Router + Worker 在合成负载下使 P50 完成时间缩短约 39%，P95 缩短约 47%，代价是 cache-read token 消耗约为前者的 3.8 倍。
+
+### 22.2 Orca 与 DeepSeek 的场景差异
+
+| 维度 | DeepSeek Super-agent | Orca |
+|---|---|---|
+| 核心场景 | 并行编码任务管理（多 Ticket 同时跑） | 个人持续 AI 助理（对话、感知、记忆） |
+| Router 是否干活 | 不干，连 Bash 都没有 | Orca 是主体，直接执行大多数任务 |
+| Session 模型 | 每个 Ticket 一个独立 Worker Session | 单一主体 orca-main，串行 Cognition |
+| 身份 | Router/Worker 无人格 | Orca 有身份、人格、记忆 |
+
+DeepSeek 的「Router 不干活」设计是为了防止 Router 被长工具调用阻塞而拖慢所有任务派发。这个理由不适用于 Orca——Orca 的日常任务本质上是对话级操作，不存在同等的阻塞风险，且用户始终在和 Orca 本人说话。
+
+### 22.3 从 DeepSeek 借鉴的具体机制
+
+**Worker Session 隔离**：Worker 拥有独立的 context window、working directory 授权范围和认知预算。Worker 的中间推理步骤不进入 Orca 主 Working Memory，只有最终 Report 回传。这防止子任务的尝试性操作污染 Orca 的认知状态。
+
+**Thread Subscription（直接订阅）**：Worker 创建后，后续与该任务相关的消息（如工具回调、追加指令）直接路由到对应 Worker，不需要每次都经过 Orca 重新判断归属。但订阅不能扩大原始 Mandate 的权限范围。
+
+**Mandate（任务授权）**：Orca 创建 Worker 时明确授权范围——可访问的目录、可用工具集、最大认知轮次。Worker 不能自行扩大授权；若后续消息超出范围，退回 Orca 重新评估。
+
+**Inline & Spill（Context as Cache）**：Orca 的 ContextAssembler 已做四维度上下文组装，但注入策略是暴力截取最近 N 轮。演进方向是：近期必要信息直接 Inline 注入，旧对话只保留摘要和检索指针（Spill），CognitionCore 在推理中按需通过检索获取更早的历史，而不是每次全量注入。这与 §5 中「Memory 是 Orca 可以主动探索的认知空间」一致。
+
+**Router Batching**：CognitiveScheduler 的合并窗口（Phase 8.C）已实现类似机制，可复用于 Worker 结果批量回传处理。
+
+### 22.4 主会话 Context 的中间层问题
+
+当前 ConversationStore 存储近期消息原文，注入最近 N 轮。几天前的对话既不在近期窗口内，ReflectionEngine 也不一定将其提炼为长期记忆，这段内容处于两者之间的盲区。
+
+解决这个盲区有两条技术路径：
+
+**摘要折叠（Spill）**：消息溢出窗口时，对溢出部分生成摘要段落作为记忆折叠点插入 context，而不是直接丢弃。这与 DeepSeek 的 Spill 机制类似，但不依赖 KV cache 结构，适合 Orca 的 JSONL 存储模型。
+
+**Chain of Recall（按需检索）**：CognitionCore 在推理中发现需要更早上下文时，主动查询 ConversationStore 或 MemoryStore，而非每次全量注入。这与 §5 中「Memory 是 Orca 可以主动探索的认知空间」的设计一致。两种路径可以结合使用：折叠处理近期溢出，Chain of Recall 处理更深的历史追溯。
+
+### 22.5 不借鉴的部分
+
+- Router 不给工具权限：Orca 是个人助理，需要自己直接执行工具调用。
+- Worker = 独立 OS 用户：Orca 是 local-first 单用户系统，不需要 OS 级进程隔离。
+- GitHub-centric 的 Source/Trigger/Ticket 模型：Orca 的事件源是 IM、日历、文件系统，不是代码仓库。
+- 把长期记忆问题交给 Inline & Spill 完全解决：DeepSeek 明确承认跨月记忆仍是未解问题，Orca 通过 MemoryStore + ReflectionEngine 有独立的解法路径。

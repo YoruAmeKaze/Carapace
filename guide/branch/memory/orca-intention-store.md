@@ -153,7 +153,7 @@ Intention → AttentionItem {
 
 CognitionCore cognition/completed 后，如果当前 Cognition 是处理某 Intention 唤醒的（通过 metadata.intentionId 追踪），调用 `intentionStore.resolve(intentionId)`。
 
-### 4.5 Briefing（Phase 10.C 预留）
+### 4.5 Briefing（Phase 9 后续预留）
 
 Briefing Rule 触发时，调用 `intentionStore.query({ status: ['pending', 'deferred'] })` 获取活跃意图列表，作为 Briefing 内容来源之一。
 

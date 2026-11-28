@@ -4,3 +4,7 @@ dist/
 .env
 *.log
 data/
+run/windows-services.json
+
+# Dashboard 原型与设计探索资源（不入库）
+dashboard/prototypes/

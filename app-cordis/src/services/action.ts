@@ -675,6 +675,7 @@ export function createNotifyHandler(ctx: NotifyActionContext): ActionHandler {
 export interface ActionExecutorOptions {
   registry?: ActionHandlerRegistry
   deferredStore?: DeferredActionStore
+  confirm?: (input: import('../types/action.js').ActionExecution, handler: import('../types/action.js').ActionHandler) => Promise<ActionResult>
 }
 
 // ── Memory handlers（Phase 5.2）────────────────────────────────────────────
@@ -948,6 +949,7 @@ export interface DocumentReadContext extends FilesystemReadContext {
 export interface QQFileDownloadContext {
   downloadRoot: string
   maxBytes?: number
+  authorize?: (sourceEventId: string | undefined, sessionId: string | undefined, url: string) => boolean
   logger?: { info(msg: string, ...args: unknown[]): void; warn(msg: string, ...args: unknown[]): void }
 }
 
@@ -956,35 +958,53 @@ export function createQQFileDownloadHandler(ctx: QQFileDownloadContext): ActionH
   return {
     name: 'qq.file.download',
     action: 'qq.file.download',
-    llmDescription: '下载当前 QQ 消息中的文件到受控目录。参数 schema：{"url": string, "fileName"?: string}。仅处理当前消息提供的 http(s) URL。',
+    llmDescription: '仅处理绑定 QQ 用户在当前消息中发送“下载这个文件”或“保存这个附件”等简短明确指令，且仅有一个文件附件的情况。参数：{"url": string, "fileName"?: string}。只接受允许的 QQ 文件域名。',
     async execute(decision: ActionExecution): Promise<ActionResult> {
-      let params: { url?: string; fileName?: string }
-      try { params = JSON.parse(decision.reason) as { url?: string; fileName?: string } } catch { return failResult(decision, 'qq.file.download: reason 必须是 JSON') }
-      if (!params.url) return failResult(decision, 'qq.file.download: url is required')
+      let params: unknown = decision.arguments
+      if (Object.keys(decision.arguments).length === 0) {
+        try { params = JSON.parse(decision.reason) } catch { return failResult(decision, 'qq.file.download: invalid arguments') }
+      }
+      if (!params || typeof params !== 'object' || Array.isArray(params)) return failResult(decision, 'qq.file.download: invalid arguments')
+      const { url: ref, fileName } = params as Record<string, unknown>
+      if (typeof ref !== 'string' || !ref || ref.length > 4096 || (fileName !== undefined && typeof fileName !== 'string')) return failResult(decision, 'qq.file.download: invalid arguments')
       let url: URL
-      try { url = new URL(params.url) } catch { return failResult(decision, 'qq.file.download: invalid URL') }
-      if (!['http:', 'https:'].includes(url.protocol)) return failResult(decision, 'qq.file.download: only http(s) is allowed')
+      try { url = new URL(ref) } catch { return failResult(decision, 'qq.file.download: invalid URL') }
+      if (url.protocol !== 'https:' || url.port || url.username || url.password || !['multimedia.nt.qq.com', 'gchat.qpic.cn', 'c2cpicdw.qpic.cn', 'gchat.qlogo.cn'].includes(url.hostname)) return failResult(decision, 'qq.file.download: host not allowed')
+      if (!ctx.authorize?.(decision.sourceEventId ?? decision.eventId, decision.channelSessionId, ref)) return failResult(decision, 'qq.file.download: explicit request and matching attachment required')
       let response: Response
-      try { response = await fetch(url, { signal: AbortSignal.timeout(30_000) }) }
+      try { response = await fetch(url, { signal: AbortSignal.timeout(30_000), redirect: 'error' }) }
       catch (err) { return failResult(decision, `qq.file.download failed: ${err instanceof Error ? err.message : String(err)}`) }
       if (!response.ok) return failResult(decision, `qq.file.download failed: HTTP ${response.status}`)
       const contentLength = Number(response.headers.get('content-length') ?? 0)
-      const maxBytes = ctx.maxBytes ?? 32 * 1024 * 1024
+      const maxBytes = Number.isSafeInteger(ctx.maxBytes) && ctx.maxBytes! > 0 ? Math.min(ctx.maxBytes!, 32 * 1024 * 1024) : 32 * 1024 * 1024
       if (contentLength > maxBytes) return failResult(decision, 'qq.file.download: file exceeds size limit')
-      const buffer = Buffer.from(await response.arrayBuffer())
-      if (buffer.length > maxBytes) return failResult(decision, 'qq.file.download: file exceeds size limit')
-      const rawName = params.fileName?.trim() || basename(url.pathname) || `qq-file-${Date.now()}`
-      const safeName = basename(rawName).replace(/[^\w.\-\u4e00-\u9fff ]/gu, '_').slice(0, 160) || `qq-file-${Date.now()}`
+      if (!response.body) return failResult(decision, 'qq.file.download: empty response')
+      const reader = response.body.getReader()
+      const chunks: Uint8Array[] = []
+      let total = 0
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          total += value.byteLength
+          if (total > maxBytes) { await reader.cancel(); return failResult(decision, 'qq.file.download: file exceeds size limit') }
+          chunks.push(value)
+        }
+      } catch { return failResult(decision, 'qq.file.download: response interrupted') }
+      const buffer = Buffer.concat(chunks, total)
+      const rawName = fileName?.trim() || basename(url.pathname)
+      const sanitized = basename(rawName.replace(/\\/g, '/')).replace(/[^\w.\-\u4e00-\u9fff ]/gu, '_').slice(0, 160).replace(/[. ]+$/u, '')
+      const safeName = !sanitized || /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9]) *(?:\.|$)/iu.test(sanitized) ? `qq-file-${randomUUID()}` : sanitized
       await mkdir(ctx.downloadRoot, { recursive: true })
       let finalPath = resolve(ctx.downloadRoot, safeName)
       try { await writeFile(finalPath, buffer, { flag: 'wx' }) }
       catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
-        finalPath = resolve(ctx.downloadRoot, `${Date.now()}-${safeName}`)
+        finalPath = resolve(ctx.downloadRoot, `${randomUUID()}-${safeName}`)
         await writeFile(finalPath, buffer, { flag: 'wx' })
       }
       ctx.logger?.info('[action:qq.file.download] 下载完成 path=%s bytes=%d ext=%s', finalPath, buffer.length, extname(finalPath))
-      return okResult(decision, { path: finalPath, fileName: safeName, bytes: buffer.length, sha256: createHash('sha256').update(buffer).digest('hex') })
+      return okResult(decision, { path: finalPath, fileName: basename(finalPath), bytes: buffer.length, sha256: createHash('sha256').update(buffer).digest('hex') })
     },
   }
 }
@@ -1129,7 +1149,9 @@ export function createActionExecutor(opts: ActionExecutorOptions = {}): ActionEx
       const handler = registry.get(input.action)
       if (!handler) return failResult(input, `no handler registered for action: ${input.action}`)
       try {
-        const result = await handler.execute(input)
+        const result = handler.requiresConfirmation
+          ? opts.confirm ? await opts.confirm(input, handler) : failResult(input, 'confirmation unavailable')
+          : await handler.execute(input)
         return {
           ...result,
           intentionIds: input.intentionIds,

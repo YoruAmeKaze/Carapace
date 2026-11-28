@@ -42,6 +42,7 @@ function mkEnvelope(
   platform: string,
 ): MessageEnvelope {
   return {
+    trustedSender: false,
     messageId: nextMsgId(platform),
     source: platform,
     direction,

@@ -15,6 +15,8 @@ const transport = {
         { name: 'DisplayInventory', inputSchema: schema, annotations: { readOnlyHint: true } },
         { name: 'ControlStatus', inputSchema: schema, annotations: { readOnlyHint: true } },
         { name: 'PowerShell', inputSchema: schema, annotations: { readOnlyHint: false } },
+        { name: 'Click', inputSchema: schema, annotations: { readOnlyHint: false } },
+        { name: 'Type', inputSchema: schema, annotations: { readOnlyHint: false } },
       ] }
     }
     if (method === 'tools/call') return { content: [{ type: 'text', text: 'display=1' }, { type: 'image', data: 'secret-base64-image' }] }

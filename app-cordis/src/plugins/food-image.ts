@@ -17,6 +17,7 @@ export interface FoodImageDeps {
   imagesDir: string
   /** 调用方超时/取消信号（直连路径 90s），透传给视觉请求，卡死不再无限挂 */
   signal?: AbortSignal
+  imageExtension?: 'jpg' | 'png' | 'webp' | 'gif'
 }
 
 /**
@@ -28,7 +29,7 @@ export async function processFoodImage(
   deps: FoodImageDeps,
 ): Promise<{ reply: string; food: string; kcal: number; confidence?: number; recordId?: string }> {
   await mkdir(deps.imagesDir, { recursive: true })
-  const filePath = resolve(deps.imagesDir, `${Date.now()}-${randomUUID().slice(0, 8)}.jpg`)
+  const filePath = resolve(deps.imagesDir, `${Date.now()}-${randomUUID().slice(0, 8)}.${deps.imageExtension ?? 'jpg'}`)
   await writeFile(filePath, buf)
 
   const agentDeps: AgentDeps = { vision: deps.vision, store: deps.store, logger: deps.logger, signal: deps.signal }

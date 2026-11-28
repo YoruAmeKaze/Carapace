@@ -12,6 +12,7 @@
  * - Scheduler 不执行 cognition（CognitionCore 负责）
  * - Scheduler 不调用 LLM
  * - Scheduler 不直接执行 Action
+ * - Scheduler 估算新任务的续发预算
  *
  * Phase A 约束：
  * - 不实现 priority scheduling（后续阶段）
@@ -80,7 +81,7 @@ export interface CognitiveRequest {
  * - 不实现优先级调度
  * - 不实现合并策略
  * - 不实现延迟策略
- * - 不实现 budget 计算
+ * - 不直接执行 Action
  *
  * 生命周期事件（通过 EventBus）：
  * - 'cognition/started'：CognitionCore 开始认知时
@@ -89,7 +90,13 @@ export interface CognitiveRequest {
  *
  * 这些事件由 Scheduler 订阅，供 Scheduler 维护 isCognitionRunning 状态。
  */
+export interface ComplexityEstimate {
+  estimatedRounds: number
+  estimatedDurationMs: number
+}
+
 export interface CognitiveSchedulerService {
+  estimateComplexity(attentions: AttentionItem[]): ComplexityEstimate
   /**
    * 接收 AttentionItem 入队（pending queue）。
    * Scheduler 内部维护队列，不修改 AttentionItem。

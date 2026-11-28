@@ -63,6 +63,7 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
     if (!actionExecutor) { deferIntentions(input.intentionIds); return }
     try {
       const result = await actionExecutor.executeAction(input)
+      if (result.error === 'CONFIRMATION_PENDING') return
       ctx.emit('orca/action-result', result)
     } catch (error) {
       deferIntentions(input.intentionIds)
@@ -213,6 +214,27 @@ async function handleTextReply(
   }
   inFlightIdempotencyKeys.add(output.idempotencyKey)
   const finish = () => { inFlightIdempotencyKeys.delete(output.idempotencyKey) }
+  if (output.channelSessionId?.startsWith('qq:') && output.qqReplyKey) {
+    const sender = ctx.get('qqReplySender') as import('../services/snowluma-qq-adapter.js').QQReplySender | undefined
+    try {
+      result = await (sender?.sendReply(output.channelSessionId, output.qqReplyKey, output.output)
+        ?? Promise.resolve({ status: 'failed', ok: false, error: 'QQ sender unavailable or route not authorized', retryable: false }))
+    } catch {
+      result = { status: 'unknown', ok: false, error: 'QQ send outcome unknown', retryable: false }
+    }
+    if (result.status === 'sent') {
+      sentIdempotencyKeys.set(output.idempotencyKey, Date.now())
+      conversationStore?.append({ messageId: output.messageId, conversationId: output.conversationId, channelSessionId: output.channelSessionId, taskId: output.taskId, cognitionId: output.cognitionId, direction: 'assistant', text: output.output, source: 'orca', visibility: 'channel', sequence: output.sequence, deliveryStatus: 'sent', idempotencyKey: output.idempotencyKey, timestamp: Date.now(), externalMessageId: result.externalMessageId })
+    }
+    finish()
+    ctx.emit('orca/cognition-sent', output, result)
+    return
+  }
+  if (output.channelSessionId?.startsWith('qq:') && ctx.get('qqReplySender') && !output.qqReplyKey && !output.dashboardMessageId) {
+    finish()
+    ctx.emit('orca/cognition-sent', output, { status: 'failed', ok: false, error: 'QQ reply route unavailable', retryable: false })
+    return
+  }
   if (output.dashboardMessageId) {
     const eventBus = ctx.get('eventBus') as
       | { publish(input: { source: string; type: string; data: Record<string, unknown>; priority?: number; sessionId?: string }): void }

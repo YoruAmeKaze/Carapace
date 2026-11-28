@@ -1,7 +1,9 @@
 /** Dashboard Input Adapter —— 前端消息 → OrcaEvent 翻译层 */
 
+import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { OrcaConfig } from '../../config.js'
+import { channelIdentity, trustChannelMessage } from '../../services/channelIdentity.js'
 import type { ConversationStore } from '../../types/orca-domain.js'
 
 export interface DashboardMessageEvent {
@@ -26,22 +28,25 @@ export function dashboardAdapter(ctx: Context, _config: OrcaConfig) {
 
   const unsubscribe = ctx.on('dashboard/message', (msg: DashboardMessageEvent) => {
     try {
-      const sessionId = `dashboard:${msg.sessionId || 'default'}`
+      const identity = channelIdentity(msg)
+      const sessionId = identity?.sessionId ?? `dashboard:${msg.sessionId?.startsWith('auth-') ? 'default' : msg.sessionId || 'default'}`
       const store = ctx.get('conversationStore') as ConversationStore | undefined
       store?.append({ messageId: msg.id, conversationId: 'orca-main', channelSessionId: sessionId, direction: 'user', text: msg.text, source: 'dashboard', visibility: 'channel', deliveryStatus: 'received', timestamp: Date.now() })
       ctx.logger.info('[dashboard-adapter] input received channel=dashboard sessionId=%s requestId=%s', sessionId, msg.id)
-      bus.publish({
+      const data = {
         id: msg.id,
+        text: msg.text,
+        actor: 'user',
+        messageKind: 'user_message',
+        device: msg.device ?? 'unknown',
+      }
+      if (identity && identity.sessionId === sessionId) trustChannelMessage(data, identity)
+      bus.publish({
+        id: randomUUID(),
         source: 'dashboard',
         type: 'message',
         timestamp: Date.now(),
-        data: {
-          id: msg.id,
-          text: msg.text,
-          actor: 'user',
-          messageKind: 'user_message',
-          device: msg.device ?? 'unknown',
-        },
+        data,
         priority: 1,
         sessionId,
         meta: { kind: 'user_message', actor: 'user', device: msg.device ?? 'unknown' },

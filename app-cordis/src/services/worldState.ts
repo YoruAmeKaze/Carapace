@@ -112,6 +112,19 @@ function phoneSleepReducer(state: WorldState, event: OrcaEvent): Partial<WorldSt
 }
 registerReducer('phone', 'sleep', phoneSleepReducer)
 
+/** WNL IM observations maintain unread state only; they never enter cognition. */
+function windowsNotificationPendingReducer(state: WorldState, event: OrcaEvent): Partial<WorldState> | null {
+  const data = event.data as { channelType?: unknown; isIm?: unknown }
+  const channelType = typeof data.channelType === 'string' && data.channelType ? data.channelType : null
+  if (!channelType || (data.isIm !== true && event.type !== 'im.notification.glimpsed')) return null
+  const pending = event.type === 'im.notification.glimpsed'
+  const im = state.extensions.im ?? {}
+  const current = im.pending_messages && typeof im.pending_messages === 'object' ? im.pending_messages as Record<string, unknown> : {}
+  return { extensions: { ...state.extensions, im: { ...im, pending_messages: { ...current, [channelType]: pending } } } }
+}
+registerReducer('windows-notification', 'im.notification.glimpsed', windowsNotificationPendingReducer)
+registerReducer('windows-notification', 'notification.removed', windowsNotificationPendingReducer)
+
 // ── applyReducers ───────────────────────────────────────────────────────
 
 /**

@@ -194,7 +194,7 @@ export function createCognitionCore(ctx: Context) {
       reason: '上一条消息已成功发送。请根据最新同会话上下文生成下一条完整消息。',
       action: 'no_action' as const, eventId: output.messageId, source: 'orca',
       sessionId: output.channelSessionId, chatId: output.chatId,
-      dashboardMessageId: output.dashboardMessageId, evaluatedAt: Date.now(),
+      dashboardMessageId: output.dashboardMessageId, qqReplyKey: output.qqReplyKey, evaluatedAt: Date.now(),
       stateSnapshot: structuredClone(ctx.get('worldState')?.getState() ?? getInitialState()),
     }
     const request: CognitiveRequest = {
@@ -324,7 +324,8 @@ export function createCognitionCore(ctx: Context) {
           ...createConversationMetadata(request.conversationTurnId ? String(request.conversationTurnId) : undefined, request.sequence ?? 1),
           actionIntent: { action: 'silent', reason: `bounded-loop-limit:${action}`, attentionId: session.attentions[0]?.id ?? '', eventId: session.attentions[0]?.eventId },
           attentionIds: session.attentions.map((attention) => attention.id), chatId: session.attentions[0]?.chatId,
-          dashboardMessageId: session.attentions[0]?.dashboardMessageId, channelSessionId: request.sessionId ?? session.attentions[0]?.sessionId,
+          dashboardMessageId: session.attentions[0]?.dashboardMessageId,
+        qqReplyKey: session.attentions[0]?.qqReplyKey, channelSessionId: request.sessionId ?? session.attentions[0]?.sessionId,
         } satisfies CognitionOutput)
         if (controllers.get(channelKey) === controller) controllers.delete(channelKey)
         if (requestOwners.get(channelKey) === request.id) requestOwners.delete(channelKey)
@@ -415,6 +416,13 @@ export function createCognitionCore(ctx: Context) {
       if (!isCurrent()) {
         markCancelled()
         return
+      }
+      const activeTask = request.taskId ? taskService?.get(request.taskId) : undefined
+      if (intent && isActionResultRound && intent.action !== 'no_action' && intent.action !== 'silent'
+        && activeTask && activeTask.continuationBudget.used >= activeTask.continuationBudget.max) {
+        ctx.logger.info('[cognition-core] task continuation budget exhausted: task=%s', activeTask.taskId)
+        intent = { action: 'silent', reason: 'task-continuation-budget-exhausted', attentionId: '' }
+        output = '/act:silent:task-continuation-budget-exhausted'
       }
       const validDecision = Boolean(intent || conversation?.ok)
       if (!intent && !conversation?.ok) {
@@ -515,6 +523,7 @@ export function createCognitionCore(ctx: Context) {
         attentionIds: session.attentions.map((a) => a.id),
         chatId: session.attentions[0]?.chatId,
         dashboardMessageId: session.attentions[0]?.dashboardMessageId,
+        qqReplyKey: session.attentions[0]?.qqReplyKey,
         channelSessionId: request.sessionId ?? session.attentions[0]?.sessionId,
       } satisfies CognitionOutput)
       session.status = 'completed'
@@ -558,6 +567,7 @@ export function createCognitionCore(ctx: Context) {
         attentionIds: session.attentions.map((a) => a.id),
         chatId: session.attentions[0]?.chatId,
         dashboardMessageId: session.attentions[0]?.dashboardMessageId,
+        qqReplyKey: session.attentions[0]?.qqReplyKey,
         channelSessionId: request.sessionId ?? session.attentions[0]?.sessionId,
       } satisfies CognitionOutput)
       ctx.logger.warn('[cognition-core] cognition failed: session=%s request=%s channelSession=%s error=%s',

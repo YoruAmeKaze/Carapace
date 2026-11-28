@@ -115,69 +115,34 @@ CEO-员工-档案室模型落地：InfoAgent 抽象 + 闭集注册表 + 档案�
 
 ---
 
-## Phase 9 — 通道与能力扩展（⏳ 主线当前目标）
+## Phase 9 — 通道与能力扩展（🚧 实现完成，真实验收待完成）
 
-> Phase 8 已为「可验证、可恢复」的认知闭环打下基础，Phase 9 的重心转向**让 Orca 与外部世界更丰富地交互**。
+> Phase 8 已为「可验证、可恢复」的认知闭环打下基础，Phase 9 的重心是**让 Orca 与外部世界更丰富地交互**。
+> 9.A / 9.B / 9.C 均已通过模拟 smoke（`npm run smoke:phase-9`），但**真实环境端到端验收尚未完成**，故不标记为已完成。
 
-执行顺序：**9.A → 9.B → 9.C**（顺序执行，9.C 最重）。
+### Phase 9.A — QQ 通道完整闭环（🚧 实现完成，待真实验收）
 
-### Phase 9.A — QQ 通道完整闭环
+- ✅ QQ 图片经受限 HTTPS 域名下载 → 复用 `food-image` 管线识别 → 写 food-log
+- ✅ QQ 文件下载（`ORCA_QQ_FILE_ACTION_ENABLED=1`，绑定用户明确请求单一附件）
+- ✅ QQ → Runtime 链路对等，按 `channelSessionId` 区分来源并回复
+- ✅ QQ 回复目标显式配置（`ORCA_QQ_REPLY_TARGETS`）、消息去重、重连上限
+- ⏳ 真实 QQ/SnowLuma 环境端到端验收（图片识别、文件下载、多通道路由）
 
-**目标**：QQ 与飞书通道能力对等，图片识别链路接通。
+### Phase 9.B — 写操作确认授权链路（🚧 实现完成，待真实验收）
 
-交付物：
+- ✅ 三通道可信 sender identity（QQ 绑定用户 / 飞书签名加密回调 / Dashboard 认证会话）
+- ✅ `requiresConfirmation=true` → 确认请求 → 验证 sender → 执行；5 分钟超时
+- ✅ 伪造/重放确认拦截；IntentionStore 记录待确认与终态
+- ✅ 瑞幸/麦当劳点餐订单取消（默认关闭，逐次确认）
+- ⏳ 真实写操作（点单、桌面控制）供应商侧端到端验收
 
-- QQ 图片通过 feishu-image 同款管线识别（下载 → Qwen VL → food-log）
-- QQ 文件下载在用户明确请求时启用（`ORCA_QQ_FILE_ACTION_ENABLED=1`）
-- QQ → Runtime 链路与飞书链路对等，能触发相同的 Attention/Cognition
-- 多通道时 Orca 能区分消息来源 `channelSessionId` 并按通道回复
+### Phase 9.C — 公开信息源接入（🚧 实现完成，待真实验收）
 
-验收标准：
-
-- QQ 群发送食物照片 → 自动识别热量 → 写入 MemoryStore
-- QQ 和飞书同时发消息 → Orca 能正确路由回复
-- QQ 发「查看我的记忆」→ 返回与飞书相同的结果
-
-### Phase 9.B — 写操作确认授权链路
-
-**目标**：解除 `pending_confirm` 的 fail-closed 状态，让写操作（点单、日历、桌面控制）可用。
-
-**前置条件**：Phase 8.A（IntentionStore）已完成，确认机制骨架已就绪。
-
-交付物：
-
-- 三通道（飞书/QQ/Dashboard）各自提供可信 sender identity
-- 确认协议：Action 标记 `requiresConfirmation=true` → 发送确认请求 → 用户回复「是/确认」→ 验证 sender → 执行
-- 确认超时（5min）→ Intention 自动 expire
-- 伪造确认消息拦截（已在 Phase 8.A 实现，但需通道层配合）
-
-验收标准：
-
-- 飞书：「帮我点一杯拿铁」→ 发送确认请求 → 用户回复「确认」→ 验证通过 → 执行下单
-- QQ 同样流程能通过
-- Dashboard 伪造确认被拦截（无 sender identity）
-
-### Phase 9.C — Web Search / 天气能力接入（InfoAgent 框架）
-
-**目标**：实现 InfoAgent 框架，接入第一批外部信息源。
-
-交付物：
-
-- InfoAgent 框架设计文档（`guide/branch/info-agent/orca-info-agent-framework.md` 的实现细节版）
-- InfoAgentRegistry（闭集注册表）
-- InfoExecutor（校验/超时/归一化）
-- InfoRecordStore（档案室，JSONL）
-- stdio MCP 客户端基座实现（设计文档已完成：`guide/branch/info-agent/orca-stdio-mcp-client.md`）
-- Campus InfoAgent 实现（设计文档已完成：`guide/branch/info-agent/orca-campus-infoagent.md`）
-- Web Search InfoAgent（Bing/Serper API，只读）
-- Weather InfoAgent（和风天气/OpenMeteo，只读）
-
-验收标准：
-
-- Orca：「最近有什么教务通知？」→ 调用 campus.notices → 返回通知列表
-- Orca：「明天重庆天气」→ 调用 weather → 返回天气
-- Orca：「搜索 TypeScript 最佳实践」→ 调用 web-search → 返回搜索结果
-- 定时规则：每天 08:00 自动抓取教务通知 → 写入 InfoRecordStore
+- ✅ InfoAgent 框架（Registry / Executor / Store / Router R0+R1）
+- ✅ stdio MCP 客户端基座 + Campus InfoAgent + 只读 Action
+- ✅ Web Search（Serper）、Weather（Open-Meteo）只读 InfoAgent
+- ✅ 校园通知每日 08 时定时抓取（`ORCA_CAMPUS_DAILY_ENABLED=1`）
+- ⏳ Serper 真实搜索、天气/校园真实对话链路验收
 
 ---
 
@@ -191,4 +156,5 @@ CEO-员工-档案室模型落地：InfoAgent 抽象 + 闭集注册表 + 档案�
 | v0.6.0+ | Phase 3 / 4 |
 | v0.7.x | Phase 5 / 6 / 7 |
 | v0.8.3 | Phase 8.A/8.B（+ Phase 8.C 初版） |
-| v0.9.0（目标） | Phase 9.A/9.B/9.C |
+| v0.9.0–v0.9.2 | Phase 9 主体：9.A QQ 通道闭环 / 9.B 写操作确认授权 / 9.C 公开信息源（含 `fs.*` 受限文件系统） |
+| v0.9.3（当前） | Phase 9 增量：Windows 通知感知（WNL）+ 通道协议基座 |

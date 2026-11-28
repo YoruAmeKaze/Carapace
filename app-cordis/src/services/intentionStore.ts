@@ -19,6 +19,7 @@ export function createIntentionStore({ dataDir, ttlMs = 86_400_000, compactThres
   const logPath = join(dataDir, 'intentions.jsonl')
   const snapshotPath = join(dataDir, 'intentions.snapshot.json')
   const intentions = new Map<string, Intention>()
+  const executingConfirmations = new Set<string>()
   let lineCount = 0
   const omitted = new Set<string>()
 
@@ -59,15 +60,18 @@ export function createIntentionStore({ dataDir, ttlMs = 86_400_000, compactThres
     lineCount++
   }
 
-  function update(id: string, patch: Patch): Intention | undefined {
+  function update(id: string, patch: Patch, terminalConfirmation = false): Intention | undefined {
     const current = intentions.get(id)
     if (!current) return undefined
+    if (!terminalConfirmation && executingConfirmations.has(id)) return undefined
     const nextStatus = patch.status ?? current.status
     const nextAction = Object.prototype.hasOwnProperty.call(patch, 'pendingAction') ? patch.pendingAction : current.pendingAction
     if (current.status === 'pending_confirm') {
       // A waiting request is immutable: edits could change what the user approved
       // or move the scheduler's timeout. Only cancellation is permitted.
-      if (nextStatus !== 'cancelled' || Object.keys(patch).some(key => key !== 'status' && key !== 'reason')) return undefined
+      if (terminalConfirmation) {
+        if (!['resolved', 'cancelled'].includes(nextStatus) || Object.keys(patch).some(key => !['status', 'reason', 'resolvedAt'].includes(key))) return undefined
+      } else if (nextStatus !== 'cancelled' || Object.keys(patch).some(key => key !== 'status' && key !== 'reason')) return undefined
     }
     if (current.status !== 'pending_confirm' && nextStatus === 'pending_confirm' && Object.keys(patch).some(key => key !== 'status')) return undefined
     if (current.pendingAction?.requiresConfirmation && !nextAction?.requiresConfirmation) return undefined
@@ -98,6 +102,22 @@ export function createIntentionStore({ dataDir, ttlMs = 86_400_000, compactThres
       compactIfNeeded()
       return clone(intention)
     },
+    beginConfirmation(id) {
+      const item = intentions.get(id)
+      if (!item || item.status !== 'pending_confirm' || !item.triggerId?.startsWith('action-confirmation:') || item.expiresAt <= Date.now() || executingConfirmations.has(id)) return false
+      executingConfirmations.add(id)
+      return true
+    },
+    finishConfirmation(id, outcome, reason) {
+      const item = intentions.get(id)
+      if (!item || item.status !== 'pending_confirm' || !item.triggerId?.startsWith('action-confirmation:')) return undefined
+      if (outcome === 'resolved' && !executingConfirmations.has(id)) return undefined
+      try {
+        return outcome === 'resolved'
+          ? update(id, { status: 'resolved', resolvedAt: Date.now(), reason }, true)
+          : update(id, { status: 'cancelled', reason }, true)
+      } finally { executingConfirmations.delete(id) }
+    },
     get(id) { const item = intentions.get(id); return item && clone(item) },
     query(q) {
       const now = Date.now()
@@ -111,7 +131,7 @@ export function createIntentionStore({ dataDir, ttlMs = 86_400_000, compactThres
       ).sort((a, b) => priority[a.priority] - priority[b.priority] || a.createdAt - b.createdAt)
       return clone(q.limit === undefined ? result : result.slice(0, Math.max(0, q.limit)))
     },
-    update,
+    update(id, patch) { return update(id, patch) },
     activate(id) {
       const item = intentions.get(id)
       if (!item || !['pending', 'deferred'].includes(item.status) || item.pendingAction?.requiresConfirmation || item.expiresAt <= Date.now() || (item.status === 'deferred' && (item.deferUntil === undefined || item.deferUntil > Date.now()))) return undefined
@@ -173,10 +193,14 @@ export function createIntentionStore({ dataDir, ttlMs = 86_400_000, compactThres
         }
       }
       intentions.clear()
+      executingConfirmations.clear()
       omitted.clear()
       for (const [id, item] of loaded) intentions.set(id, item)
       lineCount = count
-      for (const item of intentions.values()) if (item.status === 'active') update(item.intentionId, { status: 'pending' })
+      for (const item of intentions.values()) {
+        if (item.status === 'active') update(item.intentionId, { status: 'pending' })
+        else if (item.status === 'pending_confirm' && item.triggerId?.startsWith('action-confirmation:')) update(item.intentionId, { status: 'cancelled', reason: 'confirmation interrupted by restart' })
+      }
     },
     async persist() {
       saveSnapshot(lineCount > compactThreshold)

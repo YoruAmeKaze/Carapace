@@ -39,6 +39,9 @@ import type { OrcaConfig } from '../config.js'
 import type { ActionExecutorService } from '../types/action.js'
 import { createCurrentLocationHandler, createLocationService } from '../services/location.js'
 import { createSkillCatalog } from '../services/skillCatalog.js'
+import { createActionConfirmation } from '../services/actionConfirmation.js'
+import { createFilesystemActions } from '../services/filesystemActions.js'
+import { channelIdentity, isQQOwner } from '../services/channelIdentity.js'
 import {
   createActionExecutor,
   createFilesystemReadHandler,
@@ -53,6 +56,19 @@ import {
 } from '../services/action.js'
 import { createCapabilityHandlers } from '../services/capability-actions.js'
 import { createListActionsHandler, createSelfPrinciplesHandler } from '../services/selfPrinciples.js'
+
+export function isQQFileDownloadAuthorized(event: { source: string; type: string; sessionId?: string; data: Record<string, unknown> } | undefined, sessionId: string | undefined, url: string): boolean {
+  if (!event || event.source !== 'im.qq' || event.type !== 'im.message.received' || !sessionId || event.sessionId !== sessionId) return false
+  const identity = channelIdentity(event.data.envelope)
+  const now = Date.now()
+  if (!isQQOwner(identity) || identity.sessionId !== sessionId || now - identity.receivedAt > 60_000 || identity.receivedAt > now) return false
+  const text = identity.text.trim()
+  const command = /^(?:(?:请帮我|麻烦帮我|帮我|请|麻烦)\s*)?(?:下载|保存)\s*(?:这(?:个|份))?\s*(?:文件|附件)[。！!]?$/u
+  const englishCommand = /^(?:please\s+)?(?:download|save)\s+(?:(?:this|the)\s+)?(?:file|attachment)[.!]?$/iu
+  if (!command.test(text) && !englishCommand.test(text)) return false
+  const files = identity.attachments?.filter(item => item.kind === 'file')
+  return files?.length === 1 && files[0]?.ref === url
+}
 
 function logActionResultDebug(ctx: Context, result: import('../types/action.js').ActionResult): void {
   if (process.env.ORCA_COGNITION_DEBUG !== '1') return
@@ -74,7 +90,53 @@ function logActionResultDebug(ctx: Context, result: import('../types/action.js')
  */
 export function actionExecutor(ctx: Context, _config: OrcaConfig) {
   // 1. 创建 ActionExecutor（含 registry + deferred store）
-  const executor: ActionExecutorService = createActionExecutor()
+  let executor: ActionExecutorService
+  const confirmation = createActionConfirmation({
+    identify(eventId) {
+      const event = eventId ? ctx.eventBus.get(eventId) : undefined
+      if (event?.source === 'im.qq' && event.type === 'im.message.received') {
+        const identity = channelIdentity(event.data.envelope)
+        return isQQOwner(identity) ? identity : undefined
+      }
+      if (event?.source === 'dashboard' && event.type === 'message') return channelIdentity(event.data)
+      if (event?.source === 'feishu' && event.type === 'message') return channelIdentity(event.data)
+      return undefined
+    },
+    async request(identity, text) {
+      if (_config.dryRun) return false
+      if (identity.sessionId.startsWith('dashboard:')) return ctx.get('dashboardConfirmation')?.send(identity.sessionId, text) ?? false
+      if (identity.sessionId.startsWith('feishu:')) {
+        const feishu = ctx.get('feishu') as import('../services/feishu.js').FeishuClient | undefined
+        const messageId = await feishu?.sendToChat(identity.sessionId.slice('feishu:'.length), text)
+        return typeof messageId === 'string' && messageId.length > 0
+      }
+      if (!identity.qqReplyKey) return false
+      const sender = ctx.get('qqReplySender')
+      const result = await sender?.sendReply(identity.sessionId, identity.qqReplyKey, text)
+      return result?.status === 'sent'
+    },
+    publish(result) { ctx.emit('orca/action-result', result) },
+    getStore() { return ctx.get('intentionStore') },
+    onStoreError() { ctx.logger.error('[action-executor] confirmation intention update failed') },
+    isRegistered(handler) { return executor.registry.get(handler.action) === handler },
+  })
+  executor = createActionExecutor({ confirm: confirmation.request })
+  const unsubscribeConfirmation = ctx.eventBus.subscribe({ source: 'im.qq', type: 'im.message.received' }, async event => {
+    const identity = channelIdentity(event.data.envelope)
+    if (isQQOwner(identity)) await confirmation.accept(identity)
+  })
+  const unsubscribeDashboardConfirmation = ctx.on('dashboard/action-confirmation', msg => {
+    const identity = channelIdentity(msg)
+    if (identity?.sessionId.startsWith('dashboard:')) void confirmation.accept(identity).catch(() => {
+      ctx.logger.warn('[action-executor] Dashboard confirmation failed')
+    })
+  })
+  const unsubscribeFeishuConfirmation = ctx.on('feishu/action-confirmation', msg => {
+    const identity = channelIdentity(msg)
+    if (identity?.sessionId.startsWith('feishu:')) void confirmation.accept(identity).catch(() => {
+      ctx.logger.warn('[action-executor] Feishu confirmation failed')
+    })
+  })
   ctx.provide('actionExecutor', executor)
   const continuation = ctx.get('taskState') as any
   const skillCatalog = createSkillCatalog(() => executor.registry.list())
@@ -205,16 +267,19 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
   }
 
   // QQ file download is intentionally invisible to the model until explicitly enabled.
-  if (process.env.ORCA_QQ_FILE_ACTION_ENABLED === '1') {
+  if (!_config.dryRun && process.env.ORCA_QQ_FILE_ACTION_ENABLED === '1') {
     const downloadRoot = process.env.ORCA_QQ_FILE_DOWNLOAD_ROOT || `${_config.filesystem.readRoot}/data/qq-files`
     executor.registry.register(createQQFileDownloadHandler({
       downloadRoot,
       maxBytes: Number(process.env.ORCA_QQ_FILE_MAX_BYTES ?? 32 * 1024 * 1024),
+      authorize(sourceEventId, sessionId, url) {
+        return isQQFileDownloadAuthorized(sourceEventId ? ctx.eventBus.get(sourceEventId) : undefined, sessionId, url)
+      },
       logger: ctx.logger,
     }))
     ctx.logger.info('[action-executor] qq.file.download 已启用，root=%s', downloadRoot)
   } else {
-    ctx.logger.info('[action-executor] qq.file.download 未注册（ORCA_QQ_FILE_ACTION_ENABLED!=1）')
+    ctx.logger.info('[action-executor] qq.file.download 未注册（已关闭或 dry-run）')
   }
 
   // 2.7 注入 filesystem.read handler（Phase D；依赖 config.filesystem.readRoot）
@@ -229,6 +294,14 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
       logger: ctx.logger,
     }))
     ctx.logger.info('[action-executor] document.read handler 已挂载，readRoot=%s', _config.filesystem.readRoot)
+    for (const handler of createFilesystemActions(
+      JSON.stringify(_config.filesystem.allowedPaths ?? []),
+      execution => {
+        const source = execution.sourceEventId ? ctx.eventBus.get(execution.sourceEventId) : undefined
+        return Boolean(source && source.source === 'dashboard' && source.sessionId && source.sessionId === execution.channelSessionId && channelIdentity(source.data))
+      },
+      _config.dryRun,
+    )) executor.registry.register(handler)
   } else {
     ctx.logger.info(
       '[action-executor] filesystem.readRoot 未配置；filesystem.read handler 未挂载',
@@ -247,7 +320,8 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
   // bridge 不参与调度/重试/路由，只负责事件分发。
   const actionResultBus = ctx.eventBus as
     | {
-        get(id: string): { source: string; sessionId?: string; data: Record<string, unknown> } | undefined
+        get(id: string): { source: string; type: string; sessionId?: string; data: Record<string, unknown> } | undefined
+        recent(n: number, filter?: { source?: string }): Array<{ source: string; type: string; sessionId?: string; data: Record<string, unknown> }>
         publish(input: {
           id?: string
           source: string
@@ -274,7 +348,14 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
         // 工具结果作为内部事件进入 EventBus；Attention → Scheduler → CognitionCore
         // 负责把结果转成 Orca 回复。这里不直接把函数结果展示到 Dashboard/Feishu。
         const sourceEvent = result.sourceEventId ? actionResultBus.get(result.sourceEventId) : undefined
-        const sessionId = sourceEvent?.sessionId ?? result.channelSessionId
+        const sourceEventFallback = sourceEvent ?? (result.channelSessionId
+          ? actionResultBus.recent(200).find(event =>
+            event.sessionId === result.channelSessionId
+            && (event.source === 'dashboard' && event.type === 'message'
+              || event.source === 'feishu' && event.type === 'message'),
+          )
+          : undefined)
+        const sessionId = sourceEventFallback?.sessionId ?? result.channelSessionId
         if (sessionId) {
           let args: Record<string, unknown> = {}
           try { args = JSON.parse(result.metadata?.argumentsJson as string ?? '{}') as Record<string, unknown> } catch { /* metadata is optional */ }
@@ -290,20 +371,20 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
         // action-result event. Preserve the original channel route carried
         // in that event instead of requiring every Decision to point directly
         // at the first dashboard/Feishu message.
-        const dashboardMessageId = sourceEvent?.source === 'dashboard' && typeof sourceEvent.data.id === 'string'
-          ? sourceEvent.data.id
-          : typeof sourceEvent?.data.dashboardMessageId === 'string'
-            ? sourceEvent.data.dashboardMessageId
+        const dashboardMessageId = sourceEventFallback?.source === 'dashboard' && typeof sourceEventFallback.data.id === 'string'
+          ? sourceEventFallback.data.id
+          : typeof sourceEventFallback?.data.dashboardMessageId === 'string'
+            ? sourceEventFallback.data.dashboardMessageId
             : undefined
-        const chatId = sourceEvent?.source === 'feishu' && typeof sourceEvent.data.chatId === 'string'
-          ? sourceEvent.data.chatId
-          : typeof sourceEvent?.data.chatId === 'string'
-            ? sourceEvent.data.chatId
+        const chatId = sourceEventFallback?.source === 'feishu' && typeof sourceEventFallback.data.chatId === 'string'
+          ? sourceEventFallback.data.chatId
+          : typeof sourceEventFallback?.data.chatId === 'string'
+            ? sourceEventFallback.data.chatId
             : undefined
-        if (!sourceEvent || (!dashboardMessageId && !chatId)) {
+        if (!sourceEventFallback || (!dashboardMessageId && !chatId)) {
           ctx.logger.warn(
             '[action-executor] ActionResult 缺少原会话路由信息；结果事件无法触发用户回复 action=%s decisionId=%s sourceEventFound=%s',
-            result.action, result.decisionId, String(Boolean(sourceEvent)),
+            result.action, result.decisionId, String(Boolean(sourceEventFallback)),
           )
         }
         actionResultBus.publish({
@@ -320,6 +401,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
             resultData: result.data,
             sourceEventId: result.sourceEventId,
             dashboardMessageId,
+            qqReplyKey: typeof sourceEventFallback?.data.qqReplyKey === 'string' ? sourceEventFallback.data.qqReplyKey : undefined,
             chatId,
             metadata: result.metadata,
           },
@@ -343,6 +425,10 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
   return () => {
     ctx.logger.info('[action-executor] 关闭，disposed=true + unsubscribe + registry.clear + deferredStore.clear')
     disposed = true  // 必须在 unsubscribe 之前置位（in-flight .then/.catch 才会短路）
+    unsubscribeConfirmation()
+    unsubscribeDashboardConfirmation()
+    unsubscribeFeishuConfirmation()
+    confirmation.dispose()
     unsubscribeActionResult()
     executor.registry.clear()
     executor.deferredStore.clear()

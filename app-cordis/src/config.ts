@@ -80,6 +80,7 @@ export interface OrcaIMConfig {
     wsAccessToken?: string
     reconnectMinMs?: number
     reconnectMaxMs?: number
+    reconnectMaxAttempts?: number
   }
 }
 
@@ -110,6 +111,8 @@ export interface OrcaRuntimeConfig {
   im: OrcaIMConfig
   /** IM Observation 配置（IM-1.5A Phase；默认 enabled=false） */
   imObservation: OrcaIMObservationConfig
+  /** Windows 通知只读观察通道配置（Phase 9；默认 enabled=false） */
+  windowsNotification: WindowsNotificationConfig
 }
 
 /**
@@ -182,6 +185,21 @@ export interface OrcaScheduledRuleConfig {
 }
 
 /**
+ * Windows 通知只读观察通道配置（Phase 9）。
+ * 由 windows-notification-adapter 使用；通知事件一律 trustedSender=false，不作为身份或写操作确认。
+ */
+export interface WindowsNotificationConfig {
+  /** 是否启用（ORCA_WINNOTIF_ENABLED=1；默认 false，且仅在 Windows 上生效） */
+  enabled: boolean
+  /** NotifBridge.exe 路径（ORCA_WINNOTIF_BRIDGE_PATH；空时使用 modules/windows-notif-bridge 默认发布路径） */
+  bridgePath: string
+  /** Bridge 兜底轮询间隔（毫秒，ORCA_WINNOTIF_POLL_INTERVAL_MS；默认 3000） */
+  pollIntervalMs: number
+  /** 视为 IM 消息的 AppUserModelId 列表（ORCA_WINNOTIF_IM_APPS，小写） */
+  imApps: string[]
+}
+
+/**
  * 输入 adapter 子配置（Phase 2.D，pc/calendar/phone 共用）。
  */
 export interface OrcaInputAdapterConfig {
@@ -238,6 +256,8 @@ export interface OrcaContextAssemblerConfig {
 export interface OrcaFilesystemConfig {
   /** filesystem.read/edit 允许访问的根目录（Windows 默认 D:\\；可用 ORCA_FS_READ_ROOT 覆盖） */
   readRoot: string
+  /** T-FS 授权根目录；空数组时不注册共享 fs.* 工具 */
+  allowedPaths: string[]
 }
 
 export interface OrcaLocationConfig {
@@ -365,6 +385,12 @@ export function getConfig(): OrcaConfig {
     sessionsDir: process.env.ORCA_SESSIONS_DIR || resolve(appRoot, 'data', 'sessions'),
     filesystem: {
       readRoot: process.env.ORCA_FS_READ_ROOT || (process.platform === 'win32' ? 'D:\\' : resolve(appRoot, 'data')),
+      allowedPaths: (() => {
+        try {
+          const parsed: unknown = JSON.parse(process.env.ORCA_FS_ALLOWED_PATHS || '[]')
+          return Array.isArray(parsed) && parsed.every(path => typeof path === 'string') ? parsed : []
+        } catch { return [] }
+      })(),
     },
     location: {
       enabled: process.env.ORCA_LOCATION_ENABLED === '1',
@@ -442,6 +468,7 @@ export function getConfig(): OrcaConfig {
           wsAccessToken: process.env.ORCA_IM_QQ_WS_ACCESS_TOKEN || undefined,
           reconnectMinMs: Number(process.env.ORCA_IM_QQ_WS_RECONNECT_MIN_MS ?? 1_000),
           reconnectMaxMs: Number(process.env.ORCA_IM_QQ_WS_RECONNECT_MAX_MS ?? 30_000),
+          reconnectMaxAttempts: Number(process.env.ORCA_IM_QQ_WS_RECONNECT_MAX_ATTEMPTS ?? 5),
         },
       },
       // IM Observation（IM-1.5A Phase；默认 disabled）
@@ -450,6 +477,12 @@ export function getConfig(): OrcaConfig {
         burstWindowMs: Number(process.env.ORCA_IM_OBSERVATION_BURST_WINDOW_MS ?? 60 * 60 * 1000),
         burstMinCount: Number(process.env.ORCA_IM_OBSERVATION_BURST_MIN_COUNT ?? 3),
         emitEpisodes: process.env.ORCA_IM_OBSERVATION_EMIT_EPISODES === '1',
+      },
+      windowsNotification: {
+        enabled: process.env.ORCA_WINNOTIF_ENABLED === '1',
+        bridgePath: process.env.ORCA_WINNOTIF_BRIDGE_PATH ?? '',
+        pollIntervalMs: Number(process.env.ORCA_WINNOTIF_POLL_INTERVAL_MS ?? 3000),
+        imApps: (process.env.ORCA_WINNOTIF_IM_APPS ?? 'com.tencent.qq,com.tencent.wechat').split(',').map(value => value.trim().toLowerCase()).filter(Boolean),
       },
       attention: {
         // 默认启用（Phase 3 第一版：纯评估不执行任何 action，安全默认）

@@ -130,6 +130,12 @@ export interface IntentionStore {
    */
   create(input: Omit<Intention, 'intentionId' | 'createdAt' | 'updatedAt' | 'expiresAt'> & { expiresAt?: number }): Intention
 
+  /** Claim a live confirmation record after the runtime validates the reply. */
+  beginConfirmation(intentionId: string): boolean
+
+  /** Record the terminal outcome of a confirmation. */
+  finishConfirmation(intentionId: string, outcome: 'resolved' | 'cancelled', reason: string): Intention | undefined
+
   /** 按 intentionId 读取 */
   get(intentionId: string): Intention | undefined
 

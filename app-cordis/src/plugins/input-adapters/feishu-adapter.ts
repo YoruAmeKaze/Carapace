@@ -16,11 +16,15 @@ import type { OrcaConfig } from '../../config.js'
 import type { EventBus } from '../../services/eventBus.js'
 import type { FeishuImageEvent, FeishuMessageEvent } from '../feishu-channel.js'
 import type { ConversationStore } from '../../types/orca-domain.js'
+import { channelIdentity, trustChannelMessage } from '../../services/channelIdentity.js'
 
+import { feishuWebhookProtocol } from '../channels/protocols/feishu-webhook.js'
 /**
  * 翻译飞书消息事件为 OrcaEvent（priority=1 normal）
  */
 function feishuMessageToEvent(msg: FeishuMessageEvent) {
+  const envelope = feishuWebhookProtocol.normalize(msg)
+  if (!envelope) throw new Error('invalid Feishu message envelope')
   return {
     id: msg.eventId || undefined, // feishu eventId 可作幂等键；空时由 EventBus 生成
     source: 'feishu' as const,
@@ -31,6 +35,8 @@ function feishuMessageToEvent(msg: FeishuMessageEvent) {
       openId: msg.openId,
       chatId: msg.chatId,
       messageId: msg.messageId,
+      envelope,
+      trustedSender: envelope.trustedSender,
       actor: 'user',
       messageKind: 'user_message',
       device: 'unknown',
@@ -74,6 +80,8 @@ export function feishuAdapter(ctx: Context, _config: OrcaConfig) {
   ctx.on('feishu/message', (msg: FeishuMessageEvent) => {
     try {
       const event = feishuMessageToEvent(msg)
+      const identity = channelIdentity(msg)
+      if (identity) trustChannelMessage(event.data, identity)
       const store = ctx.get('conversationStore') as ConversationStore | undefined
       store?.append({ messageId: msg.messageId || msg.eventId, conversationId: 'orca-main', channelSessionId: event.sessionId, direction: 'user', text: msg.text, source: 'feishu', visibility: 'channel', deliveryStatus: 'received', timestamp: Date.now() })
       ctx.logger.info('[feishu-adapter] input received channel=feishu sessionId=%s requestId=%s', event.sessionId, msg.eventId || msg.messageId)

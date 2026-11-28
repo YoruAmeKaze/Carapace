@@ -23,6 +23,8 @@ export interface OrderMcpService {
   availableActions(): string[]
   describeActions(): string[]
   execute(action: string, args: Record<string, unknown>): Promise<{ message: string; data?: ActionResult['data'] }>
+  luckinCancellationHandler(): ActionHandler | undefined
+  mcdCancellationHandler(): ActionHandler | undefined
   dispose(): void
 }
 
@@ -31,6 +33,20 @@ interface McpTool {
   description?: string
   inputSchema: Record<string, unknown>
   annotations?: { readOnlyHint?: boolean }
+}
+
+function validCancellationTool(tool: McpTool | undefined, provider: 'luckin' | 'mcd'): tool is McpTool {
+  if (!tool || tool.annotations?.readOnlyHint === true || !tool.inputSchema || typeof tool.inputSchema !== 'object' || Array.isArray(tool.inputSchema)) return false
+  const schema = tool.inputSchema
+  const properties = schema.properties
+  if (schema.type !== 'object' || (schema.additionalProperties !== false && (provider !== 'mcd' || schema.additionalProperties !== undefined)) || !properties || typeof properties !== 'object' || Array.isArray(properties)) return false
+  const expected = provider === 'luckin' ? ['orderId'] : ['cancelReasonCode', 'orderId']
+  const keys = Object.keys(properties).sort()
+  if (keys.length !== expected.length || keys.some((key, i) => key !== expected[i]) || !Array.isArray(schema.required) || schema.required.length !== expected.length || [...schema.required].sort().some((key, i) => key !== expected[i])) return false
+  return expected.every(key => {
+    const property = (properties as Record<string, unknown>)[key]
+    return !!property && typeof property === 'object' && !Array.isArray(property) && (property as Record<string, unknown>).type === 'string'
+  })
 }
 
 interface ProviderSpec {
@@ -244,9 +260,9 @@ class ProviderClient {
     })
     const result = init.result as Record<string, unknown> | undefined
     if (!result || typeof result.protocolVersion !== 'string') throw new Error(`${this.spec.label}: invalid initialize result`)
-    this.initialized = true
     await this.post('notifications/initialized')
     await this.refreshTools()
+    this.initialized = true
     this.logger?.info('[order-mcp:%s] 已核验只读工具 schema（%d 项）', this.spec.label, this.tools.size)
   }
 
@@ -268,6 +284,11 @@ class ProviderClient {
     const response = await this.post('tools/call', { name: mapping.tool, arguments: args })
     const result = response.result as Record<string, unknown> | undefined
     if (!result || result.isError === true) throw new Error('官方服务未能完成只读查询')
+    const structured = result.structuredContent
+    if (structured !== undefined) {
+      if (typeof structured !== 'object' || structured === null || Array.isArray(structured)) throw new Error('官方服务返回无效的结构化结果')
+      if ((structured as Record<string, unknown>).success === false) throw new Error('官方服务返回业务失败状态')
+    }
     if (Array.isArray(result.content)) {
       for (const block of result.content) {
         if (typeof block !== 'object' || block === null || typeof (block as { text?: unknown }).text !== 'string') continue
@@ -278,7 +299,90 @@ class ProviderClient {
         }
       }
     }
-    return { message: formatResult(action, result.content), data: extractStructuredData(action, result.content) }
+    if (action === 'order.mcd.price') {
+      if (structured === undefined) throw new Error('麦当劳试算未返回有效结构化结果')
+      const data = (structured as Record<string, unknown>).data as Record<string, unknown> | undefined
+      const price = data?.price
+      if ((structured as Record<string, unknown>).success !== true || typeof price !== 'number' || !Number.isSafeInteger(price) || price < 0) throw new Error('麦当劳试算未返回有效应付金额')
+      const products = (Array.isArray(data?.productList) ? data.productList : []).slice(0, 8).flatMap(item => {
+        const name = item?.productName
+        const quantity = item?.quantity
+        return typeof name === 'string' && Number.isSafeInteger(quantity) && quantity > 0 ? [`${name.replace(/[\r\n]/g, ' ').slice(0, 120)} × ${quantity}`] : []
+      })
+      const yuan = `${Math.floor(price / 100)}.${String(price % 100).padStart(2, '0')}`
+      return { message: [`麦当劳试算应付：¥${yuan}（未下单）`, ...products].join('\n'), data: { kind: 'provider-query', values: { totalMinorUnits: price, currency: 'CNY' } } }
+    }
+    const content = structured === undefined ? result.content : [{ type: 'text', text: JSON.stringify(structured) }]
+    return { message: formatResult(action, content), data: extractStructuredData(action, content) }
+  }
+
+  cancellationHandler(provider: 'luckin' | 'mcd'): ActionHandler | undefined {
+    const action = `order.${provider}.cancel`
+    const toolName = provider === 'luckin' ? 'cancelOrder' : 'cancel-order'
+    const brand = provider === 'luckin' ? '瑞幸' : '麦当劳'
+    if (!this.initialized || this.disposed || !validCancellationTool(this.tools.get(toolName), provider)) return undefined
+    const client = this
+    return {
+      name: `${provider}-cancel`, action, requiresConfirmation: true,
+      llmDescription: `取消指定${brand}订单。用户须明确发送“取消${brand}订单 <订单号>”；需再次确认。参数：{"orderId":"完整订单号"}。`,
+      async execute(input) {
+        return { success: false, action, decisionId: input.decisionId, error: 'CONFIRMATION_REQUIRED', executedAt: Date.now() }
+      },
+      async prepareConfirmation(input, identity) {
+        // A signed Feishu callback authenticates the sender, not ownership of the MCP account.
+        if (!identity.sessionId.startsWith('dashboard:') && !identity.sessionId.startsWith('qq:')) throw new Error('owner channel required')
+        const orderId = input.arguments?.orderId
+        if (Object.keys(input.arguments ?? {}).length !== 1 || typeof orderId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(orderId)) throw new Error('invalid order id')
+        const request = (provider === 'luckin'
+          ? /^(?:请\s*)?(?:帮我\s*)?(?:取消|撤销)\s*瑞幸\s*订单(?:号)?[:：]?\s*([A-Za-z0-9_-]{1,100})[。！!]?$/u
+          : /^(?:请\s*)?(?:帮我\s*)?(?:取消|撤销)\s*麦当劳\s*订单(?:号)?[:：]?\s*([A-Za-z0-9_-]{1,100})[。！!]?$/u).exec(identity.text.trim())
+          ?? (provider === 'luckin' ? /^(?:please\s+)?cancel\s+luckin\s+order\s+([A-Za-z0-9_-]{1,100})[.!]?$/i : /^(?:please\s+)?cancel\s+mcdonalds\s+order\s+([A-Za-z0-9_-]{1,100})[.!]?$/i).exec(identity.text.trim())
+        if (request?.[1] !== orderId) throw new Error('explicit request required')
+        const args = provider === 'luckin' ? { orderId } : { orderId, cancelReasonCode: '1' }
+        await client.refreshTools()
+        const tool = client.tools.get(toolName)
+        if (!validCancellationTool(tool, provider) || validateAgainstSchema(args, tool.inputSchema)) throw new Error('cancel tool unavailable')
+        const signature = stableJson(tool.inputSchema)
+        const expiresAt = Date.now() + 60_000
+        let consumed = false
+        return {
+          summary: `取消${brand}${provider === 'mcd' ? '非商城' : ''}订单 ${orderId}${provider === 'mcd' ? '，取消原因：改主意了' : ''}。取消后可能无法恢复`, expiresAt,
+          async execute() {
+            const base = { action, decisionId: input.decisionId, sourceEventId: input.sourceEventId ?? input.eventId, executedAt: Date.now() }
+            if (consumed) return { ...base, success: false, error: 'CONFIRMATION_REQUIRED' }
+            consumed = true
+            try {
+              if (!client.initialized || client.disposed) throw new Error('unavailable')
+              await client.refreshTools()
+              const current = client.tools.get(toolName)
+              if (client.disposed || Date.now() >= expiresAt || !validCancellationTool(current, provider) || stableJson(current.inputSchema) !== signature || validateAgainstSchema(args, current.inputSchema)) throw new Error('schema changed or preview expired')
+            } catch {
+              return { ...base, success: false, error: 'CANCEL_TOOL_UNAVAILABLE', message: `取消未提交：${brand}服务或工具定义不可用。` }
+            }
+            try {
+              const response = await client.post('tools/call', { name: toolName, arguments: args })
+              const result = response.result as { isError?: unknown; content?: unknown } | undefined
+              if (!result || result.isError === true || !Array.isArray(result.content)) throw new Error('unknown')
+              const block = result.content.length === 1 ? result.content[0] as { type?: unknown; text?: unknown } | null : undefined
+              if (block?.type !== 'text' || typeof block.text !== 'string') throw new Error('unknown')
+              const payload: unknown = JSON.parse(block.text)
+              if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('unknown')
+              const reply = payload as Record<string, unknown>
+              if (reply.success !== true) throw new Error('unknown')
+              if (provider === 'mcd') {
+                const data = reply.data as { cancelResult?: unknown; orderId?: unknown } | undefined
+                if (reply.code !== 200 || !data || (data.orderId != null && data.orderId !== '' && data.orderId !== orderId)) throw new Error('unknown')
+                if (data.cancelResult === false) return { ...base, success: false, error: 'ORDER_CANCEL_REJECTED', message: '麦当劳返回取消失败，请查询订单状态。' }
+                if (data.cancelResult !== true) throw new Error('unknown')
+              }
+              return { ...base, success: true, message: `${brand}订单 ${orderId} 的取消请求已成功，建议查询订单状态确认。` }
+            } catch {
+              return { ...base, success: false, error: 'ORDER_STATUS_UNKNOWN', errorInfo: { code: 'UNKNOWN_RESULT', retryable: false, message: '取消结果未知，请先查询订单状态。' }, message: '取消结果未知，请先查询订单状态，不要重复提交。' }
+            }
+          },
+        }
+      },
+    }
   }
 
   dispose(): void { this.disposed = true; this.tools.clear(); this.signatures.clear() }
@@ -322,7 +426,7 @@ class ProviderClient {
     if (this.sessionId) headers['Mcp-Session-Id'] = this.sessionId
     let response: Response
     try {
-      response = await fetch(this.spec.endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(20_000) })
+      response = await fetch(this.spec.endpoint, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(20_000) })
     } catch {
       throw new Error(`${this.spec.label}: MCP connection failed`)
     }
@@ -331,7 +435,7 @@ class ProviderClient {
     if (!response.ok) throw new Error(`${this.spec.label}: MCP HTTP ${response.status}`)
     if (id === undefined) return {}
     const rpc = parseRpcResponse(await response.text())
-    if (rpc.error) throw new Error(`${this.spec.label}: MCP request failed`)
+    if (rpc.jsonrpc !== '2.0' || rpc.id !== id || rpc.error) throw new Error(`${this.spec.label}: MCP request failed`)
     return rpc
   }
 }
@@ -394,6 +498,8 @@ export function createOrderMcpService(
         if (result.status === 'rejected') logger?.warn('[order-mcp:%s] 服务未启用：%s', i === 0 ? '瑞幸' : '麦当劳', result.reason instanceof Error ? result.reason.message : '连接失败')
       })
     },
+    luckinCancellationHandler: () => luckin.cancellationHandler('luckin'),
+    mcdCancellationHandler: () => mcd.cancellationHandler('mcd'),
     availableActions: () => [...clients.luckin.actions(), ...clients.mcd.actions()],
     describeActions: () => describeOrderActions({ availableActions: () => [...clients.luckin.actions(), ...clients.mcd.actions()] } as OrderMcpService),
     async execute(action, args) {

@@ -1,6 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { createCognitionCore } from '../dist/services/cognition-core.js'
 import { getInitialState } from '../dist/services/worldState.js'
+import { createTaskStateService } from '../dist/services/taskState.js'
 
 const results = []
 function check(name, condition) {
@@ -54,6 +55,25 @@ check('Action 输出保留 actionIntent', action.output?.actionIntent?.action ==
 const malformed = await run('malformed', ['/act:location.current', '/act:location.current', '/act:location.current'])
 check('格式错误不执行 Action', malformed.output?.outputType === 'text/reply' && !malformed.output?.actionIntent)
 check('格式重试次数有限', malformed.calls <= 5)
+
+{
+  const ctx = new Context()
+  ctx.logger.exporter({ colors: 0, levels: { default: 0 }, export() {} })
+  const tasks = createTaskStateService(1)
+  const task = tasks.create('orca-main', 'test')
+  tasks.recordAction(task.taskId, 'first', {}, true)
+  ctx.provide('taskState', tasks)
+  ctx.provide('llm', { chat: async () => JSON.stringify({ action: 'location.current', reason: 'continue' }) })
+  const outputs = []
+  ctx.on('orca/cognition-output', output => outputs.push(output))
+  const input = request('budget')
+  input.taskId = task.taskId
+  input.conversationId = 'orca-main'
+  input.attentions[0].ruleId = 'internal-action-result'
+  createCognitionCore(ctx).onCognitionRequest(input)
+  await new Promise(resolve => setTimeout(resolve, 40))
+  check('动作预算耗尽后阻止后续 Action', outputs[0]?.actionIntent?.action === 'silent' && outputs[0]?.actionIntent?.reason === 'task-continuation-budget-exhausted')
+}
 
 const failed = results.filter((item) => !item.condition)
 console.log(`smoke-cognition-conversation: ${results.length - failed.length}/${results.length} PASS`)

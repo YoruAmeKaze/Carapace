@@ -7,6 +7,13 @@
 
 ---
 
+## 已接入的公开信息源
+
+- `weather.forecast`：设置 `ORCA_WEATHER_ENABLED=1` 启用，使用 Open-Meteo 地理编码和天气预报；支持 1–7 天，日期按目标地点时区返回。
+- `web.search`：设置 `ORCA_SERPER_API_KEY` 启用 Serper 搜索；仅返回有限数量的标题、链接和摘要。
+- 两者经 InfoExecutor 和 ActionExecutor 调用，外部返回内容标记为不可信资料；未配置时不会注册对应 Action。自动化测试使用模拟响应，真实服务仍需配置后验证。
+- 校园通知定时抓取需启用 `ORCA_CAMPUS_DAILY_ENABLED=1`、校园 Agent、stdio MCP 和 Runtime 定时心跳。重庆时间 08:00–08:59 内首次心跳触发，当日进程内只尝试一次；不跨重启记录调度状态，不补抓错过的时段。已保存通知按 URL 去重。
+
 ## 0. TL;DR
 
 Orca（Cordis 版）未来需要"获取各种信息"：天气、股票、新闻、日程、设备状态、文件、数据库、外部 API……本框架把这些**信息获取能力统一抽象为"小型信息 Agent"（InfoAgent）**，并支持**两种协作模式**：

@@ -105,3 +105,22 @@ function fixture(options) {
   f.scheduler.destroy()
   console.log('PASS aging prevents starvation')
 }
+{
+  const f = fixture({ mergeMs: 0, maxWaitMs: 0 })
+  const tasks = createTaskStateService()
+  f.ctx.provide('taskState', tasks)
+  const short = attention('short', 'dashboard:a')
+  const long = attention('long', 'dashboard:a', 'dashboard', { reason: 'x'.repeat(1300), metadata: { pendingAction: { action: 'test' } } })
+  assert.deepEqual(f.scheduler.estimateComplexity([short]), { estimatedRounds: 3, estimatedDurationMs: 30000 })
+  assert.deepEqual(f.scheduler.estimateComplexity([long]), { estimatedRounds: 12, estimatedDurationMs: 180000 })
+  f.scheduler.enqueue(long)
+  assert.equal(tasks.getActive('orca-main').continuationBudget.max, 12)
+  for (let i = 0; i < 5; i++) {
+    f.ctx.emit('cognition/completed', `session-${i + 1}`, { status: 'completed', durationMs: 31000 })
+    if (i < 4) { await sleep(5); f.scheduler.enqueue(attention(`history-${i}`, 'dashboard:a')) }
+  }
+  assert.deepEqual(f.scheduler.estimateComplexity([long]), { estimatedRounds: 20, estimatedDurationMs: 300000 })
+  assert.equal(tasks.getActive('orca-main').continuationBudget.max, 12)
+  f.scheduler.destroy()
+  console.log('PASS dynamic estimate, history and stable task allocation')
+}

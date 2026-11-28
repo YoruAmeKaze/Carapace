@@ -258,6 +258,7 @@ const logger = {
   check('R4.11: OrcaEvent.id === feishu eventId（adapter 透传作为幂等键）', evt?.id === feishuEventId)
   // timestamp 用 Date.now()（adapter 显式设置，不从 eventId 推导）
   check('R4.12: OrcaEvent.timestamp 在 [tBeforeEmit, tAfterEmit] 区间内',
+
     typeof evt?.timestamp === 'number' && evt.timestamp >= tBeforeEmit && evt.timestamp <= tAfterEmit)
 
   // 验证 WorldState 字段
@@ -499,6 +500,27 @@ const logger = {
   }
 }
 
+// WNL glimpsed updates per-channel unread state without changing user activity.
+{
+  const ctx = new Context(); smokeContexts.push(ctx)
+  ctx.logger.exporter({ colors: 0, levels: { default: 2 }, export() {} })
+  const bus = new EventBus({ windowSize: 10 }, logger)
+  ctx.provide('eventBus', bus)
+  ctx.plugin(worldStateUpdater, { runtime: { worldState: { enabled: true } } })
+  await new Promise(resolve => setTimeout(resolve, 100))
+  const ws = ctx.get('worldState')
+  bus.publish({ id: 'wnl-glimpse', source: 'windows-notification', type: 'im.notification.glimpsed', timestamp: Date.now(), priority: 0, data: { channelType: 'qq', isIm: true } })
+  let updated = false
+  for (let i = 0; i < 100; i++) { await new Promise(resolve => setTimeout(resolve, 10)); if (ws.getState().extensions.im?.pending_messages?.qq === true) { updated = true; break } }
+  check('R6.1: im.notification.glimpsed sets qq pending true', updated)
+  check('R6.2: WNL glimpse leaves user activity status unchanged', ws.getState().user.status === 'awake')
+  bus.publish({ id: 'wnl-removed', source: 'windows-notification', type: 'notification.removed', timestamp: Date.now(), priority: 0, data: { channelType: 'qq', isIm: true } })
+  let cleared = false
+  for (let i = 0; i < 100; i++) { await new Promise(resolve => setTimeout(resolve, 10)); if (ws.getState().extensions.im?.pending_messages?.qq === false) { cleared = true; break } }
+  check('R6.3: removed clears qq pending', cleared)
+  await ctx.fiber?.dispose?.()
+  bus.dispose()
+}
 // Each block intentionally creates an isolated WorldState updater. Dispose the
 // root fiber before exiting so its Phase 2.C intervals do not keep this smoke
 // process alive after assertions finish.

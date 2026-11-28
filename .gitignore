@@ -39,3 +39,10 @@ make_test_images.py
 test_exception.png
 test_normal.png
 *.docx
+
+# .NET build output
+modules/windows-notif-bridge/bin/
+modules/windows-notif-bridge/obj/
+
+# 本地设计稿 / 原型（不入库）
+design/

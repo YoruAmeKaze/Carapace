@@ -45,7 +45,7 @@ ctx.on('orca/cognition-request', (request) => core.onCognitionRequest(request))
 dashboardAdapter(ctx, config)
 
 ctx.emit('dashboard/message', { id: 'dashboard-smoke-1', text: '请告诉我当前状态', device: 'mobile' })
-await new Promise((resolve) => setTimeout(resolve, 120))
+await new Promise((resolve) => setTimeout(resolve, 650))
 
 check('DR1 dashboard/message 已进入 EventBus', ctx.eventBus.recent(10, { source: 'dashboard', type: 'message' }).length === 1)
 const dashboardEvent = ctx.eventBus.recent(10, { source: 'dashboard', type: 'message' })[0]
@@ -66,13 +66,21 @@ ctx.eventBus.publish({
   },
   priority: 1,
 })
-await new Promise((resolve) => setTimeout(resolve, 120))
+await new Promise((resolve) => setTimeout(resolve, 650))
 const resultAttention = attentions.find((item) => item.ruleId === 'internal-action-result')
 check('DR6 查询结果 Event 进入 Attention 并保留原 Dashboard 会话',
   resultAttention?.sessionId === dashboardEvent.sessionId && resultAttention?.dashboardMessageId === dashboardEvent.data.id)
 check('DR7 查询结果 Event 内容进入 CognitionCore prompt', prompts.length === 2 && prompts[1].includes('麦当劳中心食堂店'))
 check('DR8 查询结果由 CognitionCore 生成 Orca 回复返回 Dashboard',
   replies.length === 2 && replies[1]?.data.correlationId === dashboardEvent.data.id && replies[1]?.data.reply === '查到了麦当劳中心食堂店。')
+ctx.emit('orca/cognition-output', {
+  cognitionId: 'qq-dashboard-cognition', requestId: 'qq-dashboard-request', conversationId: 'orca-main', taskId: 'task', generation: 1,
+  output: 'QQ message should reply on Dashboard', outputType: 'text/reply', conversationTurnId: 'qq-turn', sequence: 1,
+  messageId: 'qq-dashboard-message', idempotencyKey: 'qq-dashboard-idempotency', attentionIds: ['qq-attention'],
+  dashboardMessageId: 'qq-dashboard-origin', channelSessionId: 'qq:3871690994',
+})
+await new Promise(resolve => setImmediate(resolve))
+check('DR5c QQ Cognition output without OneBot replyKey still routes to Dashboard', replies.some(event => event.data.correlationId === 'qq-dashboard-origin' && event.data.reply === 'QQ message should reply on Dashboard'))
 
 if (checks.every(Boolean)) {
   console.log(`\n${checks.length}/${checks.length} PASS`)

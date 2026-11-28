@@ -99,6 +99,7 @@ export interface CognitionOutput {
   chatId?: string
   /** Dashboard 请求 id（用于路由 SSE reply） */
   dashboardMessageId?: string
+  qqReplyKey?: string
   /** 外部通道会话标识（不是 CognitionSession.id） */
   channelSessionId?: string
 }
@@ -130,6 +131,7 @@ declare module '@deepseek-ai/cordis' {
     contextAssembler: ContextAssembler
     shortTermMemory: ShortTermMemoryService
     cognitiveScheduler: CognitiveSchedulerService
+    dashboardConfirmation: { send(sessionId: string, text: string): boolean }
     cognitionCore: CognitionCoreService
     on(name: string, listener: (...args: any[]) => any, options?: unknown): () => boolean
     emit(name: string, ...args: any[]): void
@@ -138,6 +140,7 @@ declare module '@deepseek-ai/cordis' {
 
   interface Events {
     'feishu/message'(msg: FeishuMessageEvent): void
+    'feishu/action-confirmation'(msg: FeishuMessageEvent): void
     'feishu/image'(msg: FeishuImageEvent): void
     'dashboard/message'(msg: DashboardMessageEvent): void
     'info/record'(record: InfoRecord): void

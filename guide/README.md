@@ -8,14 +8,15 @@
 guide/
 ├── README.md                 # 本导航（分类索引）
 ├── vision/                   # 目标愿景
-├── mainline/                 # 主线文档（主 Phase）
-└── branch/                   # 支线设计文档（各支线按领域分组）
-    ├── memory/               # 记忆 / 意图 / 认知
-    ├── im-bridge/            # IM Bridge（消息适配）
-    ├── info-agent/           # InfoAgent / MCP / iPhone 通道
-    ├── qq-channel/           # QQ 通道接入
-    └── frontend/             # 前端 / Dashboard
-```
+├── mainline/                 # 主线文档（主 Phase / 决议 / 项目记忆）
+├── branch/                   # 支线设计文档（各支线按领域分组）
+│   ├── memory/               # 记忆 / 意图 / 认知
+│   ├── im-bridge/            # IM Bridge（消息适配 / 通道架构 / Windows 通知）
+│   ├── info-agent/           # InfoAgent / MCP / iPhone 通道
+│   ├── qq-channel/           # QQ 通道接入
+│   ├── filesystem/           # 文件系统能力契约
+│   └── frontend/             # 前端 / Dashboard
+└── archive/                  # 历史归档（Python 版时代等）
 
 ## 分类明细
 
@@ -50,8 +51,10 @@ guide/
 
 | 文档 | 职责 |
 |------|------|
+| `branch/im-bridge/orca-channel-architecture.md` | 通道架构统一设计（感知层 WNL + 交互层 IM Adapter 分层原则） |
 | `branch/im-bridge/orca-im-bridge.md` | IM Bridge 整体设计（IM-0 修订版；QQ 通道已落地） |
 | `branch/im-bridge/orca-im-observation.md` | 沟通观察设计（IM-1.5A 已实现） |
+| `branch/im-bridge/orca-windows-notification-channel.md` | Windows 通知感知层产品方案（WNL + NotifBridge，代码已实现） |
 
 #### info-agent/ — InfoAgent / MCP / iPhone 通道
 
@@ -74,6 +77,18 @@ guide/
 | 文档 | 职责 |
 |------|------|
 | `branch/frontend/frontend-background-themes.md` | 前端背景主题组件描述 |
+
+#### filesystem/ — 文件系统能力
+
+| 文档 | 职责 |
+|------|------|
+| `branch/filesystem/shared-filesystem-contract.md` | 共享文件系统能力契约（`fs.*` Action 的调用方、权限与边界） |
+
+#### archive/ — 历史归档
+
+| 文档 | 职责 |
+|------|------|
+| `archive/dev-log-python-era.md` | Python 版时代的开发日志（2026-06；Python 版已删除，仅留档） |
 
 ## 维护规则
 

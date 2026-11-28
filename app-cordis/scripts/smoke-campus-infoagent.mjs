@@ -39,5 +39,35 @@ try {
   const error = await invoke()
   assert.equal(error.ok, false)
   assert.equal(error.error.retryable, true)
-  console.log('campus smoke passed: registration, pull, validation, persistence, deduplication, detail, concurrency, failure')
+  let resolveFetch
+  let fetchCalls = 0
+  const delayedManager = { callTool() { fetchCalls++; return new Promise(resolve => { resolveFetch = resolve }) } }
+  const saved = []
+  const memoryStore = { async query() { return [] }, async append(record) { saved.push(record) } }
+  const delayedAgent = createCampusNoticesAgent(delayedManager, memoryStore)
+  const preCancelled = new AbortController()
+  preCancelled.abort()
+  assert.equal((await delayedAgent.execute({ input: {}, sessionId: 'test' }, { logger, signal: preCancelled.signal })).error.code, 'CANCELLED')
+  assert.equal(fetchCalls, 0)
+  const timedAgent = { ...delayedAgent, meta: { ...delayedAgent.meta, timeoutMs: 15 } }
+  const timed = await exec.execute(timedAgent, { input: {}, sessionId: 'test' }, { logger })
+  assert.equal(timed.error.code, 'TIMEOUT')
+  resolveFetch({ ok: true, content: [{ type: 'text', text: JSON.stringify(data) }] })
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(saved.length, 0, 'a response received after timeout must not be persisted')
+
+  const controller = new AbortController()
+  let resolveAppend
+  const twoNotices = { ...data, notices: [...data.notices, { title: 'Second', url: 'https://jw.cqupt.edu.cn/info/2.htm', publishedAt: null }] }
+  const immediateManager = { async callTool() { return { ok: true, content: [{ type: 'text', text: JSON.stringify(twoNotices) }] } } }
+  const partialStore = { async query() { return [] }, async append(record) { saved.push(record); await new Promise(resolve => { resolveAppend = resolve }) } }
+  const partialAgent = createCampusNoticesAgent(immediateManager, partialStore)
+  const partial = partialAgent.execute({ input: {}, sessionId: 'test' }, { logger, signal: controller.signal })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(saved.length, 1)
+  controller.abort()
+  resolveAppend()
+  assert.equal((await partial).error.code, 'CANCELLED')
+  assert.equal(saved.length, 1, 'cancellation must prevent subsequent writes')
+  console.log('campus smoke passed: registration, persistence, deduplication, failures and cancellation')
 } finally {}

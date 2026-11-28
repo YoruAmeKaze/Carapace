@@ -40,6 +40,8 @@ export interface MessageEnvelope {
   source: string
   /** 'in'=收到消息，'out'=Orca 主动发出 */
   direction: 'in' | 'out'
+  /** Whether the protocol provides a trusted sender identity for this envelope. */
+  trustedSender: boolean
   /** 发送者在平台上的 ID */
   senderId: string
   /** 会话 ID（群 ID 或私聊会话 ID） */

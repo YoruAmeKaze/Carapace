@@ -23,3 +23,10 @@ The default ORCA endpoint is `http://127.0.0.1:8200/api/runtime/ingest`.
 Use this bridge with `ORCA_IM_ENABLED=0` in the ORCA process to avoid two
 SnowLuma consumers publishing the same QQ event during a migration.
 QQ outbound sending is intentionally not implemented in this plugin.
+
+The bridge retries a failed SnowLuma connection up to five times by default,
+then stops. Start SnowLuma and restart the bridge to reconnect. Set
+`orca.reconnectMaxAttempts` in `config.json` or the
+`ORCA_IM_QQ_WS_RECONNECT_MAX_ATTEMPTS` environment variable to change the limit;
+`0` disables retries. The same environment variable configures ORCA's built-in
+SnowLuma adapter.

@@ -41,7 +41,15 @@ function createMockServer(label, expectedToken, toolNames) {
         res.writeHead(403).end()
         return
       }
-      result = { content: [{ type: 'text', text: JSON.stringify({ success: true, data: [{ storeName: 'ORCA Test Store' }] }) }], isError: false }
+      if (request.params.name === 'calculate-price') {
+        result = {
+          content: [{ type: 'text', text: 'Provider field: {code}.withOrder. Do not show this documentation.' }],
+          ...(state.quoteMissingStructured ? {} : { structuredContent: { ...(state.quoteMissingSuccess ? {} : { success: !state.quoteFailure }), data: { price: state.quotePrice ?? (state.quoteInvalid ? '25.50' : 2550), productList: [{ productName: 'Test Burger', quantity: 1 }], privateField: 'not-for-display' } } }),
+          isError: false,
+        }
+      } else {
+        result = { content: [{ type: 'text', text: JSON.stringify({ success: true, data: [{ storeName: 'ORCA Test Store' }] }) }], isError: false }
+      }
     } else {
       res.writeHead(400).end()
       return
@@ -80,6 +88,31 @@ try {
   assert.equal(result.sourceEventId, 'source-event')
   assert.match(result.message ?? '', /ORCA Test Store/)
 
+  const quoteArgs = { storeCode: 'test-store', beType: 1, orderType: 1, items: [{ productCode: 'test-burger', quantity: 1 }] }
+  const quote = await service.execute('order.mcd.price', quoteArgs)
+  assert.match(quote.message, /¥25\.50/)
+  assert.match(quote.message, /未下单/)
+  assert.match(quote.message, /Test Burger/)
+  assert.doesNotMatch(quote.message, /withOrder|not-for-display/)
+  assert.deepEqual(quote.data.values, { totalMinorUnits: 2550, currency: 'CNY' })
+  state.quoteMissingStructured = true
+  await assert.rejects(() => service.execute('order.mcd.price', quoteArgs), /未返回有效结构化结果/)
+  state.quoteMissingStructured = false
+  state.quoteInvalid = true
+  await assert.rejects(() => service.execute('order.mcd.price', quoteArgs), /未返回有效应付金额/)
+  state.quoteInvalid = false
+  for (const price of [-1, 25.5, Number.MAX_SAFE_INTEGER + 1]) {
+    state.quotePrice = price
+    await assert.rejects(() => service.execute('order.mcd.price', quoteArgs), /未返回有效应付金额/)
+  }
+  state.quotePrice = 0
+  assert.match((await service.execute('order.mcd.price', quoteArgs)).message, /¥0\.00/)
+  state.quotePrice = undefined
+  state.quoteMissingSuccess = true
+  await assert.rejects(() => service.execute('order.mcd.price', quoteArgs), /未返回有效应付金额/)
+  state.quoteMissingSuccess = false
+  state.quoteFailure = true
+  await assert.rejects(() => service.execute('order.mcd.price', quoteArgs), /业务失败/)
   await service.execute('order.mcd.server_time', {})
   state.schemaChanged = true
   await assert.rejects(
@@ -88,7 +121,9 @@ try {
   )
   await assert.rejects(() => service.execute('order.mcd.create_order', {}), /此 Action 未注册/)
   assert.deepEqual(state.luckinCalls, ['queryShopList'])
-  assert.deepEqual(state.mcdCalls, ['now-time-info'])
+  assert.equal(state.mcdCalls.filter(name => name === 'calculate-price').length, 9)
+  assert.equal(state.mcdCalls.at(-1), 'now-time-info')
+  assert.ok(state.mcdCalls.every(name => mcdNames.includes(name) && !writeNames.has(name)))
 
   service.dispose()
   const noLocation = createOrderMcpService({

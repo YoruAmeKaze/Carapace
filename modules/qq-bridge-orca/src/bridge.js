@@ -27,6 +27,8 @@ if (accessToken) wsUrl.searchParams.set('access_token', accessToken)
 const ingestUrl = String(orca.ingestUrl ?? env.ORCA_QQ_INGEST_URL ?? 'http://127.0.0.1:8200/api/runtime/ingest')
 const selfId = String(snowluma.selfId || env.ORCA_IM_QQ_SELF_ID || '')
 const reconnectMs = Math.max(250, Number(orca.reconnectMs ?? 1000))
+const retrySetting = Number(orca.reconnectMaxAttempts ?? env.ORCA_IM_QQ_WS_RECONNECT_MAX_ATTEMPTS ?? 5)
+const maxRetries = Number.isSafeInteger(retrySetting) && retrySetting >= 0 ? Math.min(retrySetting, 100) : 5
 
 function normalize(event) {
   if (!event || (event.post_type !== 'message' && event.post_type !== 'message_sent')) return null
@@ -53,10 +55,29 @@ async function ingest(envelope) {
 
 let stopped = false
 let socket = null
+let retries = 0
+let retryTimer
+function scheduleReconnect() {
+  if (stopped || retryTimer) return
+  if (retries >= maxRetries) {
+    stopped = true
+    console.warn(`[orca-qq-bridge] Reconnect limit reached (${maxRetries}); restart the bridge after starting SnowLuma.`)
+    return
+  }
+  retries++
+  retryTimer = setTimeout(() => { retryTimer = undefined; connect() }, reconnectMs)
+}
 function connect() {
   if (stopped || socket) return
-  socket = new WebSocket(wsUrl)
-  socket.addEventListener('open', () => console.log(`[orca-qq-bridge] SnowLuma connected: ${wsUrl.origin}${wsUrl.pathname} (token ${accessToken ? 'configured' : 'empty'})`))
+  try { socket = new WebSocket(wsUrl) } catch (error) {
+    console.warn(`[orca-qq-bridge] WebSocket connection failed: ${error?.message ?? error}`)
+    scheduleReconnect()
+    return
+  }
+  socket.addEventListener('open', () => {
+    retries = 0
+    console.log(`[orca-qq-bridge] SnowLuma connected: ${wsUrl.origin}${wsUrl.pathname} (token ${accessToken ? 'configured' : 'empty'})`)
+  })
   socket.addEventListener('message', async (message) => {
     try { const envelope = normalize(typeof message.data === 'string' ? JSON.parse(message.data) : null); if (!envelope) return; await ingest(envelope); console.log(`[orca-qq-bridge] ingested ${envelope.messageId} from ${envelope.senderId}`) }
     catch (error) { console.warn(`[orca-qq-bridge] message failed: ${error?.message ?? error}`) }
@@ -70,7 +91,7 @@ function connect() {
     } else {
       console.warn(`[orca-qq-bridge] WebSocket closed code=${event?.code ?? 'unknown'}${reason}`)
     }
-    if (!stopped) setTimeout(connect, reconnectMs)
+    scheduleReconnect()
   })
 }
 connect()
