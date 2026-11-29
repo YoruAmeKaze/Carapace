@@ -3,13 +3,13 @@
 > **给 AI 代理/新会话的启动上下文请读 [`AGENT.md`](AGENT.md)**（权威快照，本文档只做对外概述）。
 > 开发进度见 [`dev-log.md`](dev-log.md)，待办见 [`TODO.md`](TODO.md)。
 
-通过 Dashboard、飞书及 QQ 接入的本地 AI 助手。当前主线为 Cordis/TypeScript 版（`app-cordis/`，v0.9.3 + Phase 9），包含持续感知、认知调度、动作执行、记忆与通道扩展；Python 版已删除。
+通过 Dashboard、飞书及 QQ 接入的本地 AI 助手。当前主线为 Cordis/TypeScript 版（`app-cordis/`，v0.9.5 + Phase 9），包含持续感知、认知调度、动作执行、记忆与通道扩展；Python 版已删除。
 
 ## 当前状态（2026-11-27）
 
 运行时迁移目标已确定：单一 Orca 主体对话（`orca-main`）与独立通道路由（`channelSessionId`），并采用 ConversationStore、TaskState、MemoryStore 三层边界。详见 `guide/mainline/orca-final-runtime-architecture.md`；主线阶段清单见 `guide/mainline/orca-phases.md`。
 
-- **v0.9.3（app-cordis）**：Phase 9 通道与能力扩展——QQ 通道闭环、写操作确认授权链路、公开信息源（Serper / Open-Meteo / Campus），以及 Windows 通知感知（WNL）与通道协议基座
+- **v0.9.5（app-cordis）**：EventBus 分级保留、Action Prompt 能力目录说明、工作区文件相对/绝对路径与 `workspace.path`、`time.now` / `time.zone` 只读 Action
 - **v0.9.x 之前**：Phase 1–8（飞书闭环 → InfoAgent → Runtime → Attention → Decision/Action → Memory → CEO Context → 认知调度与意图记忆），详见 `guide/mainline/orca-phases.md`
 - **验收状态**：Phase 9.A/9.B/9.C 的模拟 smoke 全部通过；真实 QQ/飞书、真实写操作与外部信息源的端到端验收尚未完成，因此不标记为完整验收
 
@@ -61,7 +61,7 @@ QQ 接入时，`ORCA_IM_QQ_SELF_ID` 应填写 SnowLuma 当前登录的 QQ 账号
 
 服务端口取决于配置：飞书 webhook 默认 `8100`，外部 Push 默认 `8101`，Dashboard 默认 `8200`。
 
-## 架构（app-cordis v0.9.3 + Phase 9）
+## 架构（app-cordis v0.9.5 + Phase 9）
 
 ```
 Dashboard / 飞书 / QQ → 输入适配器 → EventBus
@@ -112,7 +112,7 @@ Dashboard / 飞书 / QQ → 输入适配器 → EventBus
 ## 项目结构
 
 ```
-app-cordis/                  # ★ Cordis/TypeScript 版（唯一主线，v0.9.3）
+app-cordis/                  # ★ Cordis/TypeScript 版（唯一主线，v0.9.5）
 │   ├── src/
 │   │   ├── index.ts         # 入口：loadEnv → Context → 插件装配
 │   │   ├── config.ts        # .env 加载（根 .env + app-cordis/.env 覆盖）

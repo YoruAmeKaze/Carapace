@@ -219,7 +219,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
   }
 
   // 基础能力 Action：Skill 只描述能力，实际执行仍统一走 ActionHandlerRegistry。
-  const filesystemRoot = _config.filesystem?.readRoot || process.env.ORCA_WORKSPACE_ROOT || process.cwd()
+  const filesystemRoot = process.env.ORCA_WORKSPACE_ROOT || process.cwd()
   const capabilityHandlers = createCapabilityHandlers({
     workspaceRoot: filesystemRoot,
     logger: ctx.logger,

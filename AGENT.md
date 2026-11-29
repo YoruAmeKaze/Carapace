@@ -1,6 +1,6 @@
 # Project Orca — Agent 启动上下文（AGENT.md）
 
-> **给新会话/新代理的启动引导**：开工前先通读本文档，再按需深读具体文件。本文档是当前代码（**app-cordis v0.9.3 + Phase 9 + 点餐只读 MCP MVP**）+ 设计稿（**Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/branch/memory/orca-memory-quality-design.md**）的权威快照。
+> **给新会话/新代理的启动引导**：开工前先通读本文档，再按需深读具体文件。本文档是当前代码（**app-cordis v0.9.5 + Phase 9 + 点餐只读 MCP MVP**）+ 设计稿（**Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/branch/memory/orca-memory-quality-design.md**）的权威快照。
 > 与 `README.md`（对外概述）、`dev-log.md`（历史日志）、`TODO.md`（待办）配合使用；冲突时**以本文档 + 源码为准**。
 > **维护规则（硬性，见 `guide/mainline/decisions.md` D-VER-04）**：每次代码有实质变更（新机制、版本升级），**提交前必须同步本文档**——改目录结构/机制/配置键/版本号/待办中任一项即必改对应板块；dev-log 条目末尾标注"AGENT.md 已同步"。代码改了但本文档停在旧状态 = 违规提交。
 
@@ -20,7 +20,8 @@
 
 Dashboard 提供 Orca Prime、Underwater 和 Y2K 主题，主题选择保存在浏览器本地。Y2K 前端资源位于 `app-cordis/dashboard/`，通过 Dashboard 本机服务提供。Y2K 的总览、对话和运行详情共用现有页面与 Runtime 接口。前景晶体随输入状态变化，减少动态效果时保留静态构图，本地 Three.js 无法加载时使用 CSS 晶体。
 
-- 共享文件系统：`fs.list/read/find/grep/mkdir/write/append` 已实现并仅授权给可信认证 Dashboard 会话；`ORCA_FS_ALLOWED_PATHS` 默认空数组。Worker/Mandate 尚未实现，因此子 Agent 没有文件系统权限。现有 `filesystem.read` 仍沿用独立的旧根目录配置。
+- 文件系统路径：`filesystem.read/edit` 使用独立配置的 `ORCA_WORKSPACE_ROOT`（默认进程工作目录），接受其下相对路径或绝对路径；绝对路径越界拒绝。`workspace.path` 查询该 root，不扩大权限。旧 `ORCA_FS_READ_ROOT` 仍控制 `filesystem.read` legacy、文档与 system.info；`fs.*` 仍只接受 `ORCA_FS_ALLOWED_PATHS` 授权根内绝对路径，仅注册给可信认证 Dashboard 会话。Worker/Mandate 尚未实现，因此子 Agent 没有文件系统权限。
+- 时间 Action：`time.now` 返回当前时间戳、ISO 时间及本机或指定 IANA 时区的格式化时间；`time.zone` 返回主机时区和 UTC 偏移。两者只读；用户创建的定时提醒暂未开放，现有 Scheduler 只触发内置规则。
 
 - 确认预览：同一会话和发送者同时只能准备一个预览；准备中与待确认请求共用容量限制，预览超过五分钟则拒绝，迟到的结果不会发出确认或执行。确认提示投递卡住时，超时或服务关闭会结束等待，迟到回执不能恢复确认。超时不保证预览或投递内部的外部请求已取消，预览不得执行写操作。
 
@@ -152,7 +153,7 @@ dev-log.md / TODO.md / README.md
 - **认知调度（Phase 8.C 初版）**：同会话普通输入默认按 300ms 短窗口合并、最多等待 1 秒；按照事件紧急度与类别排序并随等待时间老化。新输入不直接中断模型调用，过期输入最多重排队三次；续发进入 Scheduler，显式抢占仅为内部接口。队列和债务不持久化，超过重试上限时不保证重试；独立 QQ Bridge 的入站会话持久化仍未实现。测试：`npm run smoke:cognitive-scheduler-8c`。
 - **Working Memory 版本校验（Phase 8.B）**：`services/workingMemoryVersions.ts` 按通道会话跟踪调度输入版本，ShortTermMemory 跟踪同会话增量；CognitionCore 在模型结果提交前校验版本、任务快照及请求所有权，过期结果不输出消息或 Action，发送完成后的续发也检查版本。测试：`npm run smoke:working-memory-version`。
 - **IntentionStore（Phase 8.A）**：`services/intentionStore.ts` 提供 JSONL 日志、快照、压缩与重启恢复；`ORCA_INTENTION_ENABLED`、`ORCA_INTENTION_DIR`、`ORCA_INTENTION_TTL_MS` 和 `ORCA_INTENTION_COMPACT_THRESHOLD` 控制配置。调度器唤醒到期意图并将需确认操作置为 `pending_confirm`，五分钟超时或意图过期后取消；Action 执行结果通过 `intentionIds` 回连，成功完成后 resolve，失败或无法执行时 defer。确认投递和批准仍保持 fail-closed，因为当前 Feishu webhook、Dashboard 会话和 QQ 入口都没有可验证的用户身份及完整批准授权链路。测试：`npm run smoke:intention`。
-- **EventBus**（services/eventBus.ts）：内存 pub/sub + 滑动窗口（默认 200）；与 `ctx.emit/on` 共存（不替代）；异步 setImmediate 派发不阻塞；handler 异常隔离
+- **EventBus**（services/eventBus.ts）：内存 pub/sub + 默认 200 条滑动窗口；Tier 1 消息/通知保留 24h、Tier 2 一般事件 6h、Tier 3 scheduler tick/焦点/传感器 1h，未配置类型默认 Tier 2；TTL 在 publish/查询时清理，容量满优先淘汰低保留级别最旧事件。可通过 `EventBusOptions.retention` 覆盖时长和事件类型映射；不持久化。异步 setImmediate 派发与 handler 异常隔离保持不变。
 - **WorldState**（services/worldState.ts + plugins/world-state-updater.ts）：4 块（user/device/time/extensions）；reducer 注册表 key = `${source}:${type}`；字段级变化检测才 emit `'orca/state_changed'`；time tick 推导 away（仅 awake→away 单向，严格 30min）
 - **Attention**（services/attention.ts + plugins/attention-engine.ts，Phase 3）：纯规则评估（当前 8 条内置规则，含用户消息和 ActionResult 规则）→ dedup（窗口去重）→ throttle（source cooldown + hourly cap）→ emit `'orca/attention'`；**rule-registry**：Engine 与规则解耦，支持热更新
 - **Cognition 调度与执行**（cognitive-scheduler + cognition-core + cognition-output）：AttentionItem → CognitionRequest → CognitionOutput；Action 输出直接进入 ActionExecutor，Runtime 主链不再挂载旧 DecisionEngine。
@@ -641,7 +642,8 @@ Memory → Attention（唯一路径）：
 - **v1.8.0 hotfix（2026-09-08）**：ContextAssembler 插件激活顺序修复。**根因**：Cordis v4 `ctx.plugin()` 是**异步 Fiber 激活**——顶层 `ctx.plugin(infoAgents, config)` 紧跟 `ctx.get('infoStore')` 时，infoStore 仍是 undefined（fiber 还没跑完），ContextAssembler 永远跳过 → `agent.inject['contextAssembler']` 缺失 → agent INACTIVE → `ctx.on('feishu/message', ...)` 从未注册 → 飞书不回。**修复**：新建独立 plugin `src/plugins/context-assembler-provider.ts`，`inject=['memory','infoStore']`，plugin 体内同步 `ctx.provide('contextAssembler', ...)`，依赖由 Cordis DI 在 fiber 激活时保证就绪；同时补 index.ts L195/L198/L201 三处 plugin 调用漏传 `config`（v0.6.4 漏传 bug，并行 fix）。**架构边界冻结（详见 `guide/mainline/decisions.md` D-AGENT-22）**：顶层禁用 `ctx.get()` 抢 Service Locator 模式，依赖解析必须走 plugin inject。`tsc --noEmit` 通过；dist 启动日志确认 `Phase 6.A ContextAssembler 已启用`。**AGENT.md 已同步**。
 
 ### 8.2 待办（TODO.md）
-- **D-REACT-01（2026-10-12，基础阶段已落地）**：采用受控技能发现与有限 ReAct：SkillCatalog 检索闭集技能 → SkillLoader 按需读受控说明 → 选择固定原子 Action → bounded loop 根据 ActionResult 继续/结束。已落地 JSON/`/act` 意图校验、4 轮/2 分钟/同 Action 2 次预算；写操作确认仍未开放。详细路径见 `guide/mainline/decisions.md` D-REACT-01 和 `TODO.md`。
+- **T3（已实现，v0.9.4）**：EventBus 按事件类型采用 24h / 6h / 1h Tier TTL，并在容量满时优先淘汰低保留级别事件；详见 `TODO.md`。
+- **T-Time（未开始）**：用户定时任务的创建、列出与取消；需先设计可信身份/会话绑定、IANA 时区、持久化及重启恢复，未完成生命周期前不开放创建 Action。详见 `TODO.md`。
 - **D-WIN-01（2026-10-08，只读适配器已落地）**：Windows-MCP 只读桌面观察接入。Orca 通过受保护 Streamable HTTP 连接，固定开放 Screenshot / Snapshot / DisplayInventory / ControlStatus，系统命令、文件、注册表、进程和键鼠工具均禁用；默认关闭，live endpoint 需用户环境验证。详细规格见 `modules/skills/windows-mcp/SKILL.md` 与 `guide/mainline/decisions.md` D-WIN-01。
 - **D-ORG-01（2026-10-08，基础阶段已落地）**：Memory 与技能按“领域 / 子领域 / 功能”浏览检索；SkillCatalog 与 MemoryFact 分类过滤已实现，旧 Memory 兼容 `uncategorized`，不改变 Memory identity/mutation authority 或 ActionExecutor 边界。详细方法与验收标准见 `guide/mainline/decisions.md` D-ORG-01 和 `TODO.md`。
 - **Phase 6 设计稿（2026-08-27）**：Memory-aware CEO Context——`guide/branch/memory/orca-memory-consumption-design.md` §12 + D-AGENT-20。CEO Context 四元组：input / worldState / info / memory；R3 层注入 memoryFacts，按 subject 匹配 → type 过滤 → 全局查询三优先级；Top-K=10，字符限制每条 ≤ 80 / R3 总计 ≤ 500；Token 预算 500 token 固定配额。**Phase 6.A（ContextAssembler）已实现（见 Phase 6.A 条目）**。**Phase 6.B：MemoryCache（TTL 5 分钟，`memory_changed` 事件失效）未实现**。

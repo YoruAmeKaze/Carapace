@@ -1,15 +1,6 @@
 /**
- * Orca EventBus —— 内存事件总线（Phase 0+1 最小版）
- *
- * 职责：
- * - 接收 publish 的 OrcaEvent
- * - 维护滑动窗口（默认 200 条，超出丢弃最老的）
- * - 派发给匹配的订阅者（按 source/type/minPriority 过滤）
- *
- * 不做的事（Phase 0+1 范围外）：
- * - 不持久化（重启即失，符合"实时流"语义）
- * - 不直接触发 Agent（订阅者决定如何反应）
- * - 不替代 ctx.emit/on（与 Cordis 现有事件机制共存）
+ * Orca EventBus —— 内存事件总线，按事件类型分级保留。
+ * 内存窗口不持久化；发布同步返回，匹配的订阅者异步派发。
  */
 
 import { randomUUID } from 'node:crypto'
@@ -21,9 +12,19 @@ import type {
   PublishEventInput,
 } from '../types/event.js'
 
+export type EventRetentionTier = 1 | 2 | 3
+
+export interface EventRetentionPolicy {
+  tier1Ms?: number
+  tier2Ms?: number
+  tier3Ms?: number
+  typeTiers?: Record<string, EventRetentionTier>
+}
+
 export interface EventBusOptions {
-  /** 滑动窗口大小，默认 200 */
+  /** 滑动窗口容量，默认 200 */
   windowSize?: number
+  retention?: EventRetentionPolicy
 }
 
 export interface EventBusLogger {
@@ -38,17 +39,46 @@ interface Subscription {
 
 const DEFAULT_WINDOW_SIZE = 200
 const DEFAULT_PRIORITY: OrcaEventPriority = 1
+const DEFAULT_RETENTION_MS: Record<EventRetentionTier, number> = {
+  1: 24 * 60 * 60_000,
+  2: 6 * 60 * 60_000,
+  3: 60 * 60_000,
+}
+const DEFAULT_TYPE_TIERS: Record<string, EventRetentionTier> = {
+  message: 1,
+  notification: 1,
+  'im.message.received': 1,
+  'im.notification.glimpsed': 1,
+  state_changed: 2,
+  calendar_event: 2,
+  'scheduler:tick': 3,
+  app_focus: 3,
+  sensor: 3,
+}
+
+function tierFor(event: OrcaEvent, typeTiers: Record<string, EventRetentionTier>): EventRetentionTier {
+  return typeTiers[event.type] ?? 2
+}
+
+function retentionMs(tier: EventRetentionTier, policy: EventRetentionPolicy): number {
+  const value = tier === 1 ? policy.tier1Ms : tier === 2 ? policy.tier2Ms : policy.tier3Ms
+  return Number.isFinite(value) ? Math.max(0, value!) : DEFAULT_RETENTION_MS[tier]
+}
 
 export class EventBus {
   private readonly buffer: OrcaEvent[] = []
   private readonly subscriptions = new Set<Subscription>()
   private readonly windowSize: number
   private readonly logger: EventBusLogger | undefined
+  private readonly retention: EventRetentionPolicy
+  private readonly typeTiers: Record<string, EventRetentionTier>
   private disposed = false
 
   constructor(opts: EventBusOptions = {}, logger?: EventBusLogger) {
     this.windowSize = opts.windowSize ?? DEFAULT_WINDOW_SIZE
     this.logger = logger
+    this.retention = opts.retention ?? {}
+    this.typeTiers = { ...DEFAULT_TYPE_TIERS, ...this.retention.typeTiers }
     this.logger?.info(
       '[event-bus] 已创建 windowSize=%d%s',
       this.windowSize,
@@ -56,12 +86,7 @@ export class EventBus {
     )
   }
 
-  // ── Public API ────────────────────────────────────────────────────────
-
-  /**
-   * 发布事件。EventBus 内部补默认 id / timestamp / priority。
-   * publish 同步返回；handler 异步派发（通过 setImmediate），handler 抛错不阻塞 caller。
-   */
+  /** 发布事件，内部补默认 id / timestamp / priority。 */
   publish(input: PublishEventInput): void {
     if (this.disposed) {
       this.logger?.warn('[event-bus] 已 dispose，拒绝 publish: %s:%s', input.source, input.type)
@@ -80,30 +105,25 @@ export class EventBus {
       meta: input.meta,
     }
 
-    // 推入滑动窗口
     if (this.windowSize > 0) {
+      this.pruneExpired(Date.now())
       this.buffer.push(event)
       while (this.buffer.length > this.windowSize) {
-        const dropped = this.buffer.shift()
-        if (dropped) {
-          this.logger?.warn(
-            '[event-bus] 滑动窗口满，丢弃最老事件 %s (%s:%s)',
-            dropped.id,
-            dropped.source,
-            dropped.type,
-          )
+        let dropIndex = 0
+        for (let i = 1; i < this.buffer.length; i++) {
+          const candidate = this.buffer[i]!
+          const selected = this.buffer[dropIndex]!
+          const tierDifference = tierFor(candidate, this.typeTiers) - tierFor(selected, this.typeTiers)
+          if (tierDifference > 0 || (tierDifference === 0 && candidate.timestamp < selected.timestamp)) dropIndex = i
         }
+        const [dropped] = this.buffer.splice(dropIndex, 1)
+        if (dropped) this.logger?.warn('[event-bus] 窗口满，按 Tier 优先级淘汰 %s (%s:%s)', dropped.id, dropped.source, dropped.type)
       }
     }
-
-    // 派发给订阅者（异步，handler 异常不阻塞 publish）
     setImmediate(() => this.dispatch(event))
   }
 
-  /**
-   * 订阅事件。返回 unsubscribe 函数。
-   * handler 抛错被 try/catch 捕获并 warn 日志（防止 unhandledRejection 崩进程）。
-   */
+  /** 订阅事件，返回 unsubscribe 函数。 */
   subscribe(filter: EventFilter, handler: EventHandler): () => boolean {
     if (this.disposed) {
       this.logger?.warn('[event-bus] 已 dispose，subscribe 无效')
@@ -114,75 +134,61 @@ export class EventBus {
     return () => this.subscriptions.delete(sub)
   }
 
-  /** 最近 N 个事件，按时间倒序（最新在前） */
+  /** 最近 N 个事件，按时间倒序（最新在前）。 */
   recent(n: number, filter?: EventFilter): OrcaEvent[] {
-    const slice = this.buffer.slice(-n).reverse()
-    return filter ? slice.filter((e) => this.matchesFilter(e, filter)) : slice
+    this.pruneExpired(Date.now())
+    const slice = n <= 0 ? [] : this.buffer.slice(-n).reverse()
+    return filter ? slice.filter((event) => this.matchesFilter(event, filter)) : slice
   }
 
-  /** 时间范围内事件 [from, to]（闭区间），按时间正序 */
+  /** 时间范围内事件 [from, to]，按时间正序。 */
   range(from: number, to: number, filter?: EventFilter): OrcaEvent[] {
-    const out: OrcaEvent[] = []
-    for (const e of this.buffer) {
-      if (e.timestamp < from || e.timestamp > to) continue
-      if (filter && !this.matchesFilter(e, filter)) continue
-      out.push(e)
-    }
-    return out
+    this.pruneExpired(Date.now())
+    return this.buffer.filter((event) => event.timestamp >= from && event.timestamp <= to
+      && (!filter || this.matchesFilter(event, filter)))
   }
 
-  /**
-   * 按 id 查找 sliding window 中的事件（O(n) 线性扫描；找不到返回 undefined）。
-   *
-   * Phase 4.C notify handler 依赖：Decision.eventId → OrcaEvent.id 反查。
-   * 仅作用于现有 sliding window（不会改 windowSize / 不会持久化）。
-   * 超 windowSize 的最老事件已被丢弃（services/eventBus.ts:87）→ 返回 undefined。
-   */
+  /** 按 id 查找保留窗口中的事件。 */
   get(id: string): OrcaEvent | undefined {
-    for (const e of this.buffer) {
-      if (e.id === id) return e
-    }
-    return undefined
+    this.pruneExpired(Date.now())
+    return this.buffer.find((event) => event.id === id)
   }
 
-  /** 当前窗口中的事件数 */
   size(): number {
+    this.pruneExpired(Date.now())
     return this.buffer.length
   }
 
-  /** 当前订阅者数 */
   subscriberCount(): number {
     return this.subscriptions.size
   }
 
-  /** 释放资源（停止接收 publish，已有的 handler 仍会触发一次） */
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
-    this.logger?.info(
-      '[event-bus] dispose（bufferSize=%d subscribers=%d）',
-      this.buffer.length,
-      this.subscriptions.size,
-    )
+    this.logger?.info('[event-bus] dispose（bufferSize=%d subscribers=%d）', this.buffer.length, this.subscriptions.size)
     this.subscriptions.clear()
   }
 
-  // ── Internal ──────────────────────────────────────────────────────────
+  private pruneExpired(now: number): void {
+    for (let i = this.buffer.length - 1; i >= 0; i--) {
+      const event = this.buffer[i]!
+      const tier = tierFor(event, this.typeTiers)
+      if (event.timestamp + retentionMs(tier, this.retention) <= now) {
+        this.buffer.splice(i, 1)
+        this.logger?.info('[event-bus] Tier %d 保留期已到，淘汰 %s (%s:%s)', tier, event.id, event.source, event.type)
+      }
+    }
+  }
 
   private dispatch(event: OrcaEvent): void {
     for (const sub of this.subscriptions) {
       if (!this.matchesFilter(event, sub.filter)) continue
-      // handler 抛错吞掉，记 warn（防止 unhandledRejection 崩进程——cordis quirk）
       Promise.resolve()
         .then(() => sub.handler(event))
         .catch((err: unknown) => {
           const detail = err instanceof Error ? err.message : String(err)
-          this.logger?.warn(
-            '[event-bus] handler 异常 (source=%s type=%s): %s',
-            event.source,
-            event.type,
-            detail,
-          )
+          this.logger?.warn('[event-bus] handler 异常 (source=%s type=%s): %s', event.source, event.type, detail)
         })
     }
   }

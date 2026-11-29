@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { ActionExecution } from '../types/action.js'
 import type { ActionHandler, ActionResult } from '../types/action.js'
 
@@ -22,13 +22,64 @@ const MAX_READ_BYTES = 1_048_576
 const MAX_SEARCH_RESULTS = 10
 
 export function createCapabilityHandlers(ctx: CapabilityActionContext): ActionHandler[] {
-  return [createFilesystemReadHandler(ctx), createFilesystemEditHandler(ctx), createWebSearchHandler(ctx)]
+  return [createWorkspacePathHandler(ctx), createTimeNowHandler(), createTimeZoneHandler(), createFilesystemReadHandler(ctx), createFilesystemEditHandler(ctx), createWebSearchHandler(ctx)]
+}
+
+function createWorkspacePathHandler(ctx: CapabilityActionContext): ActionHandler {
+  return {
+    name: 'workspace.path', action: 'workspace.path',
+    llmDescription: '获取当前 Orca 工作区的绝对路径。参数为 {}；只返回配置的工作区根路径，不执行文件读取。',
+    async execute(decision) {
+      return ok(decision, { workspaceRoot: resolve(ctx.workspaceRoot) })
+    },
+  }
+}
+
+function createTimeNowHandler(): ActionHandler {
+  return {
+    name: 'time.now', action: 'time.now',
+    llmDescription: '获取当前时间。参数为 {} 或 {"timeZone":"Area/Location"}；省略时使用本机时区。返回 ISO 时间、Unix 毫秒时间戳和格式化本地时间。只读，不创建提醒或定时任务。',
+    async execute(decision) {
+      try {
+        const args = decision.arguments ?? (decision.reason ? JSON.parse(decision.reason) : {})
+        if (!args || typeof args !== 'object' || Array.isArray(args)) return fail(decision, 'INVALID_TIME_ARGUMENTS')
+        const requested = (args as { timeZone?: unknown }).timeZone
+        if (requested !== undefined && (typeof requested !== 'string' || requested.length > 100)) return fail(decision, 'INVALID_TIME_ZONE')
+        if (typeof requested === 'string') {
+          try { new Intl.DateTimeFormat('en', { timeZone: requested }) } catch { return fail(decision, 'INVALID_TIME_ZONE') }
+        }
+        const timestamp = Date.now()
+        const date = new Date(timestamp)
+        const timeZone = requested as string | undefined ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+        const formatter = new Intl.DateTimeFormat('sv-SE', {
+          ...(requested ? { timeZone: requested as string } : {}),
+          year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+        })
+        return ok(decision, { timestamp, iso: date.toISOString(), local: formatter.format(date), timeZone })
+      } catch { return fail(decision, 'INVALID_TIME_ARGUMENTS') }
+    },
+  }
+}
+
+function createTimeZoneHandler(): ActionHandler {
+  return {
+    name: 'time.zone', action: 'time.zone',
+    llmDescription: '获取 Orca 主机当前系统时区及与 UTC 的偏移。参数为 {}；只读，不更改系统或应用时区。',
+    async execute(decision) {
+      const now = new Date()
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+      const utcOffset = new Intl.DateTimeFormat('en', { timeZone, timeZoneName: 'longOffset' })
+        .formatToParts(now).find((part) => part.type === 'timeZoneName')?.value ?? 'GMT'
+      return ok(decision, { timeZone, utcOffsetMinutes: -now.getTimezoneOffset(), utcOffset })
+    },
+  }
 }
 
 export function createFilesystemReadHandler(ctx: CapabilityActionContext): ActionHandler {
   return {
     name: 'filesystem.read', action: 'filesystem.read',
-    llmDescription: '读取 workspaceRoot 内的文件内容。参数 schema：{"path": string, "startLine"?: integer, "endLine"?: integer, "maxBytes"?: integer, "encoding"?: "utf8"|"base64"}。path 必须是工作区相对路径；这是只读 Action，结果包含内容、sha256 和是否截断。',
+    llmDescription: '读取工作区内文件。path 可为相对路径（相对 workspaceRoot）或工作区内绝对路径。参数 schema：{"path": string, "startLine"?: integer, "endLine"?: integer, "maxBytes"?: integer, "encoding"?: "utf8"|"base64"}。只读，结果包含内容、sha256 和是否截断。',
     async execute(decision) {
       try {
         const input = parseReason<ReadInput>(decision)
@@ -52,7 +103,7 @@ export function createFilesystemReadHandler(ctx: CapabilityActionContext): Actio
 export function createFilesystemEditHandler(ctx: CapabilityActionContext): ActionHandler {
   return {
     name: 'filesystem.edit', action: 'filesystem.edit',
-    llmDescription: '编辑 workspaceRoot 内的文件，必须先取得用户批准。参数 schema：{"path": string, "expectedSha256": string, "edits": [{"startLine": integer, "endLine": integer, "replacement": string}], "reason"?: string}。path 必须是工作区相对路径；expectedSha256 必须来自最近一次读取，编辑会在批准后执行。',
+    llmDescription: '编辑工作区内文件，必须先取得用户批准。path 可为相对路径（相对 workspaceRoot）或工作区内绝对路径。参数 schema：{"path": string, "expectedSha256": string, "edits": [{"startLine": integer, "endLine": integer, "replacement": string}], "reason"?: string}。expectedSha256 必须来自最近一次读取，编辑会在批准后执行。',
     async execute(decision) {
       try {
         const input = parseReason<EditInput>(decision)
@@ -104,11 +155,11 @@ function parseReason<T>(decision: ActionExecution): T {
 }
 
 function safePath(root: string, input: string): string {
-  if (!input || isAbsolute(input)) throw new Error('PATH_OUTSIDE_WORKSPACE')
+  if (typeof input !== 'string' || !input || input.includes('\0')) throw new Error('PATH_OUTSIDE_WORKSPACE')
   const base = resolve(root)
-  const target = resolve(base, input)
+  const target = isAbsolute(input) ? resolve(input) : resolve(base, input)
   const rel = relative(base, target)
-  if (rel.startsWith('..') || isAbsolute(rel)) throw new Error('PATH_OUTSIDE_WORKSPACE')
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error('PATH_OUTSIDE_WORKSPACE')
   return target
 }
 
