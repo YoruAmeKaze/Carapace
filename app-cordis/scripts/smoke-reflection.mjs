@@ -67,7 +67,7 @@ function mkMockCtx(store) {
 
 // ── R1: 1 Episode → 无 candidate ───────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-r1-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-r1-'))
   const store = createMemoryStore(mkConfig(dir))
   const engine = createReflectionEngine(mkMockCtx(store))
 
@@ -86,7 +86,7 @@ function mkMockCtx(store) {
 
 // ── R2: 3 个相关 Episode → 1 candidate ─────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-r2-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-r2-'))
   const store = createMemoryStore(mkConfig(dir))
   const engine = createReflectionEngine(mkMockCtx(store))
 
@@ -123,7 +123,7 @@ function mkMockCtx(store) {
 
 // ── R4: candidate evidenceEpisodeIds 正确 ──────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-r4-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-r4-'))
   const store = createMemoryStore(mkConfig(dir))
   const engine = createReflectionEngine(mkMockCtx(store))
 
@@ -145,7 +145,7 @@ function mkMockCtx(store) {
 
 // ── R5: candidate promote（confidence ≥ threshold）────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-r5-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-r5-'))
   const store = createMemoryStore(mkConfig(dir))
   const engine = createReflectionEngine(mkMockCtx(store))
 
@@ -166,7 +166,7 @@ function mkMockCtx(store) {
 
 // ── R6: candidate reject（手动 reject）────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-r6-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-r6-'))
   const store = createMemoryStore(mkConfig(dir))
   const engine = createReflectionEngine(mkMockCtx(store))
 
@@ -188,7 +188,7 @@ function mkMockCtx(store) {
 
 // ── R7: candidate expire（ttlDays 过期）───────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-r7-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-r7-'))
   const store = createMemoryStore(mkConfig(dir))
 
   // 写入一条已过期的 candidate（createdAt = 30 天前，ttlDays = 30 → expired）
@@ -216,7 +216,7 @@ function mkMockCtx(store) {
 
 // ── R8: ForgetMarker suppression（candidate 被 reject）───────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-r8-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-r8-'))
   const store = createMemoryStore(mkConfig(dir))
   const engine = createReflectionEngine(mkMockCtx(store))
 
@@ -247,7 +247,7 @@ function mkMockCtx(store) {
 
 // ── R9: forget → Episode 保留 → Reflection 不复活 LongMemory ─────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-r9-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-r9-'))
   const store = createMemoryStore(mkConfig(dir))
   const engine = createReflectionEngine(mkMockCtx(store))
 
@@ -295,7 +295,7 @@ function mkMockCtx(store) {
 
 // ── R10: duplicate promote 安全 ───────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-r10-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-r10-'))
   const store = createMemoryStore(mkConfig(dir))
   const engine = createReflectionEngine(mkMockCtx(store))
 
@@ -321,7 +321,7 @@ function mkMockCtx(store) {
 
 // ── R11: user-explicit 与 reflection 冲突时不无条件覆盖 ───────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-r11-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-r11-'))
   const store = createMemoryStore(mkConfig(dir))
   const engine = createReflectionEngine(mkMockCtx(store))
 
@@ -369,7 +369,7 @@ function mkMockCtx(store) {
 
 // ── R12: restart 后 Reflection 数据可读取 ─────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-r12-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-r12-'))
   const config = mkConfig(dir)
 
   // 第一次：写入 episodes 并 reflect

@@ -33,7 +33,7 @@ function mkLogger() {
 function tick() { return new Promise(r => setImmediate(r)) }
 
 /**
- * 构造一个 im.message.received OrcaEvent
+ * 构造一个 im.message.received CarapaceEvent
  */
 function makeIMEvent(type, envelope) {
   return {
@@ -86,7 +86,7 @@ function makeIMEvent(type, envelope) {
     direction: 'in', metadata: { isGroup: false }
   })
   const sentEvent = makeIMEvent('im.message.sent', {
-    source: 'im.qq', senderId: 'orca-self', conversationId: 'c:private:1', timestamp: Date.now(),
+    source: 'im.qq', senderId: 'carapace-self', conversationId: 'c:private:1', timestamp: Date.now(),
     direction: 'out', metadata: { isGroup: false }
   })
 

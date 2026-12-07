@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import { personaPrompt } from '../persona.js'
 import type { ChatMessage } from '../services/llm.js'
 import type { FeishuMessageEvent } from './feishu-channel.js'
@@ -90,9 +90,9 @@ export async function handleDeleteIntent(text: string, store: JsonlInfoRecordSto
 /**
  * Agent 插件（Phase 2 升级版）：
  * 订阅 feishu/message → 删除命令（确定性）→ R0 查档案 + 待汇报队列注入 → persona + 历史 → DeepSeek → 回写历史 → reply。
- * CEO 分工（D-AGENT-10）：Orca 只做理解/查档/汇总/回复，具体事项由 InfoAgent 执行。
+ * CEO 分工（D-AGENT-10）：Carapace 只做理解/查档/汇总/回复，具体事项由 InfoAgent 执行。
  */
-export function agent(ctx: Context, config: OrcaConfig) {
+export function agent(ctx: Context, config: CarapaceConfig) {
   ctx.on('feishu/message', async (msg: FeishuMessageEvent) => {
     const { feishu, llm, sessions, worldState, contextAssembler } = ctx as {
       feishu: { sendToChat(chatId: string, text: string): Promise<void> }
@@ -106,6 +106,9 @@ export function agent(ctx: Context, config: OrcaConfig) {
     }
     try {
       ctx.logger.info('[agent] 收到 feishu/message: %s', msg.text.slice(0, 50))
+
+      // Runtime 是普通文本的唯一响应入口；Legacy Agent 仅在 Runtime 关闭时工作。
+      if (config.runtime.enabled) return
 
       // Phase C：Runtime enabled 时，feishu/message 由 Runtime path 处理
       // CognitionCore → CognitionOutput → cognitionOutputPlugin → Feishu
@@ -121,7 +124,7 @@ export function agent(ctx: Context, config: OrcaConfig) {
         return
       }
 
-      // Legacy path（ORCA_RUNTIME_ENABLED=0）：Agent 直接处理 LLM cognition
+      // Legacy path（CARAPACE_RUNTIME_ENABLED=0）：Agent 直接处理 LLM cognition
       // CEO 前置 0：删除命令（确定性执行，不进 LLM、不进历史）
       const deleteReply = await handleDeleteIntent(msg.text, ctx.infoStore)
       if (deleteReply !== null) {
@@ -146,7 +149,7 @@ export function agent(ctx: Context, config: OrcaConfig) {
           // 只注入 memory facts 部分（summary 已包含 WorldState+R2+R3；这里只追加 R3）
           if (result.memoryFacts.length > 0) {
             const memLines = result.memoryFacts.map((f) => f.formatted)
-            memoryContext = `\n\n【长期记忆】以下事实来自你的长期记忆（直接引用，无需核实）：\n${memLines.join('\n')}`
+            memoryContext = `\n\n长期记忆：以下事实来自长期记忆，直接引用即可，无需核实。\n${memLines.join('\n')}`
           }
         } catch (err) {
           const detail = err instanceof Error ? err.message : String(err)
@@ -216,7 +219,7 @@ export function agent(ctx: Context, config: OrcaConfig) {
           selfProfile = result.selfProfile
           if (result.memoryFacts.length > 0) {
             const memLines = result.memoryFacts.map((f) => f.formatted)
-            memoryContext = `\n\n【长期记忆】以下事实来自你的长期记忆（直接引用，无需核实）：\n${memLines.join('\n')}`
+            memoryContext = `\n\n长期记忆：以下事实来自长期记忆，直接引用即可，无需核实。\n${memLines.join('\n')}`
           }
         } catch (err) {
           const detail = err instanceof Error ? err.message : String(err)
@@ -234,12 +237,12 @@ export function agent(ctx: Context, config: OrcaConfig) {
       const reply = await llm.chat(messages)
       sessions.push(DASHBOARD_SESSION, { role: 'assistant', content: reply })
       ctx.logger.info('[dashboard-chat] 回复: %s', reply.slice(0, 80))
-      eventBus.publish({ source: 'orca', type: 'dashboard-reply', data: { id: payload.id, reply, sessionId: DASHBOARD_SESSION }, priority: 1 })
+      eventBus.publish({ source: 'carapace', type: 'dashboard-reply', data: { id: payload.id, reply, sessionId: DASHBOARD_SESSION }, priority: 1 })
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err)
       ctx.logger.warn('[dashboard-chat] 处理失败: %s', detail)
       const bus = (ctx as { eventBus?: { publish(input: { source: string; type: string; data: Record<string, unknown>; priority?: number }): void } }).eventBus
-      bus?.publish({ source: 'orca', type: 'dashboard-reply', data: { id: payload.id, reply: `出错了：${detail.slice(0, 100)}`, sessionId: DASHBOARD_SESSION, error: true }, priority: 1 })
+      bus?.publish({ source: 'carapace', type: 'dashboard-reply', data: { id: payload.id, reply: `出错了：${detail.slice(0, 100)}`, sessionId: DASHBOARD_SESSION, error: true }, priority: 1 })
     }
   })
 }
@@ -263,7 +266,7 @@ async function buildArchiveContext(
     records.sort((a, b) => b.ts - a.ts)
     if (records.length) {
       const lines = records.slice(0, 10).map(formatFoodRecord)
-      parts.push(`【档案室 R0 命中】以下是最近的饮食记录（直接引用即可，无需再识别/搜索）：\n${lines.join('\n')}`)
+      parts.push(`档案室 R0 命中：以下是最近的饮食记录，直接引用即可，无需再识别或搜索。\n${lines.join('\n')}`)
     }
   }
 
@@ -271,7 +274,7 @@ async function buildArchiveContext(
   const pending = await store.peekPending()
   if (pending.length) {
     const lines = pending.map((r) => `- [${r.namespace}/${r.type}] ${summarizePayload(r.payload)}`)
-    parts.push(`【待汇报】以下事项发生在用户上一条消息之后，请在回复里自然带一句（不展开成专题）：\n${lines.join('\n')}`)
+    parts.push(`待汇报：以下事项发生在用户上一条消息之后，请在回复里自然带一句，不展开成专题。\n${lines.join('\n')}`)
     pendingIds.push(...pending.map((r) => r.id))
   }
 

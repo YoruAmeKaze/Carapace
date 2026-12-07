@@ -13,14 +13,14 @@
  * - 不产生 Action
  */
 
-import type { OrcaEvent } from '../types/event.js'
+import type { CarapaceEvent } from '../types/event.js'
 import type { MessageEnvelope } from '../types/im.js'
 import type { IMObservationConfig, CommunicationSignal } from '../types/communication.js'
 
 /**
- * 从 OrcaEvent 提取 MessageEnvelope
+ * 从 CarapaceEvent 提取 MessageEnvelope
  */
-function extractEnvelope(event: OrcaEvent): MessageEnvelope | null {
+function extractEnvelope(event: CarapaceEvent): MessageEnvelope | null {
   const data = event.data as { envelope?: MessageEnvelope } | undefined
   return data?.envelope ?? null
 }
@@ -56,7 +56,7 @@ export function createIMObservationAdapter(
   const burstWindowMs = config.burstWindowMs ?? 60 * 60 * 1000
   const burstMinCount = config.burstMinCount ?? 3
 
-  function detectBurst(event: OrcaEvent, envelope: MessageEnvelope, key: string): void {
+  function detectBurst(event: CarapaceEvent, envelope: MessageEnvelope, key: string): void {
     if (envelope.metadata?.isGroup) return
 
     const now = envelope.timestamp
@@ -103,7 +103,7 @@ export function createIMObservationAdapter(
     }
   }
 
-  function handleEvent(event: OrcaEvent): void {
+  function handleEvent(event: CarapaceEvent): void {
     const envelope = extractEnvelope(event)
     if (!envelope) return
 

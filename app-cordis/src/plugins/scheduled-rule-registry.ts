@@ -35,12 +35,84 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { EventBus } from '../services/eventBus.js'
 import { createScheduledRuleRegistry } from '../services/scheduledRuleRegistry.js'
 import type { ScheduledRuleRegistryService } from '../services/scheduledRuleRegistry.js'
-import type { OrcaEvent } from '../types/event.js'
+import type { CarapaceEvent } from '../types/event.js'
 import type { ScheduledRule } from '../types/scheduled-rule.js'
+import type { IntentionStore } from '../types/intention.js'
+import type { AttentionItem } from '../types/attention.js'
+import type { ReminderStore } from '../services/reminderStore.js'
+import type { FeishuClient } from '../services/feishu.js'
+const CONFIRMATION_TIMEOUT_MS = 5 * 60_000
+
+function processIntentions(ctx: Context, bus: EventBus): void {
+  const store = (ctx as unknown as { get(name: string): unknown }).get('intentionStore') as IntentionStore | undefined
+  if (!store) return
+
+  const now = Date.now()
+  store.wakeDeferred(now)
+  store.expireStale(now)
+
+  for (const intention of store.query({ status: 'pending_confirm' })) {
+    if (intention.updatedAt + CONFIRMATION_TIMEOUT_MS <= now) {
+      store.update(intention.intentionId, { status: 'cancelled', reason: 'confirmation timeout' })
+    }
+  }
+
+  for (const intention of store.query({ status: 'pending', excludeExpired: true })) {
+    if (intention.status !== 'pending' || intention.expiresAt <= now) continue
+    if (intention.pendingAction?.requiresConfirmation) {
+      const waiting = store.update(intention.intentionId, { status: 'pending_confirm' })
+      if (waiting?.status === 'pending_confirm') {
+        bus.publish({
+          source: 'intention', type: 'intention.confirmation.requested',
+          sessionId: waiting.channelSessionId,
+          data: { intentionId: waiting.intentionId, summary: waiting.summary, channelSessionId: waiting.channelSessionId, pendingAction: waiting.pendingAction },
+        })
+      }
+      continue
+    }
+
+    const worldState = ctx.worldState
+    if (!worldState || !ctx.get('cognitiveScheduler') || !ctx.get('cognitionCore')) continue
+    const snapshot = structuredClone(worldState.getState())
+    const active = store.activate(intention.intentionId)
+    if (!active || active.status !== 'active') continue
+    const item: AttentionItem & { type: string; metadata: Record<string, unknown> } = {
+      id: `intention:${active.intentionId}`,
+      ruleId: 'intention.wake', type: 'intention.wake', source: 'intention',
+      priority: active.priority, action: 'process_intention', reason: active.summary,
+      sessionId: active.channelSessionId,
+      chatId: active.channelSessionId?.startsWith('feishu:') ? active.channelSessionId.slice('feishu:'.length) : undefined,
+      stateSnapshot: snapshot, evaluatedAt: now,
+      metadata: { intentionId: active.intentionId, channelSessionId: active.channelSessionId, pendingAction: active.pendingAction },
+    }
+    ctx.emit('carapace/attention', item)
+  }
+}
+export async function deliverDueReminders(ctx: Context, bus: EventBus): Promise<void> {
+  const store = ctx.get('reminderStore') as ReminderStore | undefined
+  if (!store) return
+  const due = store.claimDue(Date.now())
+  for (const reminder of due) {
+    try {
+      if (reminder.channel === 'feishu') {
+        const feishu = ctx.get('feishu') as FeishuClient | undefined
+        if (!feishu) throw new Error('Feishu sender unavailable')
+        await feishu.sendToChat(reminder.target, `提醒：${reminder.text}`)
+        store.markDelivered(reminder.id)
+      } else {
+        if (!store.enqueueDashboardDelivery(reminder)) throw new Error('Dashboard reminder queue unavailable')
+      }
+    } catch (error) {
+      store.markFailed(reminder.id, error instanceof Error ? error.message : String(error))
+      ctx.logger.warn('[scheduled-rule-registry] reminder delivery failed id=%s', reminder.id)
+    }
+  }
+}
+
 
 /**
  * 默认 test rule（Phase 7.1B 验证用）
@@ -63,11 +135,11 @@ const TEST_RULE_ALWAYS_TRIGGER: ScheduledRule = {
 /**
  * ScheduledRuleRegistry Cordis plugin
  */
-export function scheduledRuleRegistry(ctx: Context, _config: OrcaConfig) {
+export function scheduledRuleRegistry(ctx: Context, _config: CarapaceConfig) {
   const bus = ctx.eventBus
 
   if (!bus) {
-    ctx.logger.warn('[scheduled-rule-registry] eventBus 未注入，跳过（Orca Runtime 未启用？）')
+    ctx.logger.warn('[scheduled-rule-registry] eventBus 未注入，跳过（Carapace Runtime 未启用？）')
     return
   }
 
@@ -84,7 +156,7 @@ export function scheduledRuleRegistry(ctx: Context, _config: OrcaConfig) {
   ctx.provide('scheduledRuleRegistry', registry)
 
   ctx.logger.info(
-    '[scheduled-rule-registry] 已启动（%d 规则 registered）',
+    '[scheduled-rule-registry] 已启动，%d 规则 registered',
     registry.size(),
   )
 
@@ -92,7 +164,7 @@ export function scheduledRuleRegistry(ctx: Context, _config: OrcaConfig) {
   let disposed = false
   const unsubscribe = bus.subscribe(
     { source: 'scheduler', type: 'scheduler:tick', minPriority: 0 },
-    (tick: OrcaEvent) => {
+    (tick: CarapaceEvent) => {
       if (disposed) return
       try {
         const triggered = registry._evaluate(tick)
@@ -107,6 +179,13 @@ export function scheduledRuleRegistry(ctx: Context, _config: OrcaConfig) {
         const detail = err instanceof Error ? err.message : String(err)
         ctx.logger.warn('[scheduled-rule-registry] evaluate 异常: %s', detail)
       }
+      try {
+        processIntentions(ctx, bus)
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err)
+        ctx.logger.warn('[scheduled-rule-registry] intention tick 异常: %s', detail)
+      }
+      void deliverDueReminders(ctx, bus).catch(err => ctx.logger.warn('[scheduled-rule-registry] reminder tick failed: %s', err instanceof Error ? err.message : String(err)))
     },
   )
 
@@ -114,7 +193,7 @@ export function scheduledRuleRegistry(ctx: Context, _config: OrcaConfig) {
   return () => {
     disposed = true
     unsubscribe()
-    ctx.logger.info('[scheduled-rule-registry] 已关闭（unsubscribe）')
+    ctx.logger.info('[scheduled-rule-registry] 已关闭，unsubscribe')
   }
 }
 

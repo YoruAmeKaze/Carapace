@@ -4,7 +4,7 @@
  * CEO Context Assembly 服务。
  * 组合 WorldState + InfoRecords + LongMemoryFacts → 格式化 context。
  *
- * 设计依据：D-AGENT-20（guide/orca-memory-consumption-design.md §12）
+ * 设计依据：D-AGENT-20（guide/branch/memory/carapace-memory-consumption-design.md §12）
  *           D-AGENT-21 §21-01（L2 Source Conflict Resolution）
  *           D-AGENT-21 §21-02（Scoring Interface）
  *           D-AGENT-21 §21-01 L3（Semantic Conflict Detection）
@@ -53,6 +53,8 @@ const DEFAULT_CONFIG: Required<ContextAssemblerConfig> = {
   infoRecordsLimit: 3,
   scoringPreset: 'confidence',
   detectSemanticConflict: false,
+  memoryCacheEnabled: true,
+  memoryCacheTtlMs: 300_000,
 }
 
 /** 默认 logger（无外部注入时） */
@@ -61,6 +63,11 @@ function noopLogger() {
 }
 
 type LogFn = (msg: string, ...args: unknown[]) => void
+type MemoryChangedListener = (listener: () => void) => () => boolean | void
+type ContextAssemblerRuntime = {
+  subscribeMemoryChanged?: MemoryChangedListener
+  now?: () => number
+}
 
 /**
  * 创建 ContextAssembler 实例。
@@ -75,11 +82,96 @@ export function createContextAssembler(
   memoryStore: MemoryStore,
   infoStore: JsonlInfoRecordStore,
   config: Partial<ContextAssemblerConfig> = {},
-  logger?: { info?: LogFn; warn?: LogFn },
+  logger?: { info?: LogFn; warn?: LogFn; debug?: LogFn },
   memoryUsageTracker?: MemoryUsageTracker,
   selfProfileLoader: SelfProfileLoader = getSelfProfileLoader(),
+  runtime: ContextAssemblerRuntime = {},
 ): ContextAssembler {
   const cfg: Required<ContextAssemblerConfig> = { ...DEFAULT_CONFIG, ...config }
+  const cacheTtlMs = Number.isFinite(cfg.memoryCacheTtlMs) && cfg.memoryCacheTtlMs >= 0
+    ? cfg.memoryCacheTtlMs
+    : DEFAULT_CONFIG.memoryCacheTtlMs
+  const now = runtime.now ?? (() => Date.now())
+
+  type CacheEntry = { expiresAt: number; facts: LongMemoryFact[] }
+  const memoryCache = new Map<string, CacheEntry>()
+  const memoryInFlight = new Map<string, Promise<LongMemoryFact[]>>()
+  let memoryCacheGeneration = 0
+  let cacheHits = 0
+  let cacheMisses = 0
+  let cacheExpired = 0
+  let cacheInvalidations = 0
+  let cacheInflightMerges = 0
+
+  function normalizeOptional(value: string | undefined): string | null {
+    const trimmed = value?.trim()
+    return trimmed ? trimmed : null
+  }
+
+  function makeMemoryCacheKey(query: MemoryRetrievalQuery, limit: number): string {
+    const category = query.category
+    // Fixed field order keeps equivalent queries stable without relying on object insertion order.
+    return JSON.stringify([
+      normalizeOptional(query.state),
+      normalizeOptional(query.type),
+      normalizeOptional(query.subject),
+      normalizeOptional(query.subjectPrefix),
+      normalizeOptional(query.source),
+      normalizeOptional(category?.domain),
+      normalizeOptional(category?.subdomain),
+      normalizeOptional(category?.function),
+      query.minConfidence ?? null,
+      limit,
+      query.includeSuperseded === true,
+    ])
+  }
+
+  function invalidateMemoryCache(): void {
+    memoryCacheGeneration++
+    memoryCache.clear()
+    // New requests after invalidation must not attach to an old in-flight query.
+    memoryInFlight.clear()
+    cacheInvalidations++
+    logger?.info?.('[context-assembler] memory cache invalidated, entries=%d', memoryCache.size)
+  }
+
+  async function queryFactsWithCache(query: MemoryRetrievalQuery, limit: number): Promise<LongMemoryFact[]> {
+    if (!cfg.memoryCacheEnabled) return memoryStore.queryFacts(query, { includeSuperseded: query.includeSuperseded === true })
+
+    const key = makeMemoryCacheKey(query, limit)
+    const timestamp = now()
+    const cached = memoryCache.get(key)
+    if (cached) {
+      if (cached.expiresAt > timestamp) {
+        cacheHits++
+        logger?.debug?.('[context-assembler] memory cache hit, entries=%d', memoryCache.size)
+        return cached.facts
+      }
+      memoryCache.delete(key)
+      cacheExpired++
+    }
+
+    const existing = memoryInFlight.get(key)
+    if (existing) {
+      cacheInflightMerges++
+      return existing
+    }
+
+    cacheMisses++
+    const generation = memoryCacheGeneration
+    const queryPromise = memoryStore.queryFacts(query, { includeSuperseded: query.includeSuperseded === true })
+      .then((facts) => {
+        if (generation === memoryCacheGeneration) {
+          memoryCache.set(key, { expiresAt: now() + cacheTtlMs, facts })
+        }
+        return facts
+      })
+      .finally(() => {
+        if (memoryInFlight.get(key) === queryPromise) memoryInFlight.delete(key)
+      })
+    memoryInFlight.set(key, queryPromise)
+    return queryPromise
+  }
 
   if (!cfg.enabled) {
     return {
@@ -198,7 +290,7 @@ export function createContextAssembler(
     let rawFacts: LongMemoryFact[]
 
     try {
-      rawFacts = await memoryStore.queryFacts(query)
+      rawFacts = await queryFactsWithCache(query, limit)
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err)
       logger?.warn?.('[context-assembler] queryFacts failed: %s', detail)
@@ -420,5 +512,17 @@ export function createContextAssembler(
     return result
   }
 
-  return { assemble }
+  const unsubscribe = cfg.memoryCacheEnabled && runtime.subscribeMemoryChanged
+    ? runtime.subscribeMemoryChanged(() => invalidateMemoryCache())
+    : undefined
+
+  return {
+    assemble,
+    dispose: () => {
+      unsubscribe?.()
+      memoryCache.clear()
+      memoryInFlight.clear()
+      logger?.debug?.('[context-assembler] disposed; cache metrics hits=%d misses=%d expired=%d invalidations=%d inflightMerges=%d entries=%d', cacheHits, cacheMisses, cacheExpired, cacheInvalidations, cacheInflightMerges, memoryCache.size)
+    },
+  }
 }

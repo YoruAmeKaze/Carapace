@@ -66,7 +66,7 @@ function makeEmitter() {
 
 // ── EB1: remember → event → AttentionItem ─────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-eb-eb1-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-eb-eb1-'))
   const events = []
   const store = createMemoryStore(mkConfig(dir, (e) => events.push(e)))
   const { emit, emitted } = makeEmitter()
@@ -93,7 +93,7 @@ function makeEmitter() {
 
 // ── EB2: update → AttentionItem更新 ──────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-eb-eb2-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-eb-eb2-'))
   const events = []
   const store = createMemoryStore(mkConfig(dir, (e) => events.push(e)))
   const { emit, emitted } = makeEmitter()
@@ -128,7 +128,7 @@ function makeEmitter() {
 
 // ── EB3: forget → Attention消失 ─────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-eb-eb3-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-eb-eb3-'))
   const events = []
   const store = createMemoryStore(mkConfig(dir, (e) => events.push(e)))
   const { emit, emitted } = makeEmitter()
@@ -161,7 +161,7 @@ function makeEmitter() {
 
 // ── EB4: supersede →旧fact不再出现 ──────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-eb-eb4-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-eb-eb4-'))
   const events = []
   const store = createMemoryStore(mkConfig(dir, (e) => events.push(e)))
   const { emit, emitted } = makeEmitter()
@@ -199,7 +199,7 @@ function makeEmitter() {
 // ── EB5: restart无回归（dedup正确性）─────────────────────────────────────
 // 关键：stop 后 start() 重置 disposed=false，使 tick 可以工作
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-eb-eb5-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-eb-eb5-'))
   const events = []
   const store = createMemoryStore(mkConfig(dir, (e) => events.push(e)))
   const { emit, emitted } = makeEmitter()
@@ -256,7 +256,7 @@ function makeEmitter() {
 
 // ── EB6: merge → fact.merged 事件 + 失效 ─────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-eb-eb6-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-eb-eb6-'))
   const events = []
   const store = createMemoryStore(mkConfig(dir, (e) => events.push(e)))
   const { emit, emitted } = makeEmitter()
@@ -295,7 +295,7 @@ function makeEmitter() {
 
 // ── EB7: 事件 payload 完整 ────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-eb-eb7-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-eb-eb7-'))
   const events = []
   const store = createMemoryStore(mkConfig(dir, (e) => events.push(e)))
 

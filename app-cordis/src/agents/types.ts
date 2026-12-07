@@ -1,12 +1,12 @@
 /**
- * 信息获取框架核心抽象（对应 guide/orca-info-agent-framework.md §3）。
- * CEO-员工-档案室模型：Orca=CEO，InfoAgent=员工，InfoRecordStore=档案室。
+ * 信息获取框架核心抽象（对应 guide/branch/info-agent/carapace-info-agent-framework.md §3）。
+ * CEO-员工-档案室模型：Carapace=CEO，InfoAgent=员工，InfoRecordStore=档案室。
  */
 
 /** 待机行为门控等级（D-AGENT-11）：0 静默（默认）/ 1 建议汇报 / 2 紧急推送（本轮未实现，设计保留） */
 export type Urgency = 0 | 1 | 2
 
-/** 协作模式：Pull=问询（Orca 主动调用）；Push=自主写档案（App/事件/定时） */
+/** 协作模式：Pull=问询（Carapace 主动调用）；Push=自主写档案（App/事件/定时） */
 export type InfoAgentMode = 'pull' | 'push'
 
 /** 执行后端形态（D-AGENT-05） */
@@ -88,7 +88,7 @@ export interface RecordQuery {
 /** 档案室服务契约（§3） */
 export interface InfoRecordStore {
   append(record: InfoRecord): Promise<void> // Push 入口（InfoAgent / 外部通道调用）
-  query(q: RecordQuery): Promise<InfoRecord[]> // Orca 跨 agent 检索（R0）
+  query(q: RecordQuery): Promise<InfoRecord[]> // Carapace 跨 agent 检索（R0）
   delete(namespace: string, ids?: string[]): Promise<number> // 软删 + prune 物理清理（D-AGENT-12）
   pruneExpired(): Promise<number> // 按 ttl 清理
   getRecentByNamespace(namespace: string, n: number): Promise<InfoRecord[]>

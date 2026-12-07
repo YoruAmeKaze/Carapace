@@ -51,7 +51,7 @@ export async function route(services: RouterServices, req: RouteRequest): Promis
     }
   }
 
-  // 显式 Pull 委托（Orca 或外部调用方点名 agent）
+  // 显式 Pull 委托（Carapace 或外部调用方点名 agent）
   if (req.agent) {
     const agent = services.registry.get(req.agent)
     if (!agent) return { source: 'none', tookMs: Date.now() - started }

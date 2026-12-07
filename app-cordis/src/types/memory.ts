@@ -1,9 +1,9 @@
 import type { CategoryPath } from './category.js'
 
 /**
- * Orca LongMemory —— 类型契约（Phase 5.0 + 5.1）
+ * Carapace LongMemory —— 类型契约（Phase 5.0 + 5.1）
  *
- * 设计依据：D-AGENT-17 v1.1（guide/orca-memory-design.md v1.1）
+ * 设计依据：D-AGENT-17 v1.1（guide/branch/memory/carapace-memory-design.md v1.1）
  *
  * 四类数据模型：
  * - LongMemoryFact    当前生效知识状态（二态持久：active / superseded）
@@ -284,7 +284,7 @@ export interface MemoryStore {
 
 // ── 配置 ───────────────────────────────────────────────────────────────
 
-export interface OrcaMemoryConfig {
+export interface CarapaceMemoryConfig {
   /** 是否启用 MemoryStore（默认 true） */
   enabled: boolean
   /** Memory 数据目录（默认 appRoot/data/memory） */

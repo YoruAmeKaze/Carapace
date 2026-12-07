@@ -158,7 +158,7 @@ const logger = {
   // 订阅 state_changed
   let changedCount = 0
   let lastChanged = null
-  ctx.on('orca/state_changed', (s) => { changedCount++; lastChanged = s })
+  ctx.on('carapace/state_changed', (s) => { changedCount++; lastChanged = s })
   await new Promise((r) => setTimeout(r, 50))
 
   // publish feishu:message
@@ -197,7 +197,7 @@ const logger = {
 // ---------- R4（Phase 2.B）：feishu-adapter → EventBus → WorldStateUpdater 端到端集成 ----------
 // 模拟真实 feishu-channel 通过 ctx.emit('feishu/message', ...) 推送消息。
 // 完整链路：ctx.emit → feishuAdapter (顶层 ctx.on) → bus.publish → setImmediate 派发 →
-// WorldStateUpdater handler → applyReducers → WorldState 更新 → emit 'orca/state_changed'
+// WorldStateUpdater handler → applyReducers → WorldState 更新 → emit 'carapace/state_changed'
 //
 // 异步处理：用 polling（每 10ms 检查 state 变化，最多 1s）而非任意 sleep，
 // 减少"任意过大 sleep 掩盖竞态"风险（用户明确要求）。
@@ -243,28 +243,29 @@ const logger = {
   }
   check('R4.1: 真实 ctx.emit 后 WorldState 在 1s 内更新（polling 检测）', dispatched)
 
-  // 验证 OrcaEvent 已 publish 到 EventBus
+  // 验证 CarapaceEvent 已 publish 到 EventBus
   const events = bus.recent(10)
-  check('R4.2: EventBus 收到 1 条 OrcaEvent', events.length === 1)
+  check('R4.2: EventBus 收到 1 条 CarapaceEvent', events.length === 1)
   const evt = events[0]
-  check('R4.3: OrcaEvent.source === "feishu"', evt?.source === 'feishu')
-  check('R4.4: OrcaEvent.type === "message"', evt?.type === 'message')
-  check('R4.5: OrcaEvent.priority === 1', evt?.priority === 1)
-  check('R4.6: OrcaEvent.data.text 透传', evt?.data.text === '测试 Phase 2.B 集成')
-  check('R4.7: OrcaEvent.data.chatId 透传', evt?.data.chatId === 'oc_test_chat')
-  check('R4.8: OrcaEvent.data.messageId 透传', evt?.data.messageId === 'om_test_msg_p2b_001')
-  check('R4.9: OrcaEvent.data.openId 透传', evt?.data.openId === 'ou_test_user')
-  check('R4.10: OrcaEvent.sessionId 使用 Feishu channel:chat 会话标识', evt?.sessionId === 'feishu:oc_test_chat')
-  check('R4.11: OrcaEvent.id === feishu eventId（adapter 透传作为幂等键）', evt?.id === feishuEventId)
+  check('R4.3: CarapaceEvent.source === "feishu"', evt?.source === 'feishu')
+  check('R4.4: CarapaceEvent.type === "message"', evt?.type === 'message')
+  check('R4.5: CarapaceEvent.priority === 1', evt?.priority === 1)
+  check('R4.6: CarapaceEvent.data.text 透传', evt?.data.text === '测试 Phase 2.B 集成')
+  check('R4.7: CarapaceEvent.data.chatId 透传', evt?.data.chatId === 'oc_test_chat')
+  check('R4.8: CarapaceEvent.data.messageId 透传', evt?.data.messageId === 'om_test_msg_p2b_001')
+  check('R4.9: CarapaceEvent.data.openId 透传', evt?.data.openId === 'ou_test_user')
+  check('R4.10: CarapaceEvent.sessionId 使用 Feishu channel:chat 会话标识', evt?.sessionId === 'feishu:oc_test_chat')
+  check('R4.11: CarapaceEvent.id === feishu eventId（adapter 透传作为幂等键）', evt?.id === feishuEventId)
   // timestamp 用 Date.now()（adapter 显式设置，不从 eventId 推导）
-  check('R4.12: OrcaEvent.timestamp 在 [tBeforeEmit, tAfterEmit] 区间内',
+  check('R4.12: CarapaceEvent.timestamp 在 [tBeforeEmit, tAfterEmit] 区间内',
+
     typeof evt?.timestamp === 'number' && evt.timestamp >= tBeforeEmit && evt.timestamp <= tAfterEmit)
 
   // 验证 WorldState 字段
   const state = ws.getState()
-  check('R4.13: WorldState.user.lastSeenAt === OrcaEvent.timestamp', state.user.lastSeenAt === evt?.timestamp)
+  check('R4.13: WorldState.user.lastSeenAt === CarapaceEvent.timestamp', state.user.lastSeenAt === evt?.timestamp)
   check('R4.14: WorldState.user.status === "awake"', state.user.status === 'awake')
-  check('R4.15: WorldState.lastEventId === OrcaEvent.id === feishuEventId',
+  check('R4.15: WorldState.lastEventId === CarapaceEvent.id === feishuEventId',
     state.lastEventId === evt?.id && state.lastEventId === feishuEventId)
   check('R4.16: WorldState.lastSeenAt 较 baseline 更新', state.user.lastSeenAt > baseline)
 
@@ -287,14 +288,14 @@ const logger = {
     if (ws.getState().lastEventId === 'feishu_evt_p2b_002') { secondDispatched = true; break }
   }
   check('R4.17: 第二条 emit 后 WorldState 反映新 eventId', secondDispatched)
-  check('R4.18: EventBus 现持有 2 条 OrcaEvent', bus.recent(10).length === 2)
+  check('R4.18: EventBus 现持有 2 条 CarapaceEvent', bus.recent(10).length === 2)
   check('R4.19: 新订阅者收到第二条 emit（不影响既有订阅链）', otherSubsReceived === 1)
   check('R4.20: WorldState.lastEventId 更新到第二条', ws.getState().lastEventId === 'feishu_evt_p2b_002')
   check('R4.21: WorldState.lastSeenAt 严格大于第一条（先后顺序）',
     ws.getState().user.lastSeenAt > state.user.lastSeenAt)
 
   // feishu/image 也走同一链路 → 测试 image 翻译不影响 message reducer（不污染 WorldState）
-  // 注：feishu:image 转 OrcaEvent type='notification'，现有 feishuMessageReducer 只匹配 'message'，
+  // 注：feishu:image 转 CarapaceEvent type='notification'，现有 feishuMessageReducer 只匹配 'message'，
   // 所以 image 事件应被 EventBus 接收但 WorldState 不更新（字段无变化）
   const stateBeforeImage = ws.getState()
   const imageEvtId = 'feishu_evt_p2b_img_001'
@@ -430,7 +431,7 @@ const logger = {
 
     const ws = ctx.get('worldState')
     let stateChangedCount = 0
-    ctx.on('orca/state_changed', () => stateChangedCount++)
+    ctx.on('carapace/state_changed', () => stateChangedCount++)
     await new Promise((r) => setTimeout(r, 50)) // 等 listener 注册
 
     // R5.B1: emit feishu:message with timestamp=past（31 分钟前）
@@ -475,7 +476,7 @@ const logger = {
 
     const ws = ctx.get('worldState')
     let count = 0
-    ctx.on('orca/state_changed', () => count++)
+    ctx.on('carapace/state_changed', () => count++)
     await new Promise((r) => setTimeout(r, 50))
 
     // emit lastSeenAt=10分钟前（不到 30 分钟阈值）→ reducer 改 lastSeenAt → emit 1 次
@@ -499,6 +500,27 @@ const logger = {
   }
 }
 
+// WNL glimpsed updates per-channel unread state without changing user activity.
+{
+  const ctx = new Context(); smokeContexts.push(ctx)
+  ctx.logger.exporter({ colors: 0, levels: { default: 2 }, export() {} })
+  const bus = new EventBus({ windowSize: 10 }, logger)
+  ctx.provide('eventBus', bus)
+  ctx.plugin(worldStateUpdater, { runtime: { worldState: { enabled: true } } })
+  await new Promise(resolve => setTimeout(resolve, 100))
+  const ws = ctx.get('worldState')
+  bus.publish({ id: 'wnl-glimpse', source: 'windows-notification', type: 'im.notification.glimpsed', timestamp: Date.now(), priority: 0, data: { channelType: 'qq', isIm: true } })
+  let updated = false
+  for (let i = 0; i < 100; i++) { await new Promise(resolve => setTimeout(resolve, 10)); if (ws.getState().extensions.im?.pending_messages?.qq === true) { updated = true; break } }
+  check('R6.1: im.notification.glimpsed sets qq pending true', updated)
+  check('R6.2: WNL glimpse leaves user activity status unchanged', ws.getState().user.status === 'awake')
+  bus.publish({ id: 'wnl-removed', source: 'windows-notification', type: 'notification.removed', timestamp: Date.now(), priority: 0, data: { channelType: 'qq', isIm: true } })
+  let cleared = false
+  for (let i = 0; i < 100; i++) { await new Promise(resolve => setTimeout(resolve, 10)); if (ws.getState().extensions.im?.pending_messages?.qq === false) { cleared = true; break } }
+  check('R6.3: removed clears qq pending', cleared)
+  await ctx.fiber?.dispose?.()
+  bus.dispose()
+}
 // Each block intentionally creates an isolated WorldState updater. Dispose the
 // root fiber before exiting so its Phase 2.C intervals do not keep this smoke
 // process alive after assertions finish.

@@ -1,0 +1,12 @@
+{
+  "snowluma": {
+    "wsUrl": "ws://127.0.0.1:3001",
+    "accessToken": "",
+    "selfId": ""
+  },
+  "carapace": {
+    "ingestUrl": "http://127.0.0.1:8200/api/runtime/ingest",
+    "reconnectMs": 1000,
+    "reconnectMaxAttempts": 5
+  }
+}

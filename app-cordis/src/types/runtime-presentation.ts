@@ -1,7 +1,7 @@
 /**
- * Stable, frontend-facing projection of the Orca Runtime.
+ * Stable, frontend-facing projection of the Carapace Runtime.
  *
- * This contract intentionally describes what Orca is doing, not how its
+ * This contract intentionally describes what Carapace is doing, not how its
  * internal reducers, rules, schedulers, or action handlers are implemented.
  * Any visual frontend may consume this contract without coupling to Runtime
  * implementation details.
@@ -12,6 +12,7 @@ export type RuntimePresentationMode = 'idle' | 'attention' | 'cognition' | 'acti
 export type RuntimePresentationEventType =
   | 'message.received'
   | 'message.completed'
+  | 'message.silent'
   | 'attention.created'
   | 'cognition.started'
   | 'cognition.completed'
@@ -29,6 +30,10 @@ export interface RuntimePresentationEvent {
   summary: string
   /** Lets a frontend reconcile a reply or visual transition with a command. */
   correlationId?: string
+  messageId?: string
+  sequence?: number
+  idempotencyKey?: string
+  next?: 'continue' | 'done' | 'wait'
   /** Only supplied for the dashboard's own message/reply flow. */
   message?: { direction: 'incoming' | 'outgoing'; text: string }
 }
@@ -45,6 +50,7 @@ export interface RuntimePresentationState {
   cognition: {
     active: boolean
   }
+  cognitionCoreReady: boolean
   tasks: {
     active: number
     pendingAttention: number

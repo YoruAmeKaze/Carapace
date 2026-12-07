@@ -18,19 +18,20 @@
  * - 不调用 await ctx.plugin()（仅依赖 Cordis DI）
  * - 不在顶层 bootstrap 用 async
  *
- * 启用方式：环境变量 ORCA_CONTEXT_ASSEMBLER_ENABLED 默认 true（config.contextAssembler.enabled）
+ * 启用方式：环境变量 CARAPACE_CONTEXT_ASSEMBLER_ENABLED 默认 true（config.contextAssembler.enabled）
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import { createContextAssembler } from '../services/contextAssembler.js'
 import type { MemoryStore } from '../types/memory.js'
 import type { JsonlInfoRecordStore } from '../agents/store.js'
+import type { MemoryChangedEvent } from '../types/memory.js'
 
 /**
  * ContextAssemblerProvider Cordis plugin
  * inject: memory + infoStore —— Cordis DI 在 fiber 激活时同步注入，确保 provide 时两者均已就绪
  */
-export function contextAssemblerProvider(ctx: Context, config: OrcaConfig): void {
+export function contextAssemblerProvider(ctx: Context, config: CarapaceConfig): () => void {
   // 通过 ctx.get() 取 service（与 episode-engine / reflection-engine 风格一致）
   const memory = ctx.get('memory') as MemoryStore | undefined
   const infoStore = ctx.get('infoStore') as JsonlInfoRecordStore | undefined
@@ -40,23 +41,31 @@ export function contextAssemblerProvider(ctx: Context, config: OrcaConfig): void
       '[context-assembler-provider] 跳过：memory=%s, infoStore=%s（需 MemoryStore + InfoRecordStore 均启用）',
       !!memory, !!infoStore,
     )
-    return
+    return () => {}
   }
 
   if (!config.contextAssembler.enabled) {
-    ctx.logger.info('[context-assembler-provider] 未启用（ORCA_CONTEXT_ASSEMBLER_ENABLED=0 关闭）')
-    return
+    ctx.logger.info('[context-assembler-provider] 未启用，CARAPACE_CONTEXT_ASSEMBLER_ENABLED=0 关闭')
+    return () => {}
   }
 
-  ctx.provide('contextAssembler', createContextAssembler(memory, infoStore, config.contextAssembler, {
+  const assembler = createContextAssembler(memory, infoStore, config.contextAssembler, {
     info: ctx.logger.info.bind(ctx.logger),
     warn: ctx.logger.warn.bind(ctx.logger),
-  }))
+    debug: ctx.logger.debug?.bind(ctx.logger),
+  }, undefined, undefined, {
+    subscribeMemoryChanged: (listener) => {
+      const unsubscribe = ctx.on('memory_changed', (_event: MemoryChangedEvent) => listener())
+      return unsubscribe
+    },
+  })
+  ctx.provide('contextAssembler', assembler)
   ctx.logger.info(
-    '[orca-cordis] Phase 6.A ContextAssembler 已启用（memoryTopK=%d, memoryBudgetChars=%d）',
+    '[carapace-cordis] ContextAssembler 已启用，memoryTopK=%d, memoryBudgetChars=%d',
     config.contextAssembler.memoryTopK,
     config.contextAssembler.memoryBudgetChars,
   )
+  return () => assembler.dispose?.()
 }
 
 /**

@@ -1,11 +1,11 @@
 /**
- * Orca Attention Engine Plugin —— Cordis integration（Phase 3.A + Phase 3.B.dedup + Phase 3.B.throttle）
+ * Carapace Attention Engine Plugin —— Cordis integration（Phase 3.A + Phase 3.B.dedup + Phase 3.B.throttle）
  *
  * 职责：
  * - 创建 AttentionEngine + AttentionDedup + AttentionThrottle 实例
  * - 订阅 EventBus 所有事件：bus.publish 触发时调 engine.evaluate({event, state, prevState})
- * - 订阅 'orca/state_changed'：state-only 触发（event=null, prevState=undefined）
- * - 每个 AttentionItem → dedup.shouldEmit() → throttle.shouldEmit() → emit 'orca/attention'
+ * - 订阅 'carapace/state_changed'：state-only 触发（event=null, prevState=undefined）
+ * - 每个 AttentionItem → dedup.shouldEmit() → throttle.shouldEmit() → emit 'carapace/attention'
  * - 提供 ctx.attention service（含 engine + evaluate）
  * - 返回 dispose 钩子（unsubscribe + dedup.clear + throttle.reset）
  *
@@ -28,7 +28,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { EventBus } from '../services/eventBus.js'
 import {
   DEFAULT_DEDUP_WINDOW_MS,
@@ -44,7 +44,7 @@ import type {
   AttentionEngineService,
   AttentionThrottleService,
 } from '../types/attention.js'
-import type { OrcaEvent } from '../types/event.js'
+import type { CarapaceEvent } from '../types/event.js'
 import type { WorldState } from '../types/worldState.js'
 import type { AttentionInput, AttentionItem } from '../types/attention.js'
 
@@ -65,6 +65,8 @@ function emitItemsWithDedupAndThrottle(
   let droppedByDedup = 0
   let droppedByThrottle = 0
   for (const item of items) {
+    // Pending state is updated by WorldStateUpdater from the original event; do not enqueue cognition.
+    if (item.ruleId === 'im-notification-glimpsed') continue
     if (!dedup.shouldEmit(item)) {
       droppedByDedup++
       continue
@@ -73,7 +75,7 @@ function emitItemsWithDedupAndThrottle(
       droppedByThrottle++
       continue
     }
-    ctx.emit('orca/attention', item)
+    ctx.emit('carapace/attention', item)
     emitted++
   }
   if (emitted > 0 || droppedByDedup > 0 || droppedByThrottle > 0) {
@@ -84,12 +86,12 @@ function emitItemsWithDedupAndThrottle(
   }
 }
 
-export function attentionEngine(ctx: Context, _config: OrcaConfig) {
+export function attentionEngine(ctx: Context, _config: CarapaceConfig) {
   const bus = ctx.eventBus
   const ws = ctx.worldState
 
   if (!bus || !ws) {
-    ctx.logger.warn('[attention-engine] eventBus 或 worldState 未注入，跳过（Orca Runtime 未启用？）')
+    ctx.logger.warn('[attention-engine] eventBus 或 worldState 未注入，跳过（Carapace Runtime 未启用？）')
     return
   }
 
@@ -99,7 +101,7 @@ export function attentionEngine(ctx: Context, _config: OrcaConfig) {
   const throttle: AttentionThrottleService = createAttentionThrottle() // 默认 cooldown=5s + cap=10/1h
   ctx.provide('attention', engine)
   ctx.logger.info(
-    '[attention-engine] 已启动（%d 规则 + dedup %dms + throttle cooldown=%dms cap=%d/%dms）',
+    '[attention-engine] 已启动，%d 规则 + dedup %dms + throttle cooldown=%dms cap=%d/%dms',
     engine.ruleCount(),
     DEFAULT_DEDUP_WINDOW_MS,
     DEFAULT_THROTTLE_COOLDOWN_MS,
@@ -108,7 +110,7 @@ export function attentionEngine(ctx: Context, _config: OrcaConfig) {
   )
 
   // 2. 订阅 EventBus：每个 event 触发评估 → dedup → throttle → emit
-  const unsubscribe = bus.subscribe({ minPriority: 0 }, (event: OrcaEvent) => {
+  const unsubscribe = bus.subscribe({ minPriority: 0 }, (event: CarapaceEvent) => {
     try {
       const input: AttentionInput = {
         event,
@@ -134,8 +136,8 @@ export function attentionEngine(ctx: Context, _config: OrcaConfig) {
     }
   })
 
-  // 3. 订阅 orca/state_changed：state-only 触发（无 event，无 prevState）
-  ctx.on('orca/state_changed', (state: WorldState) => {
+  // 3. 订阅 carapace/state_changed：state-only 触发（无 event，无 prevState）
+  ctx.on('carapace/state_changed', (state: WorldState) => {
     try {
       const input: AttentionInput = { event: null, state }
       const items = engine.evaluate(input)
@@ -148,7 +150,7 @@ export function attentionEngine(ctx: Context, _config: OrcaConfig) {
 
   // 4. dispose 钩子
   return () => {
-    ctx.logger.info('[attention-engine] 关闭（unsubscribe + dedup.clear + throttle.reset）')
+    ctx.logger.info('[attention-engine] 关闭，unsubscribe + dedup.clear + throttle.reset')
     unsubscribe()
     dedup.clear()
     throttle.reset()

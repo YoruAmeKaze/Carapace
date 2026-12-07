@@ -78,7 +78,7 @@ const BASE_CONFIG = {
 
 // ── U1: 正常 assembly → 产生 usage record ──────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-u1-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-u1-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -102,7 +102,7 @@ const BASE_CONFIG = {
 
 // ── U2: returnedFactIds 正确 ─────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-u2-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-u2-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -130,7 +130,7 @@ const BASE_CONFIG = {
 
 // ── U3: charsUsed 正确 ──────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-u3-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-u3-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -154,7 +154,7 @@ const BASE_CONFIG = {
 
 // ── U4: budgetHit 正确 ──────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-u4-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-u4-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -183,7 +183,7 @@ const BASE_CONFIG = {
 // MemoryStore 同 (type, subject) 第二次 upsert 覆盖第一次。
 // 测试：用不同 subject 模拟 L2 过滤场景（bob=reflection 被过滤，alice=user-explicit 保留）
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-u5-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-u5-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -216,7 +216,7 @@ const BASE_CONFIG = {
 
 // ── U6: semantic conflict → semanticConflictCount 正确 ─────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-u6-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-u6-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -248,7 +248,7 @@ const BASE_CONFIG = {
 
 // ── U7: ring buffer 达到容量 → 最旧记录被淘汰 ─────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-u7-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-u7-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -277,8 +277,8 @@ const BASE_CONFIG = {
 
 // ── U8: tracker 不产生任何持久化文件 ───────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-u8-'))
-  const dataDir = mkdtempSync(join(tmpdir(), 'orca-u8-data-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-u8-'))
+  const dataDir = mkdtempSync(join(tmpdir(), 'carapace-u8-data-'))
   const store = createMemoryStore({
     enabled: true, dataDir,
     fingerprintSalt: STABLE_SALT,
@@ -294,7 +294,7 @@ const BASE_CONFIG = {
 
   // 检查 dataDir 是否有额外的文件（tracker 不应写任何文件）
   const dataFilesBefore = readdirSync(dataDir)
-  const tmpFiles = readdirSync(tmpdir()).filter((f) => f.startsWith('orca-u8'))
+  const tmpFiles = readdirSync(tmpdir()).filter((f) => f.startsWith('carapace-u8'))
 
   check('U8.1: dataDir 内文件数量未增加（tracker 不写文件）', dataFilesBefore.length > 0) // 确认目录有内容（MemoryStore 正常写入）
   check('U8.2: tracker 记录存在', tracker.size() === 1)
@@ -306,7 +306,7 @@ const BASE_CONFIG = {
 
 // ── U9: disabled tracker → ContextAssembler 正常工作，不产生 record ──────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-u9-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-u9-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,

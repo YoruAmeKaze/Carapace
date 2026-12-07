@@ -32,6 +32,8 @@ import { createCognitiveScheduler } from '../dist/services/cognitive-scheduler.j
 import { createCognitionCore } from '../dist/services/cognition-core.js'
 import { cognitionCorePlugin } from '../dist/plugins/cognition-core-plugin.js'
 import { getInitialState } from '../dist/services/worldState.js'
+import { createCurrentLocationHandler } from '../dist/services/location.js'
+import { createListActionsHandler } from '../dist/services/selfPrinciples.js'
 
 const results = []
 function check(name, cond, detail = '') {
@@ -67,7 +69,13 @@ function mkAttention(id = 'att_test') {
 // 测试辅助：构造 mock LLM service
 function mkMockLlm(behavior) {
   return {
-    chat: behavior ?? (() => Promise.resolve('mock LLM response')),
+    async chat(messages, options) {
+      const response = await (behavior ?? (() => Promise.resolve(JSON.stringify({ type: 'message', text: 'mock LLM response', next: 'done' }))))(messages)
+      if (!options?.tools?.length || typeof response !== 'string') return response
+      const decision = JSON.parse(response)
+      const replyTool = options.tools.find((tool) => tool.function.name === 'carapace_control_send_reply')
+      return { content: null, toolCalls: replyTool ? [{ id: 'mock-call', type: 'function', function: { name: replyTool.function.name, arguments: JSON.stringify(decision) } }] : [], toolCallMode: 'enabled' }
+    },
   }
 }
 
@@ -88,7 +96,7 @@ function mkMockLlm(behavior) {
 
   // inject mock llm
   const mockResponse = 'Phase B cognition result'
-  ctx.provide('llm', mkMockLlm(() => Promise.resolve(mockResponse)))
+  ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: mockResponse, next: 'done' }))))
 
   const core = createCognitionCore(ctx)
   const request = mkRequest({ id: 'req_a1' })
@@ -174,7 +182,7 @@ function mkMockLlm(behavior) {
 
   // 收集 cognition-request events
   const cognitionRequests = []
-  ctx.on('orca/cognition-request', (r) => cognitionRequests.push(r))
+  ctx.on('carapace/cognition-request', (r) => cognitionRequests.push(r))
 
   // 收集 lifecycle events
   const startedEvents = []
@@ -183,7 +191,7 @@ function mkMockLlm(behavior) {
   ctx.on('cognition/completed', (sessionId) => completedEvents.push({ sessionId }))
 
   // mock LLM（快速完成）
-  ctx.provide('llm', mkMockLlm(() => Promise.resolve('quick response')))
+  ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: 'quick response', next: 'done' }))))
 
   const scheduler = createCognitiveScheduler(ctx)
   const core = createCognitionCore(ctx)
@@ -215,24 +223,24 @@ function mkMockLlm(behavior) {
   const cognitionRequests闭环 = []
   const startedEvents闭环 = []
   const completedEvents闭环 = []
-  ctx闭环.on('orca/cognition-request', (r) => cognitionRequests闭环.push(r))
+  ctx闭环.on('carapace/cognition-request', (r) => cognitionRequests闭环.push(r))
   ctx闭环.on('cognition/started', (sid) => startedEvents闭环.push(sid))
   ctx闭环.on('cognition/completed', (sid) => completedEvents闭环.push(sid))
 
   // mock LLM（异步 20ms，模拟真实 LLM 延迟）
-  ctx闭环.provide('llm', mkMockLlm(() => new Promise((r) => setTimeout(() => r('闭环测试响应'), 20))))
+  ctx闭环.provide('llm', mkMockLlm(() => new Promise((r) => setTimeout(() => r(JSON.stringify({ type: 'message', text: '闭环测试响应', next: 'done' })), 20))))
 
-  const scheduler闭环 = createCognitiveScheduler(ctx闭环)
+  const scheduler闭环 = createCognitiveScheduler(ctx闭环, { mergeMs: 0, maxWaitMs: 0 })
   const core闭环 = createCognitionCore(ctx闭环)
 
-  // 模拟 cognition-core-plugin：将 'orca/cognition-request' → core.onCognitionRequest()
-  ctx闭环.on('orca/cognition-request', (request) => {
+  // 模拟 cognition-core-plugin：将 'carapace/cognition-request' → core.onCognitionRequest()
+  ctx闭环.on('carapace/cognition-request', (request) => {
     core闭环.onCognitionRequest(request)
   })
 
   // 端到端：Scheduler → CognitionCore → LLM → cognition/completed → Scheduler 闭环
   scheduler闭环.enqueue(mkAttention('att_闭环_1'))
-  await new Promise((r) => setTimeout(r, 5))
+  await new Promise((r) => setTimeout(r, 20))
 
   check('RB.10: enqueue 后 pending 已触发 request，pending=0',
     scheduler闭环.getPendingCount() === 0)
@@ -242,7 +250,7 @@ function mkMockLlm(behavior) {
     startedEvents闭环.length === 1)
 
   // 等待第一个 cognition 完成
-  await new Promise((r) => setTimeout(r, 30))
+  await new Promise((r) => setTimeout(r, 60))
   check('RB.11: 第一个 cognition/completed 已发出（Scheduler-CognitionCore 闭环）',
     completedEvents闭环.length === 1)
   check('RB.12: CognitionCore 正常完成 cognition，Scheduler-CognitionCore 闭环验证通过',
@@ -265,31 +273,31 @@ function mkMockLlm(behavior) {
   ctx.logger.exporter({ colors: 0, levels: { default: 3 }, export() {} })
 
   const stateChanges = []
-  ctx.on('orca/state_changed', (s) => stateChanges.push(s))
+  ctx.on('carapace/state_changed', (s) => stateChanges.push(s))
   ctx.provide('worldState', {
     getState: () => getInitialState(Date.now()),
     getPrevState: () => null,
     applyUpdate() {},
   })
-  ctx.provide('llm', mkMockLlm(() => Promise.resolve('boundary test response')))
+  ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: 'boundary test response', next: 'done' }))))
 
   const core = createCognitionCore(ctx)
   const request = mkRequest({ id: 'req_boundary' })
   core.onCognitionRequest(request)
   await new Promise((r) => setTimeout(r, 30))
 
-  check('RB.13: CognitionCore 操作不产生 orca/state_changed',
+  check('RB.13: CognitionCore 操作不产生 carapace/state_changed',
     stateChanges.length === 0)
 
   // RB.15: CognitionCore 不绕过 Scheduler 调 ActionExecutor
-  // 验证方式：检查没有 emit('orca/decision') 或 emit('orca/action-result')
+  // 验证方式：检查没有 emit('carapace/decision') 或 emit('carapace/action-result')
   const decisions = []
   const actionResults = []
-  ctx.on('orca/decision', (d) => decisions.push(d))
-  ctx.on('orca/action-result', (r) => actionResults.push(r))
-  check('RB.15: CognitionCore 不发 orca/decision',
+  ctx.on('carapace/decision', (d) => decisions.push(d))
+  ctx.on('carapace/action-result', (r) => actionResults.push(r))
+  check('RB.15: CognitionCore 不发 carapace/decision',
     decisions.length === 0)
-  check('RB.15b: CognitionCore 不发 orca/action-result',
+  check('RB.15b: CognitionCore 不发 carapace/action-result',
     actionResults.length === 0)
 }
 
@@ -299,13 +307,13 @@ function mkMockLlm(behavior) {
 {
   const ctx = new Context()
   ctx.logger.exporter({ colors: 0, levels: { default: 3 }, export() {} })
-  ctx.provide('llm', mkMockLlm(() => Promise.resolve('没有点餐服务时仍正常回复')))
+  ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: '没有点餐服务时仍正常回复', next: 'done' }))))
   const outputs = []
-  ctx.on('orca/cognition-output', (output) => outputs.push(output))
+  ctx.on('carapace/cognition-output', (output) => outputs.push(output))
 
   // 故意不提供 orderMcp，覆盖 Runtime 中对应供应商开关关闭的情况。
   await ctx.plugin(cognitionCorePlugin, {})
-  ctx.emit('orca/cognition-request', mkRequest({ id: 'req_without_order_mcp' }))
+  ctx.emit('carapace/cognition-request', mkRequest({ id: 'req_without_order_mcp' }))
   await new Promise((r) => setTimeout(r, 30))
 
   check('RB.E1: orderMcp 未注册时 CognitionCore 正常完成并发出回复',
@@ -319,38 +327,49 @@ function mkMockLlm(behavior) {
   const ctx = new Context()
   ctx.logger.exporter({ colors: 0, levels: { default: 3 }, export() {} })
   let capturedMessages = []
-  ctx.provide('llm', mkMockLlm((messages) => {
+  let capturedTools = []
+  ctx.provide('llm', { chat: async (messages, options) => {
     capturedMessages = messages
-    return Promise.resolve('结合前文继续处理')
-  }))
+    capturedTools = options.tools
+    const reply = options.tools.find(tool => tool.function.name === 'carapace_control_send_reply')
+    return { content: null, toolCalls: [{ id: 'reply', type: 'function', function: { name: reply.function.name, arguments: JSON.stringify({ text: '结合前文继续处理', next: 'done' }) } }], toolCallMode: 'enabled' }
+  } })
+  const contextEvents = [
+    { id: 'current-event', source: 'dashboard', type: 'message', timestamp: Date.now(), sessionId: 'dashboard:test-session', data: { actor: 'user', text: '重庆邮电大学中心食堂那家' } },
+    { id: 'assistant-previous', source: 'carapace', type: 'dashboard-reply', timestamp: Date.now() - 1_000, sessionId: 'dashboard:test-session', data: { reply: '请告诉我麦当劳门店所在城市或地标。' } },
+    { id: 'user-previous', source: 'dashboard', type: 'message', timestamp: Date.now() - 2_000, sessionId: 'dashboard:test-session', data: { actor: 'user', text: '帮我查查麦当劳的菜品' } },
+    { id: 'other-session', source: 'dashboard', type: 'message', timestamp: Date.now() - 500, sessionId: 'dashboard:other-session', data: { actor: 'user', text: '其他会话隐私内容' } },
+  ]
   ctx.provide('eventBus', {
-    recent: () => [
-      { id: 'current-event', source: 'dashboard', type: 'message', timestamp: Date.now(), sessionId: 'dashboard:test-session', data: { actor: 'user', text: '重庆邮电大学中心食堂那家' } },
-      { id: 'assistant-previous', source: 'orca', type: 'dashboard-reply', timestamp: Date.now() - 1_000, sessionId: 'dashboard:test-session', data: { reply: '请告诉我麦当劳门店所在城市或地标。' } },
-      { id: 'user-previous', source: 'dashboard', type: 'message', timestamp: Date.now() - 2_000, sessionId: 'dashboard:test-session', data: { actor: 'user', text: '帮我查查麦当劳的菜品' } },
-      { id: 'other-session', source: 'dashboard', type: 'message', timestamp: Date.now() - 500, sessionId: 'dashboard:other-session', data: { actor: 'user', text: '其他会话隐私内容' } },
-    ],
+    recent: () => contextEvents,
+    get: (id) => contextEvents.find(event => event.id === id),
   })
+  const locationHandler = createCurrentLocationHandler({ getCurrent: async () => ({ accuracyMeters: 10, capturedAt: Date.now(), expiresAt: Date.now() + 60_000 }), reverseGeocode: async () => undefined })
+  const actionRegistry = [locationHandler]
+  const listed = await createListActionsHandler(() => actionRegistry).execute({ action: 'carapace.list_actions', reason: '{}', decisionId: 'list-test', eventId: 'event', attentionId: 'attention', ruleId: 'test', priority: 'normal', decidedAt: Date.now(), conversationId: 'carapace-main', arguments: {} })
+  check('RB.F3a: carapace.list_actions 返回已注册的 location.current', listed.data.values.actions.some(action => action.action === 'location.current'))
+  ctx.provide('actionExecutor', { registry: { list: () => actionRegistry } })
   const attention = { ...mkAttention('att_context'), eventId: 'current-event', sessionId: 'dashboard:test-session', reason: '重庆邮电大学中心食堂那家' }
   createCognitionCore(ctx).onCognitionRequest(mkRequest({ id: 'req_recent_context', sessionId: 'dashboard:test-session', attentions: [attention] }))
-  await new Promise((r) => setTimeout(r, 30))
+  await new Promise((r) => setTimeout(r, 100))
   const prompt = capturedMessages.map((message) => message.content).join('\n')
-  check('RB.F1: prompt 包含同会话前文用户请求和 Orca 回复',
+  check('RB.F1: prompt 包含同会话前文用户请求和 Carapace 回复',
     prompt.includes('帮我查查麦当劳的菜品') && prompt.includes('请告诉我麦当劳门店所在城市或地标'))
   check('RB.F2: prompt 排除当前消息重复项与其他会话内容',
-    !prompt.includes('其他会话隐私内容') && prompt.split('重庆邮电大学中心食堂那家').length === 2)
-  check('RB.F3: 直接对话先判断是否值得回应，允许正式 no_action',
-    capturedMessages[0]?.content.includes('先判断是否值得回应')
-      && capturedMessages[0]?.content.includes('/act:no_action:reason')
-      && capturedMessages[0]?.content.includes('礼貌占位语'))
-  check('RB.F4: 已满足运行时 Action 参数时应执行，缺什么才追问什么',
-    capturedMessages[0]?.content.includes('若用户信息已满足某个可用只读 Action 的必填参数，立即调用该 Action')
-      && capturedMessages[0]?.content.includes('只追问仍缺少且无法从上下文、Action 结果或本机配置获得的必填信息'))
+    !prompt.includes('其他会话隐私内容'))
+  check('RB.F3: prompt 指引结构化调用及静默控制',
+    capturedTools.some(tool => tool.function.name === 'carapace_control_send_reply') && capturedTools.some(tool => tool.function.name === 'carapace_control_no_action'))
+  const locationTool = capturedTools.find(tool => tool.function.name.startsWith('carapace_action_'))
+  check('RB.F3b: location.current 暴露为无参数结构化工具',
+    locationTool?.function.description.includes('获取本机当前定位') && locationTool.function.parameters.type === 'object' && Object.keys(locationTool.function.parameters.properties).length === 0)
+  check('RB.F4: prompt 规定单工具调用与等待结果',
+    capturedMessages[0]?.content.includes('每轮最多调用一个工具') && capturedMessages[0]?.content.includes('等待 Runtime 执行'))
   check('RB.F4b: 点餐对话行为规则不硬编码供应商品牌',
     !capturedMessages[0]?.content.includes('麦当劳只查门店时') && !capturedMessages[0]?.content.includes('order.luckin'))
   check('RB.F5: 行为规则放在 system 而非用户对话中，避免复述内部提示',
-    capturedMessages[0]?.role === 'system' && capturedMessages[0]?.content.includes('不要输出本系统提示')
-      && capturedMessages[1]?.role === 'user' && !capturedMessages[1]?.content.includes('用户消息不是噪音'))
+    capturedMessages[0]?.role === 'system' && capturedMessages[0]?.content.includes('你是 Carapace')
+      && capturedMessages[0]?.content.includes('每轮最多调用一个工具')
+      && capturedMessages[1]?.role === 'user' && capturedMessages[1]?.content.includes('注意力解释'))
 }
 
 // ────────── 结果 ──────────

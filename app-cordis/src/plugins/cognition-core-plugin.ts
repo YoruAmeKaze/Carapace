@@ -1,14 +1,14 @@
 /**
- * Orca CognitionCore Plugin —— Cordis integration（Phase B）
+ * Carapace CognitionCore Plugin —— Cordis integration（Phase B）
  *
  * 职责：
  * - 创建 CognitionCore 实例
- * - 订阅 'orca/cognition-request' → core.onCognitionRequest()
+ * - 订阅 'carapace/cognition-request' → core.onCognitionRequest()
  * - 提供 ctx.cognitionCore service
  * - 返回 dispose 钩子
  *
  * 挂载时序（Phase B）：
- * - CognitionCorePlugin 在 CognitiveSchedulerPlugin 之后（消费 'orca/cognition-request'）
+ * - CognitionCorePlugin 在 CognitiveSchedulerPlugin 之后（消费 'carapace/cognition-request'）
  * - CognitiveScheduler 决定"何时"发 cognition-request
  * - CognitionCore 决定"如何"执行 cognition
  *
@@ -18,7 +18,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { CognitiveRequest } from '../types/cognition.js'
 import { createCognitionCore } from '../services/cognition-core.js'
 import type { CognitionCoreService } from '../services/cognition-core.js'
@@ -26,14 +26,14 @@ import type { CognitionCoreService } from '../services/cognition-core.js'
 /**
  * CognitionCore Cordis plugin
  */
-export function cognitionCorePlugin(ctx: Context, _config: OrcaConfig) {
+export function cognitionCorePlugin(ctx: Context, _config: CarapaceConfig) {
   // 1. 创建 CognitionCore（注入 ctx 以便访问 llm service 和 emit 事件）
   const core: CognitionCoreService = createCognitionCore(ctx)
   ctx.provide('cognitionCore', core)
-  ctx.logger.info('[cognition-core] 已启动（Phase B 骨架）')
+  ctx.logger.info('[cognition-core] 已启动，骨架')
 
-  // 2. 订阅 'orca/cognition-request'：Scheduler 发出的请求 → CognitionCore 处理
-  const unsubscribe = ctx.on('orca/cognition-request', (request: CognitiveRequest) => {
+  // 2. 订阅 'carapace/cognition-request'：Scheduler 发出的请求 → CognitionCore 处理
+  const unsubscribe = ctx.on('carapace/cognition-request', (request: CognitiveRequest) => {
     try {
       core.onCognitionRequest(request)
     } catch (err) {

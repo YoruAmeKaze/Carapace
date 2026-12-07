@@ -14,6 +14,7 @@ export const CONTROLLED_CATEGORIES: readonly CategoryPath[] = [
   { domain: 'basic-control', subdomain: 'screen', function: 'snapshot' },
   { domain: 'basic-control', subdomain: 'screen', function: 'display-inventory' },
   { domain: 'basic-control', subdomain: 'screen', function: 'control-status' },
+  { domain: 'basic-control', subdomain: 'screen', function: 'analyze' },
   { domain: 'basic-control', subdomain: 'system', function: 'system-info' },
   { domain: 'basic-control', subdomain: 'filesystem', function: 'read-file' },
   { domain: 'uncategorized', subdomain: 'uncategorized', function: 'uncategorized' },

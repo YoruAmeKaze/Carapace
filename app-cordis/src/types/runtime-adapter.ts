@@ -1,5 +1,5 @@
 /**
- * Orca RuntimeAdapter —— 统一生命周期接口（Phase 7.1A）
+ * Carapace RuntimeAdapter —— 统一生命周期接口（Phase 7.1A）
  *
  * 职责：
  * - 所有外部数据源 Adapter（Scheduler / Calendar / PC / Weather / Phone）必须实现此接口

@@ -58,7 +58,7 @@ function mkEpisode(overrides = {}) {
   }
 }
 
-/** 模拟一个 feishu message OrcaEvent */
+/** 模拟一个 feishu message CarapaceEvent */
 function mkFeishuEvent(id, openId, text, ts) {
   return {
     id,
@@ -72,7 +72,7 @@ function mkFeishuEvent(id, openId, text, ts) {
 
 // ── E1: Episode CRUD ───────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e1-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e1-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const ep = mkEpisode({ id: 'ep_crud', summary: 'CRUD test', entities: ['alice'] })
@@ -91,7 +91,7 @@ function mkFeishuEvent(id, openId, text, ts) {
 
 // ── E2: message.burst 生成 ─────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e2-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e2-'))
   const store = createMemoryStore(mkConfig(dir))
 
   // 构造 mock Context
@@ -126,7 +126,7 @@ function mkFeishuEvent(id, openId, text, ts) {
 
 // ── E3: burst 不重复生成 ────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e3-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e3-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const memory = store
@@ -159,7 +159,7 @@ function mkFeishuEvent(id, openId, text, ts) {
 
 // ── E4: state.transition 生成 ─────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e4-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e4-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const memory = store
@@ -204,7 +204,7 @@ function mkFeishuEvent(id, openId, text, ts) {
 
 // ── E5: TTL prune（episodes 不应过期，正常查询保留）────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e5-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e5-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const ep = mkEpisode({ id: 'ep_ttl', summary: 'ttl test', ts: Date.now() - 6 * 86_400_000 })
@@ -228,7 +228,7 @@ function mkFeishuEvent(id, openId, text, ts) {
 
 // ── E6: restart reload ─────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e6-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e6-'))
 
   // 写入 episodes
   {
@@ -255,7 +255,7 @@ function mkFeishuEvent(id, openId, text, ts) {
 
 // ── E7: getTodayEpisodes ────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e7-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e7-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const now = Date.now()
@@ -273,7 +273,7 @@ function mkFeishuEvent(id, openId, text, ts) {
 
 // ── E8: getRecentEpisodes ──────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e8-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e8-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const now = Date.now()
@@ -293,7 +293,7 @@ function mkFeishuEvent(id, openId, text, ts) {
 
 // ── E9: queryEpisodes 过滤 ───────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e9-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e9-'))
   const store = createMemoryStore(mkConfig(dir))
 
   await store.appendEpisode(mkEpisode({ id: 'ep_msg', category: 'message', kind: 'message.burst', entities: ['alice'] }))
@@ -316,7 +316,7 @@ function mkFeishuEvent(id, openId, text, ts) {
 
 // ── E10: pruneExpiredEpisodes 重启持久化 ───────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e10-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e10-'))
 
   // 写入一条已过期 episode
   {
@@ -340,7 +340,7 @@ function mkFeishuEvent(id, openId, text, ts) {
 
 // ── E11: burst 跨 sender 隔离 ─────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e11-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e11-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const memory = store
@@ -375,7 +375,7 @@ function mkFeishuEvent(id, openId, text, ts) {
 
 // ── E12: importance 阈值（5+ 条 = high）───────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e12-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e12-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const memory = store

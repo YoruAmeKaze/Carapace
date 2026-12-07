@@ -45,7 +45,7 @@ export interface InfoReceiverConfig {
 /**
  * IM Observation 配置（IM-1.5A Phase）
  */
-export interface OrcaIMObservationConfig {
+export interface CarapaceIMObservationConfig {
   /** 是否启用（默认 false） */
   enabled: boolean
   /** 突发检测窗口（毫秒），默认 60 分钟 */
@@ -59,69 +59,67 @@ export interface OrcaIMObservationConfig {
 /**
  * IM Bridge Adapter 配置（IM-1.0 Phase）
  */
-export interface OrcaIMConfig {
+export interface CarapaceIMConfig {
   /** 是否启用（默认 false） */
   enabled: boolean
   /** 平台来源（'im.qq' | 'im.wechat'）*/
   platform: 'im.qq' | 'im.wechat'
   /** 适配器模式 */
-  mode: 'mock' | 'http' | 'ws'
+  mode: 'mock' | 'http' | 'snowluma' | 'ws'
   /** Mock 模式消息模拟间隔（毫秒）；仅 mode=mock 使用 */
   mockIntervalMs: number
-  /** QQ NapCatQQ HTTP Server 配置（mode=http 时使用）*/
+  /** QQ Adapter 配置；SnowLuma WebSocket 是主路径，HTTP 仅用于兼容模式。 */
   qq?: {
     httpHost: string
     httpPort: number
     accessToken?: string
+    selfId?: string
+    callbackPath?: string
+    maxBodyBytes?: number
+    wsUrl?: string
+    wsAccessToken?: string
+    reconnectMinMs?: number
+    reconnectMaxMs?: number
+    reconnectMaxAttempts?: number
   }
 }
 
 /**
- * Orca Persistent Context Runtime 配置（Phase 0+1 最小版）。
- * ORCA_RUNTIME_ENABLED=1 才会挂载 orcaRuntime plugin（默认 0 关闭，零侵入）。
+ * Carapace Persistent Context Runtime 配置（Phase 0+1 最小版）。
+ * CARAPACE_RUNTIME_ENABLED=1 才会挂载 carapaceRuntime plugin（默认 0 关闭，零侵入）。
  */
-export interface OrcaRuntimeConfig {
+export interface CarapaceRuntimeConfig {
   /** 是否启用（默认 false） */
   enabled: boolean
   /** EventBus 滑动窗口大小（默认 200） */
   eventWindowSize: number
   /** Phase 2.A WorldState 子配置 */
-  worldState: OrcaWorldStateConfig
+  worldState: CarapaceWorldStateConfig
   /** Phase 7.1A Scheduler adapter 配置（默认 enabled=false） */
-  scheduler: OrcaSchedulerConfig
+  scheduler: CarapaceSchedulerConfig
   /** Phase 2.D PC adapter 配置（默认 enabled=false） */
-  pc: OrcaInputAdapterConfig
+  pc: CarapaceInputAdapterConfig
   /** Phase 2.D Calendar adapter 配置（默认 enabled=false） */
-  calendar: OrcaInputAdapterConfig
+  calendar: CarapaceInputAdapterConfig
   /** Phase 2.D Phone adapter 配置（默认 enabled=false） */
-  phone: OrcaInputAdapterConfig
+  phone: CarapaceInputAdapterConfig
   /** Phase 3 Attention Engine 子配置 */
-  attention: OrcaAttentionConfig
-  /** Phase 4.A Decision Engine 子配置 */
-  decision: OrcaDecisionConfig
+  attention: CarapaceAttentionConfig
   /** Phase 4.B Action Executor 子配置 */
-  action: OrcaActionConfig
+  action: CarapaceActionConfig
   /** IM Bridge Adapter 配置（IM-1.0 Phase；默认 enabled=false，mock 模式） */
-  im: OrcaIMConfig
+  im: CarapaceIMConfig
   /** IM Observation 配置（IM-1.5A Phase；默认 enabled=false） */
-  imObservation: OrcaIMObservationConfig
+  imObservation: CarapaceIMObservationConfig
+  /** Windows 通知只读观察通道配置（Phase 9；默认 enabled=false） */
+  windowsNotification: WindowsNotificationConfig
 }
 
 /**
  * Attention Engine 配置（Phase 3 第一版，纯规则，不引入 LLM）。
  */
-export interface OrcaAttentionConfig {
-  /** 是否启用 Attention Engine（默认 true；仅当 OrcaRuntime enabled 时才生效） */
-  enabled: boolean
-}
-
-/**
- * Decision Engine 配置（Phase 4.A 第一版，纯决策层，不执行 action）。
- *
- * 默认启用：纯决策层无副作用（不发飞书 / 不写 infoStore / 不调 LLM），安全默认。
- */
-export interface OrcaDecisionConfig {
-  /** 是否启用 Decision Engine（默认 true；仅当 OrcaRuntime + Attention enabled 时才生效） */
+export interface CarapaceAttentionConfig {
+  /** 是否启用 Attention Engine（默认 true；仅当 CarapaceRuntime enabled 时才生效） */
   enabled: boolean
 }
 
@@ -136,8 +134,8 @@ export interface OrcaDecisionConfig {
  * - act-stub：success=false + "action handler not configured"（**严禁任意 shell**）
  * - remember：当 infoStore 已 provide 时挂载，否则跳过（success=false）
  */
-export interface OrcaActionConfig {
-  /** 是否启用 Action Executor（默认 false；仅当 OrcaRuntime + Attention + Decision enabled 时才生效） */
+export interface CarapaceActionConfig {
+  /** 是否启用 Action Executor（默认 false；仅当 CarapaceRuntime + Attention + Decision enabled 时才生效） */
   enabled: boolean
 }
 
@@ -145,8 +143,8 @@ export interface OrcaActionConfig {
  * WorldState 子配置（Phase 2.A 最小版 + Phase 2.C time tick）。
  * timeRefreshMs 仅 Phase 2.C 用；不传时由 world-state-updater 默认 60000。
  */
-export interface OrcaWorldStateConfig {
-  /** 是否启用 WorldState 派生（默认 true；仅当 OrcaRuntime enabled 时才生效） */
+export interface CarapaceWorldStateConfig {
+  /** 是否启用 WorldState 派生（默认 true；仅当 CarapaceRuntime enabled 时才生效） */
   enabled: boolean
   /** Time tick 间隔（毫秒，默认 60000）；Phase 2.C 时 tick 用 */
   timeRefreshMs?: number
@@ -158,28 +156,28 @@ export interface OrcaWorldStateConfig {
  * Scheduler 是"纯时间信号生产者"，只产生 scheduler:tick 事件。
  * 业务逻辑（briefing/reflection/reminder）由 ScheduledRuleRegistry（7.1B）订阅后决策。
  */
-export interface OrcaSchedulerConfig {
+export interface CarapaceSchedulerConfig {
   /** 是否启用（默认 false） */
   enabled: boolean
   /** tick 心跳间隔（毫秒，默认 60000） */
   tickMs?: number
   /** Phase 7.2：Scheduled Rules 配置（按需启用） */
-  scheduledRules?: OrcaScheduledRulesConfig
+  scheduledRules?: CarapaceScheduledRulesConfig
 }
 
 /**
  * Phase 7.2：Scheduled Rules 子配置
  */
-export interface OrcaScheduledRulesConfig {
-  briefing?: OrcaScheduledRuleConfig
-  reflection?: OrcaScheduledRuleConfig
-  reminder?: OrcaScheduledRuleConfig
+export interface CarapaceScheduledRulesConfig {
+  briefing?: CarapaceScheduledRuleConfig
+  reflection?: CarapaceScheduledRuleConfig
+  reminder?: CarapaceScheduledRuleConfig
 }
 
 /**
  * Phase 7.2：单个 Scheduled Rule 配置
  */
-export interface OrcaScheduledRuleConfig {
+export interface CarapaceScheduledRuleConfig {
   /** 是否启用（默认 false） */
   enabled?: boolean
   /** 触发间隔（毫秒）；默认 4h（briefing）/ 24h（reflection）/ 1h（reminder） */
@@ -187,16 +185,31 @@ export interface OrcaScheduledRuleConfig {
 }
 
 /**
+ * Windows 通知只读观察通道配置（Phase 9）。
+ * 由 windows-notification-adapter 使用；通知事件一律 trustedSender=false，不作为身份或写操作确认。
+ */
+export interface WindowsNotificationConfig {
+  /** 是否启用（CARAPACE_WINNOTIF_ENABLED=1；默认 false，且仅在 Windows 上生效） */
+  enabled: boolean
+  /** NotifBridge.exe 路径（CARAPACE_WINNOTIF_BRIDGE_PATH；空时使用 modules/windows-notif-bridge 默认发布路径） */
+  bridgePath: string
+  /** Bridge 兜底轮询间隔（毫秒，CARAPACE_WINNOTIF_POLL_INTERVAL_MS；默认 3000） */
+  pollIntervalMs: number
+  /** 视为 IM 消息的 AppUserModelId 列表（CARAPACE_WINNOTIF_IM_APPS，小写） */
+  imApps: string[]
+}
+
+/**
  * 输入 adapter 子配置（Phase 2.D，pc/calendar/phone 共用）。
  */
-export interface OrcaInputAdapterConfig {
+export interface CarapaceInputAdapterConfig {
   /** 是否启用（默认 false） */
   enabled: boolean
   /** 周期性 publish 间隔（毫秒）；adapter 默认值不同 */
   refreshMs?: number
 }
 
-export interface OrcaMemoryConfig {
+export interface CarapaceMemoryConfig {
   /** 是否启用 MemoryStore（默认 true） */
   enabled: boolean
   /** Memory 数据目录（默认 appRoot/data/memory） */
@@ -219,7 +232,7 @@ export interface OrcaMemoryConfig {
 }
 
 /** Phase 6.A + Phase 6.C.1 ContextAssembler 配置 */
-export interface OrcaContextAssemblerConfig {
+export interface CarapaceContextAssemblerConfig {
   /** 是否启用（默认 true） */
   enabled: boolean
   /** Memory facts Top-K（默认 10） */
@@ -234,49 +247,70 @@ export interface OrcaContextAssemblerConfig {
   scoringPreset: 'confidence' | 'source-confidence'
   /** 是否启用 L3 语义冲突检测（默认 false，Phase 6.C.2） */
   detectSemanticConflict: boolean
+  /** 是否启用 MemoryStore.queryFacts 原始结果缓存（默认 true） */
+  memoryCacheEnabled: boolean
+  /** Memory facts 缓存 TTL（毫秒，默认 300000） */
+  memoryCacheTtlMs: number
 }
 
-export interface OrcaFilesystemConfig {
-  /** filesystem.read handler 允许读取的根目录（默认 appRoot/data）；空字符串表示不限制（不推荐） */
+export interface CarapaceFilesystemConfig {
+  /** filesystem.read/edit 允许访问的根目录（Windows 默认 D:\\；可用 CARAPACE_FS_READ_ROOT 覆盖） */
   readRoot: string
+  /** T-FS 授权根目录；空数组时不注册共享 fs.* 工具 */
+  allowedPaths: string[]
 }
 
-export interface OrcaLocationConfig {
+export interface CarapaceLocationConfig {
   /** 是否允许读取本机定位；默认关闭，需用户在本机显式启用 */
   enabled: boolean
   /** Windows 系统定位服务等待时间（毫秒） */
   timeoutMs: number
   /** 当前定位在内存中可供后续附近查询使用的有效期（毫秒） */
   cacheTtlMs: number
+  /** 是否在读取定位后查询人类可读地址；默认启用，失败时不影响定位结果 */
+  reverseGeocodeEnabled: boolean
+  /** 逆地理服务提供商；未设置时，存在 GAODEKEY 则使用 amap */
+  reverseGeocodeProvider: 'amap' | 'nominatim'
+  /** 逆地理 endpoint */
+  reverseGeocodeEndpoint: string
+  /** 高德 Web 服务 Key；只从环境变量读取，不进入日志和 ActionResult */
+  reverseGeocodeKey: string
+  /** 逆地理请求等待时间（毫秒） */
+  reverseGeocodeTimeoutMs: number
 }
 
-export interface OrcaConfig {
+export interface CarapaceConfig {
   host: string
   port: number
   feishu: FeishuConfig
+  /** 是否启动飞书 webhook 通道 */
+  feishuEnabled: boolean
   llm: LlmConfig
   qwen: QwenConfig
   dryRun: boolean
-  filesystem: OrcaFilesystemConfig
-  location: OrcaLocationConfig
+  filesystem: CarapaceFilesystemConfig
+  location: CarapaceLocationConfig
   historyTurns: number
   infoRecordsDir: string
   imagesDir: string
   /** Phase 7.3 Session 持久化目录 */
   sessionsDir: string
   infoReceiver: InfoReceiverConfig
-  /** 会话绑定路由（D-AGENT-15）：chat_id → agent 名，未绑定会话 → 默认 Orca 主管线 */
+  /** 会话绑定路由（D-AGENT-15）：chat_id → agent 名，未绑定会话 → 默认 Carapace 主管线 */
   chatBindings: Record<string, string>
-  /** Orca Persistent Context Runtime（Phase 0+1，默认关闭） */
-  runtime: OrcaRuntimeConfig
+  /** Carapace Persistent Context Runtime（Phase 0+1，默认关闭） */
+  runtime: CarapaceRuntimeConfig
   /** Phase 5.0 LongMemory MemoryStore */
-  memory: OrcaMemoryConfig
+  memory: CarapaceMemoryConfig
+  intention: { enabled: boolean; dataDir: string; ttlMs: number; compactThreshold: number }
+  reminders: { enabled: boolean; dataDir: string }
   /** Phase 6.A ContextAssembler */
-  contextAssembler: OrcaContextAssemblerConfig
+  contextAssembler: CarapaceContextAssemblerConfig
   /** 独立的瑞幸 / 麦当劳 MCP 只读 Action 配置（默认禁用） */
   orderMcp: OrderMcpConfig
   /** Optional Windows-MCP read-only desktop observer (disabled by default). */
   windowsMcp: WindowsMcpConfig
+  screenAnalyze: { enabled: boolean; vlEnabled: boolean; vlModel: string }
 }
 
 const here = dirname(fileURLToPath(import.meta.url)) // app-cordis/src
@@ -298,12 +332,12 @@ function loadEnvFile(path: string): void {
 }
 
 /** 加载仓库根 .env（与 Python 版共用），再叠加 app-cordis/.env 覆盖层 */
-export function loadOrcaEnv(): void {
+export function loadCarapaceEnv(): void {
   loadEnvFile(resolve(appRoot, '..', '.env'))
   loadEnvFile(resolve(appRoot, '.env'))
 }
 
-export function getConfig(): OrcaConfig {
+export function getConfig(): CarapaceConfig {
   // DEEPSEEK_API_URL 可能是基础地址（https://api.deepseek.com）或完整端点（.../v1/chat/completions），统一归一为基础地址
   const rawApiUrl = (process.env.DEEPSEEK_API_URL ?? 'https://api.deepseek.com').replace(/\/$/, '')
   // INFO_RECEIVER_TOKENS：JSON 对象 {"<token>": ["namespace", ...]}；解析失败/未配置 → 空（通道不启动）
@@ -319,12 +353,12 @@ export function getConfig(): OrcaConfig {
         ]),
       )
     } catch {
-      console.warn('[orca-cordis] INFO_RECEIVER_TOKENS 不是合法 JSON，外部 Push 通道不启用')
+      console.warn('[carapace-cordis] INFO_RECEIVER_TOKENS 不是合法 JSON，外部 Push 通道不启用')
     }
   }
-  // ORCA_CHAT_BINDINGS：会话绑定路由（D-AGENT-15）JSON 对象 {"<chat_id>": "<agent>"}；未绑定会话 → 默认 Orca 主管线
+  // CARAPACE_CHAT_BINDINGS：会话绑定路由（D-AGENT-15）JSON 对象 {"<chat_id>": "<agent>"}；未绑定会话 → 默认 Carapace 主管线
   let chatBindings: Record<string, string> = {}
-  const rawBindings = process.env.ORCA_CHAT_BINDINGS
+  const rawBindings = process.env.CARAPACE_CHAT_BINDINGS
   if (rawBindings) {
     try {
       const parsed = JSON.parse(rawBindings) as Record<string, unknown>
@@ -332,7 +366,7 @@ export function getConfig(): OrcaConfig {
         Object.entries(parsed).filter(([, v]) => typeof v === 'string').map(([chatId, v]) => [chatId, v as string]),
       )
     } catch {
-      console.warn('[orca-cordis] ORCA_CHAT_BINDINGS 不是合法 JSON，会话绑定路由不启用（全部走默认主管线）')
+      console.warn('[carapace-cordis] CARAPACE_CHAT_BINDINGS 不是合法 JSON，会话绑定路由不启用（全部走默认主管线）')
     }
   }
   return {
@@ -343,20 +377,34 @@ export function getConfig(): OrcaConfig {
       appSecret: process.env.FEISHU_APP_SECRET ?? '',
       baseUrl: (process.env.FEISHU_API_URL ?? 'https://open.feishu.cn').replace(/\/$/, ''),
     },
+    feishuEnabled: process.env.CARAPACE_FEISHU_ENABLED !== '0',
     llm: buildLlmConfig(rawApiUrl),
     qwen: buildVisionConfig(),
-    dryRun: process.env.ORCA_DRY_RUN === '1',
-    historyTurns: Number(process.env.ORCA_HISTORY_TURNS ?? 10),
+    dryRun: process.env.CARAPACE_DRY_RUN === '1',
+    historyTurns: Number(process.env.CARAPACE_HISTORY_TURNS ?? 10),
     infoRecordsDir: process.env.INFO_RECORDS_DIR || resolve(appRoot, 'data', 'records'),
     imagesDir: process.env.IMAGES_DIR || resolve(appRoot, 'data', 'images'),
-    sessionsDir: process.env.ORCA_SESSIONS_DIR || resolve(appRoot, 'data', 'sessions'),
+    sessionsDir: process.env.CARAPACE_SESSIONS_DIR || resolve(appRoot, 'data', 'sessions'),
     filesystem: {
-      readRoot: process.env.ORCA_FS_READ_ROOT || resolve(appRoot, 'data'),
+      readRoot: process.env.CARAPACE_FS_READ_ROOT || (process.platform === 'win32' ? 'D:\\' : resolve(appRoot, 'data')),
+      allowedPaths: (() => {
+        try {
+          const parsed: unknown = JSON.parse(process.env.CARAPACE_FS_ALLOWED_PATHS || '[]')
+          return Array.isArray(parsed) && parsed.every(path => typeof path === 'string') ? parsed : []
+        } catch { return [] }
+      })(),
     },
     location: {
-      enabled: process.env.ORCA_LOCATION_ENABLED === '1',
-      timeoutMs: Number(process.env.ORCA_LOCATION_TIMEOUT_MS ?? 10_000),
-      cacheTtlMs: Number(process.env.ORCA_LOCATION_CACHE_TTL_MS ?? 5 * 60_000),
+      enabled: process.env.CARAPACE_LOCATION_ENABLED === '1',
+      timeoutMs: Number(process.env.CARAPACE_LOCATION_TIMEOUT_MS ?? 10_000),
+      cacheTtlMs: Number(process.env.CARAPACE_LOCATION_CACHE_TTL_MS ?? 5 * 60_000),
+      reverseGeocodeEnabled: process.env.CARAPACE_LOCATION_REVERSE_GEOCODE_ENABLED !== '0',
+      reverseGeocodeProvider: (process.env.CARAPACE_LOCATION_REVERSE_GEOCODE_PROVIDER
+        ?? (process.env.GAODEKEY ? 'amap' : 'nominatim')) === 'amap' ? 'amap' : 'nominatim',
+      reverseGeocodeEndpoint: process.env.CARAPACE_LOCATION_REVERSE_GEOCODE_ENDPOINT
+        ?? (process.env.GAODEKEY ? 'https://restapi.amap.com/v3/geocode/regeo' : 'https://nominatim.openstreetmap.org/reverse'),
+      reverseGeocodeKey: process.env.CARAPACE_LOCATION_REVERSE_GEOCODE_KEY ?? process.env.GAODEKEY ?? '',
+      reverseGeocodeTimeoutMs: Number(process.env.CARAPACE_LOCATION_REVERSE_GEOCODE_TIMEOUT_MS ?? 5_000),
     },
     infoReceiver: {
       port: Number(process.env.INFO_RECEIVER_PORT ?? 8101),
@@ -364,134 +412,161 @@ export function getConfig(): OrcaConfig {
     },
     chatBindings,
     runtime: {
-      enabled: process.env.ORCA_RUNTIME_ENABLED === '1',
-      eventWindowSize: Number(process.env.ORCA_RUNTIME_WINDOW ?? 200),
+      enabled: process.env.CARAPACE_RUNTIME_ENABLED === '1',
+      eventWindowSize: Number(process.env.CARAPACE_RUNTIME_WINDOW ?? 200),
       worldState: {
-        // 默认启用（按用户要求）；ORCA_WORLD_STATE_ENABLED=0 可单独关闭
-        enabled: process.env.ORCA_WORLD_STATE_ENABLED !== '0',
+        // 默认启用（按用户要求）；CARAPACE_WORLD_STATE_ENABLED=0 可单独关闭
+        enabled: process.env.CARAPACE_WORLD_STATE_ENABLED !== '0',
         // Phase 2.C：time tick 间隔（默认 60000ms）
-        timeRefreshMs: Number(process.env.ORCA_WORLD_STATE_REFRESH_MS ?? 60_000),
+        timeRefreshMs: Number(process.env.CARAPACE_WORLD_STATE_REFRESH_MS ?? 60_000),
       },
       // Phase 7.1A：Scheduler adapter（纯 Time Producer）
       scheduler: {
-        enabled: process.env.ORCA_SCHEDULER_ENABLED === '1',
-        tickMs: Number(process.env.ORCA_SCHEDULER_TICK_MS ?? 60_000),
+        enabled: process.env.CARAPACE_SCHEDULER_ENABLED === '1',
+        tickMs: Number(process.env.CARAPACE_SCHEDULER_TICK_MS ?? 60_000),
         // Phase 7.2：Scheduled Rules 配置
         scheduledRules: {
           briefing: {
-            enabled: process.env.ORCA_SCHEDULER_BRIEFING_ENABLED === '1',
-            intervalMs: Number(process.env.ORCA_SCHEDULER_BRIEFING_INTERVAL_MS ?? 4 * 60 * 60 * 1000),
+            enabled: process.env.CARAPACE_SCHEDULER_BRIEFING_ENABLED === '1',
+            intervalMs: Number(process.env.CARAPACE_SCHEDULER_BRIEFING_INTERVAL_MS ?? 4 * 60 * 60 * 1000),
           },
           reflection: {
-            enabled: process.env.ORCA_SCHEDULER_REFLECTION_ENABLED === '1',
-            intervalMs: Number(process.env.ORCA_SCHEDULER_REFLECTION_INTERVAL_MS ?? 24 * 60 * 60 * 1000),
+            enabled: process.env.CARAPACE_SCHEDULER_REFLECTION_ENABLED === '1',
+            intervalMs: Number(process.env.CARAPACE_SCHEDULER_REFLECTION_INTERVAL_MS ?? 24 * 60 * 60 * 1000),
           },
           reminder: {
-            enabled: process.env.ORCA_SCHEDULER_REMINDER_ENABLED === '1',
-            intervalMs: Number(process.env.ORCA_SCHEDULER_REMINDER_INTERVAL_MS ?? 60 * 60 * 1000),
+            enabled: process.env.CARAPACE_SCHEDULER_REMINDER_ENABLED === '1',
+            intervalMs: Number(process.env.CARAPACE_SCHEDULER_REMINDER_INTERVAL_MS ?? 60 * 60 * 1000),
           },
         },
       },
       pc: {
         // 默认 disabled（Phase 2.D 第一版 mock，需要显式启用）
-        enabled: process.env.ORCA_PC_ENABLED === '1',
-        refreshMs: Number(process.env.ORCA_PC_REFRESH_MS ?? 60_000),
+        enabled: process.env.CARAPACE_PC_ENABLED === '1',
+        refreshMs: Number(process.env.CARAPACE_PC_REFRESH_MS ?? 60_000),
       },
       calendar: {
-        enabled: process.env.ORCA_CALENDAR_ENABLED === '1',
-        refreshMs: Number(process.env.ORCA_CALENDAR_REFRESH_MS ?? 120_000),
+        enabled: process.env.CARAPACE_CALENDAR_ENABLED === '1',
+        refreshMs: Number(process.env.CARAPACE_CALENDAR_REFRESH_MS ?? 120_000),
       },
       phone: {
-        enabled: process.env.ORCA_PHONE_ENABLED === '1',
-        refreshMs: Number(process.env.ORCA_PHONE_REFRESH_MS ?? 300_000),
+        enabled: process.env.CARAPACE_PHONE_ENABLED === '1',
+        refreshMs: Number(process.env.CARAPACE_PHONE_REFRESH_MS ?? 300_000),
       },
-      // IM Bridge（IM-1.0 Phase；默认 disabled，mock 模式）
+      // IM Bridge（SnowLuma WebSocket 主路径；默认 disabled）
       im: {
-        enabled: process.env.ORCA_IM_ENABLED === '1',
-        platform: (process.env.ORCA_IM_PLATFORM === 'im.wechat' ? 'im.wechat' : 'im.qq') as 'im.qq' | 'im.wechat',
-        mode: (process.env.ORCA_IM_MODE as 'mock' | 'http' | 'ws') ?? 'mock',
-        mockIntervalMs: Number(process.env.ORCA_IM_MOCK_INTERVAL_MS ?? 5_000),
+        enabled: process.env.CARAPACE_IM_ENABLED === '1',
+        platform: (process.env.CARAPACE_IM_PLATFORM === 'im.wechat' ? 'im.wechat' : 'im.qq') as 'im.qq' | 'im.wechat',
+        mode: (process.env.CARAPACE_IM_MODE as 'mock' | 'http' | 'snowluma' | 'ws') ?? 'snowluma',
+        mockIntervalMs: Number(process.env.CARAPACE_IM_MOCK_INTERVAL_MS ?? 5_000),
         qq: {
-          httpHost: process.env.ORCA_IM_QQ_HTTP_HOST ?? '127.0.0.1',
-          httpPort: Number(process.env.ORCA_IM_QQ_PORT ?? 3000),
-          accessToken: process.env.ORCA_IM_QQ_ACCESS_TOKEN || undefined,
+          httpHost: process.env.CARAPACE_IM_QQ_HTTP_HOST ?? '127.0.0.1',
+          httpPort: Number(process.env.CARAPACE_IM_QQ_PORT ?? 3000),
+          accessToken: process.env.CARAPACE_IM_QQ_ACCESS_TOKEN || undefined,
+          selfId: process.env.CARAPACE_IM_QQ_SELF_ID || undefined,
+          callbackPath: process.env.CARAPACE_IM_QQ_CALLBACK_PATH ?? '/',
+          maxBodyBytes: Number(process.env.CARAPACE_IM_QQ_MAX_BODY_BYTES ?? 256 * 1024),
+          wsUrl: process.env.CARAPACE_IM_QQ_WS_URL ?? 'ws://127.0.0.1:3001/',
+          wsAccessToken: process.env.CARAPACE_IM_QQ_WS_ACCESS_TOKEN || undefined,
+          reconnectMinMs: Number(process.env.CARAPACE_IM_QQ_WS_RECONNECT_MIN_MS ?? 1_000),
+          reconnectMaxMs: Number(process.env.CARAPACE_IM_QQ_WS_RECONNECT_MAX_MS ?? 30_000),
+          reconnectMaxAttempts: Number(process.env.CARAPACE_IM_QQ_WS_RECONNECT_MAX_ATTEMPTS ?? 5),
         },
       },
       // IM Observation（IM-1.5A Phase；默认 disabled）
       imObservation: {
-        enabled: process.env.ORCA_IM_OBSERVATION_ENABLED === '1',
-        burstWindowMs: Number(process.env.ORCA_IM_OBSERVATION_BURST_WINDOW_MS ?? 60 * 60 * 1000),
-        burstMinCount: Number(process.env.ORCA_IM_OBSERVATION_BURST_MIN_COUNT ?? 3),
-        emitEpisodes: process.env.ORCA_IM_OBSERVATION_EMIT_EPISODES === '1',
+        enabled: process.env.CARAPACE_IM_OBSERVATION_ENABLED === '1',
+        burstWindowMs: Number(process.env.CARAPACE_IM_OBSERVATION_BURST_WINDOW_MS ?? 60 * 60 * 1000),
+        burstMinCount: Number(process.env.CARAPACE_IM_OBSERVATION_BURST_MIN_COUNT ?? 3),
+        emitEpisodes: process.env.CARAPACE_IM_OBSERVATION_EMIT_EPISODES === '1',
+      },
+      windowsNotification: {
+        enabled: process.env.CARAPACE_WINNOTIF_ENABLED === '1',
+        bridgePath: process.env.CARAPACE_WINNOTIF_BRIDGE_PATH ?? '',
+        pollIntervalMs: Number(process.env.CARAPACE_WINNOTIF_POLL_INTERVAL_MS ?? 3000),
+        imApps: (process.env.CARAPACE_WINNOTIF_IM_APPS ?? 'com.tencent.qq,com.tencent.wechat').split(',').map(value => value.trim().toLowerCase()).filter(Boolean),
       },
       attention: {
         // 默认启用（Phase 3 第一版：纯评估不执行任何 action，安全默认）
-        enabled: process.env.ORCA_ATTENTION_ENABLED !== '0',
-      },
-      decision: {
-        // 默认启用（Phase 4.A 第一版：纯决策层不执行 action，安全默认）
-        enabled: process.env.ORCA_DECISION_ENABLED !== '0',
+        enabled: process.env.CARAPACE_ATTENTION_ENABLED !== '0',
       },
       action: {
         // 默认禁用（Phase 4.B 用户决策：act/notify 默认是 stub，启用前应明确注册 handler）
-        enabled: process.env.ORCA_ACTION_ENABLED === '1',
+        enabled: process.env.CARAPACE_ACTION_ENABLED === '1',
       },
     },
     memory: {
       // 默认启用（Phase 5.0）
-      enabled: process.env.ORCA_MEMORY_ENABLED !== '0',
-      dataDir: process.env.ORCA_MEMORY_DIR || resolve(appRoot, 'data', 'memory'),
+      enabled: process.env.CARAPACE_MEMORY_ENABLED !== '0',
+      dataDir: process.env.CARAPACE_MEMORY_DIR || resolve(appRoot, 'data', 'memory'),
       /**
        * ForgetMarker fingerprint salt。
        * 重要：必须稳定（跨进程重启不随机），才能保证 restart 后 ForgetMarker 仍能 suppress。
        * 建议：在 .env 中设置随机字符串，如 `openssl rand -hex 32`
        */
-      fingerprintSalt: process.env.ORCA_MEMORY_SALT || 'CHANGE-ME-USE-RANDOM-SALT-IN-PROD',
-      maxActiveFacts: Number(process.env.ORCA_MEMORY_MAX_ACTIVE_FACTS ?? 100),
-      promoteThreshold: Number(process.env.ORCA_MEMORY_PROMOTE_THRESHOLD ?? 0.7),
+      fingerprintSalt: process.env.CARAPACE_MEMORY_SALT || 'CHANGE-ME-USE-RANDOM-SALT-IN-PROD',
+      maxActiveFacts: Number(process.env.CARAPACE_MEMORY_MAX_ACTIVE_FACTS ?? 100),
+      promoteThreshold: Number(process.env.CARAPACE_MEMORY_PROMOTE_THRESHOLD ?? 0.7),
       // Phase 5.4.A
-      attentionEnabled: process.env.ORCA_MEMORY_ATTENTION_ENABLED !== '0',
-      attentionPollIntervalMs: Number(process.env.ORCA_MEMORY_ATTENTION_POLL_INTERVAL_MS ?? 60_000),
-      attentionTopK: Number(process.env.ORCA_MEMORY_ATTENTION_TOP_K ?? 5),
+      attentionEnabled: process.env.CARAPACE_MEMORY_ATTENTION_ENABLED !== '0',
+      attentionPollIntervalMs: Number(process.env.CARAPACE_MEMORY_ATTENTION_POLL_INTERVAL_MS ?? 60_000),
+      attentionTopK: Number(process.env.CARAPACE_MEMORY_ATTENTION_TOP_K ?? 5),
+    },
+    intention: {
+      enabled: process.env.CARAPACE_INTENTION_ENABLED !== '0',
+      dataDir: process.env.CARAPACE_INTENTION_DIR || resolve(appRoot, 'data', 'memory'),
+      ttlMs: Number(process.env.CARAPACE_INTENTION_TTL_MS ?? 86_400_000),
+      compactThreshold: Number(process.env.CARAPACE_INTENTION_COMPACT_THRESHOLD ?? 1000),
+    },
+    reminders: {
+      enabled: process.env.CARAPACE_REMINDERS_ENABLED !== '0',
+      dataDir: process.env.CARAPACE_REMINDERS_DIR || resolve(appRoot, 'data', 'reminders'),
     },
     // Phase 6.A + Phase 6.C.1 + Phase 6.C.2
     contextAssembler: {
-      enabled: process.env.ORCA_MEMORY_CONTEXT_ENABLED !== '0',
-      memoryTopK: Number(process.env.ORCA_MEMORY_CONTEXT_TOP_K ?? 10),
-      memoryPerFactChars: Number(process.env.ORCA_MEMORY_CONTEXT_PER_FACT_CHARS ?? 80),
-      memoryBudgetChars: Number(process.env.ORCA_MEMORY_CONTEXT_BUDGET_CHARS ?? 500),
-      infoRecordsLimit: Number(process.env.ORCA_MEMORY_CONTEXT_INFO_RECORDS_LIMIT ?? 3),
-      scoringPreset: (process.env.ORCA_MEMORY_SCORING_PRESET as 'confidence' | 'source-confidence') ?? 'confidence',
-      detectSemanticConflict: process.env.ORCA_MEMORY_CONFLICT_DETECT_SEMANTIC === '1',
+      enabled: process.env.CARAPACE_MEMORY_CONTEXT_ENABLED !== '0',
+      memoryTopK: Number(process.env.CARAPACE_MEMORY_CONTEXT_TOP_K ?? 10),
+      memoryPerFactChars: Number(process.env.CARAPACE_MEMORY_CONTEXT_PER_FACT_CHARS ?? 80),
+      memoryBudgetChars: Number(process.env.CARAPACE_MEMORY_CONTEXT_BUDGET_CHARS ?? 500),
+      infoRecordsLimit: Number(process.env.CARAPACE_MEMORY_CONTEXT_INFO_RECORDS_LIMIT ?? 3),
+      scoringPreset: (process.env.CARAPACE_MEMORY_SCORING_PRESET as 'confidence' | 'source-confidence') ?? 'confidence',
+      detectSemanticConflict: process.env.CARAPACE_MEMORY_CONFLICT_DETECT_SEMANTIC === '1',
+      memoryCacheEnabled: process.env.CARAPACE_MEMORY_CONTEXT_CACHE_ENABLED !== '0',
+      memoryCacheTtlMs: Number(process.env.CARAPACE_MEMORY_CONTEXT_CACHE_TTL_MS ?? 300_000),
     },
     orderMcp: {
       luckin: {
-        enabled: process.env.ORCA_LUCKIN_MCP_ENABLED === '1',
+        enabled: process.env.CARAPACE_LUCKIN_MCP_ENABLED === '1',
         endpoint: 'https://gwmcp.lkcoffee.com/order/user/mcp',
         token: process.env.LUCKIN_COFFEE_TOKEN || '',
       },
       mcd: {
-        enabled: process.env.ORCA_MCD_MCP_ENABLED === '1',
+        enabled: process.env.CARAPACE_MCD_MCP_ENABLED === '1',
         endpoint: 'https://mcp.mcd.cn',
         token: process.env.MCDONALD_TOKEN || '',
       },
     },
     windowsMcp: {
-      enabled: process.env.ORCA_WINDOWS_MCP_ENABLED === '1',
-      endpoint: process.env.ORCA_WINDOWS_MCP_ENDPOINT || '',
-      token: process.env.ORCA_WINDOWS_MCP_TOKEN || '',
-      timeoutMs: Number(process.env.ORCA_WINDOWS_MCP_TIMEOUT_MS ?? 15_000),
-      protocolVersion: process.env.ORCA_WINDOWS_MCP_PROTOCOL_VERSION || '2025-06-18',
+      enabled: process.env.CARAPACE_WINDOWS_MCP_ENABLED === '1',
+      endpoint: process.env.CARAPACE_WINDOWS_MCP_ENDPOINT || '',
+      token: process.env.CARAPACE_WINDOWS_MCP_TOKEN || '',
+      timeoutMs: Number(process.env.CARAPACE_WINDOWS_MCP_TIMEOUT_MS ?? 15_000),
+      protocolVersion: process.env.CARAPACE_WINDOWS_MCP_PROTOCOL_VERSION || '2025-06-18',
+    },
+    screenAnalyze: {
+      enabled: process.env.CARAPACE_SCREEN_ANALYZE_ENABLED === '1',
+      vlEnabled: process.env.CARAPACE_SCREEN_VL_ENABLED !== '0',
+      vlModel: process.env.CARAPACE_SCREEN_VL_MODEL?.trim() || (process.env.CARAPACE_VISION_BACKEND === 'ollama' ? 'minicpm-v:latest' : ''),
     },
   }
 }
 
 /**
- * 视觉识别配置：ORCA_VISION_BACKEND=ollama 走本地 Ollama（OLLAMA_HOST + OLLAMA_VL_MODEL，免 apiKey）；
+ * 视觉识别配置：CARAPACE_VISION_BACKEND=ollama 走本地 Ollama（OLLAMA_HOST + OLLAMA_VL_MODEL，免 apiKey）；
  * 默认 dashscope（阿里百炼，QWEN_API_*）。本地视觉模型需支持图片输入（如 qwen2.5vl，纯文本 qwen2.5 不行）。
  */
 function buildVisionConfig(): QwenConfig {
-  const backend = process.env.ORCA_VISION_BACKEND ?? 'dashscope'
+  const backend = process.env.CARAPACE_VISION_BACKEND ?? 'dashscope'
   if (backend === 'ollama') {
     const ollamaBase = (process.env.OLLAMA_HOST ?? 'http://localhost:11434').replace(/\/$/, '')
     return {
@@ -508,7 +583,7 @@ function buildVisionConfig(): QwenConfig {
 }
 
 /**
- * LLM 文本对话配置：ORCA_LLM_BACKEND=ollama 走本地 Ollama（OLLAMA_HOST + OLLAMA_LM_MODEL，免 apiKey）；
+ * LLM 文本对话配置：CARAPACE_LLM_BACKEND=ollama 走本地 Ollama（OLLAMA_HOST + OLLAMA_LM_MODEL，免 apiKey）；
  * 默认 dashscope（DeepSeek 云端，DEEPSEEK_API_KEY + DEEPSEEK_API_URL）。
  *
  * 设计约束：
@@ -520,10 +595,10 @@ function buildVisionConfig(): QwenConfig {
  * rawApiUrl 由 getConfig() 预解析（DEEPSEEK_API_URL 兼容完整端点形式），归一化为根地址后传入。
  */
 export function buildLlmConfig(rawApiUrl?: string): LlmConfig {
-  const temperature = Number(process.env.ORCA_TEMPERATURE ?? 0.3)
-  const maxTokens = Number(process.env.ORCA_MAX_TOKENS ?? 2000)
+  const temperature = Number(process.env.CARAPACE_TEMPERATURE ?? 0.3)
+  const maxTokens = Number(process.env.CARAPACE_MAX_TOKENS ?? 2000)
 
-  const backendRaw = process.env.ORCA_LLM_BACKEND ?? 'dashscope'
+  const backendRaw = process.env.CARAPACE_LLM_BACKEND ?? 'dashscope'
   const backend: LlmBackend = backendRaw === 'ollama' ? 'ollama' : 'dashscope'
 
   // 构造 dashscope fallback 配置（仅在 backend='ollama' 且 DEEPSEEK_API_KEY 非空时附加）

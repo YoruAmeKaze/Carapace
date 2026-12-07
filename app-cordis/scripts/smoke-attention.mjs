@@ -36,6 +36,7 @@
 import { AttentionEngine, createAttentionEngine, createAttentionDedup, createAttentionThrottle, createRuleRegistry, getDefaultRegistry, ruleRegistrySize } from '../dist/services/attention.js'
 import { createRuleConfigLoader } from '../dist/services/attention-config.js'
 import { createWorldStateService, getInitialState } from '../dist/services/worldState.js'
+import { trustQQEnvelope } from '../dist/services/channelIdentity.js'
 
 const results = []
 function check(name, cond, detail = '') {
@@ -102,9 +103,30 @@ function mkPcAppFocus(app) {
 // ────────────────────────────────────────────────────────────
 {
   const engine = createAttentionEngine()
-  check('R8.A0: ruleCount === 8（含用户消息与点餐 Action 结果规则）', engine.ruleCount() === 8)
-  // 注意：ruleRegistrySize 包含用户消息与点餐 Action 结果规则。
-  check('R8.A0b: ruleRegistrySize === 8', ruleRegistrySize() === 8)
+  const previousUser = process.env.CARAPACE_IM_QQ_USER_ID
+  const envelope = { direction: 'in', senderId: '12345', conversationId: '67890', messageId: '1', content: 'hello', metadata: { isGroup: true } }
+  const qqEvent = { id: 'qq-test', source: 'im.qq', type: 'im.message.received', data: { envelope }, timestamp: Date.now() }
+  const qqReason = () => engine.evaluate({ event: qqEvent, state: mkState() }).find(item => item.ruleId === 'qq-message')?.reason ?? ''
+  process.env.CARAPACE_IM_QQ_USER_ID = '12345'
+  check('QQ owner: untrusted sender is external', qqReason().includes('外部 QQ 消息'))
+  trustQQEnvelope(envelope)
+  check('QQ owner: trusted matching sender is owner', qqReason().includes('用户本人发来'))
+  process.env.CARAPACE_IM_QQ_USER_ID = '54321'
+  check('QQ owner: different sender is external', qqReason().includes('外部 QQ 消息'))
+  process.env.CARAPACE_IM_QQ_USER_ID = ''
+  check('QQ owner: unset configuration is external', qqReason().includes('外部 QQ 消息'))
+  process.env.CARAPACE_IM_QQ_USER_ID = 'invalid'
+  check('QQ owner: invalid configuration is external', qqReason().includes('外部 QQ 消息'))
+  if (previousUser === undefined) delete process.env.CARAPACE_IM_QQ_USER_ID
+  else process.env.CARAPACE_IM_QQ_USER_ID = previousUser
+  check('R8.A0: ruleCount === 10（含 QQ 与 WNL 观察规则）', engine.ruleCount() === 10)
+  // 注意：ruleRegistrySize 包含用户消息、QQ 消息与点餐 Action 结果规则。
+  check('R8.A0b: ruleRegistrySize === 10', ruleRegistrySize() === 10)
+  const glimpseEvent = { id: 'wnl-glimpse', source: 'windows-notification', type: 'im.notification.glimpsed', timestamp: Date.now(), priority: 0, data: { channelType: 'qq' } }
+  const glimpseItems = engine.evaluate({ event: glimpseEvent, state: mkState(), prevState: undefined })
+  const glimpseRule = glimpseItems.find(item => item.ruleId === 'im-notification-glimpsed')
+  check('R8.A0c: WNL glimpse rule is low/ignore', glimpseRule?.priority === 'low' && glimpseRule.action === 'ignore')
+  check('R8.A0d: WNL glimpse never hits QQ cognition rule', !glimpseItems.some(item => item.ruleId === 'qq-message'))
 
   // ── R8.A1: empty input ──
   const emptyItems = engine.evaluate({ event: null, state: mkState(), prevState: undefined })
@@ -559,11 +581,11 @@ function mkTestRule(id, trigger = true, action = 'remember_only') {
 
   // ── R11.5: 现有内置规则迁移后行为不变 ──
   const defaultReg = getDefaultRegistry()
-  check('R11.5.1: defaultRegistry.size() === 8（含用户消息与点餐 Action 结果规则）', defaultReg.size() === 8)
-  check('R11.5.2: ruleRegistrySize() === 8（向后兼容）', ruleRegistrySize() === 8)
+  check('R11.5.1: defaultRegistry.size() === 10（含 WNL glimpse）', defaultReg.size() === 10)
+  check('R11.5.2: ruleRegistrySize() === 10（向后兼容）', ruleRegistrySize() === 10)
   // 不传参 createAttentionEngine → 使用默认 Registry
   const engine5 = createAttentionEngine()
-  check('R11.5.3: 默认 engine.ruleCount() === 8', engine5.ruleCount() === 8)
+  check('R11.5.3: 默认 engine.ruleCount() === 10', engine5.ruleCount() === 10)
   // 验证 R8 关键场景仍触发
   const r8sleep = engine5.evaluate({ event: null, state: mkState({ status: 'sleeping' }), prevState: undefined })
   check('R11.5.4: sleeping-quiet 仍触发（向后兼容）',

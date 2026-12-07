@@ -1,4 +1,4 @@
-/** Read-only loader for Orca's fixed self profile. */
+/** Read-only loader for Carapace's fixed self profile. */
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'

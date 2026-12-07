@@ -1,10 +1,10 @@
 /**
- * Orca DeferredActionScheduler —— Cordis plugin（Phase 4.D + Phase 4.E 合并通知）
+ * Carapace DeferredActionScheduler —— Cordis plugin（Phase 4.D + Phase 4.E 合并通知）
  *
  * 职责（Phase 4.D + Phase 4.E）：
  * - 定期（30s）扫描 ctx.actionExecutor.deferredStore
  * - 根据 WorldState.user.status 判定 pending 是否 eligible
- * - eligible 时 consume pending + 按 chatId 分组 + 合并 → emit 'orca/decision' 重新送入 Decision pipeline
+ * - eligible 时 consume pending + 按 chatId 分组 + 合并 → 直接提交 ActionExecution
  * - 复用现有 ActionExecutor 链路（不直接调 ActionHandler）
  * - 闭包私有 disposed flag（dispose race 防护）
  *
@@ -21,7 +21,7 @@
  * - **不阻塞原始 Decision publisher**（ctx.on 是 listener；emit 是 sync 派发所有 listener）
  * - **不重新评估 Decision**（store 中只有 Decision，没有 AttentionItem；无法调 decideMany）
  * - **不修改 Decision / AttentionItem / WorldState**
- * - **不直接调 ActionHandler**（emit 'orca/decision' 走 ActionExecutor）
+ * - **不直接调 ActionHandler**（统一走 ActionExecutor）
  * - **不持久化**
  * - **不引入 ActionPlan / metadata schema**（合并文本塞 reason 字段）
  *
@@ -62,8 +62,8 @@
 
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
-import type { Decision } from '../types/decision.js'
+import type { CarapaceConfig } from '../config.js'
+import type { ActionExecution } from '../types/action.js'
 import type { WorldStateService } from '../services/worldState.js'
 import type { DeferredActionStore, DeferredActionEntry } from '../types/action.js'
 import type { EventBus } from '../services/eventBus.js'
@@ -125,8 +125,8 @@ export function groupPendingByChatId(
   const groups = new Map<string, DeferredActionEntry[]>()
   for (const entry of entries) {
     let groupKey: string
-    if (eventBus && entry.decision.eventId) {
-      const ev = eventBus.get(entry.decision.eventId) as
+    if (eventBus && entry.execution.eventId) {
+      const ev = eventBus.get(entry.execution.eventId) as
         | { source?: string; data?: Record<string, unknown> }
         | undefined
       const dataChatId = ev?.data?.chatId
@@ -158,7 +158,7 @@ function pickHighestPriority(group: DeferredActionEntry[]): string {
   let best: string = 'low'
   let bestWeight = -1
   for (const entry of group) {
-    const p = entry.decision.priority
+    const p = entry.execution.priority
     const w = (PRIORITY_WEIGHT as Record<string, number>)[p] ?? 0
     if (w > bestWeight) {
       bestWeight = w
@@ -180,7 +180,7 @@ function pickHighestPriority(group: DeferredActionEntry[]): string {
  *   还有 X 条未展示
  *
  * @param group 同一 chatId 的所有 pending entries
- * @returns reason 字符串（不含 [Orca] header；header 由 NotifyHandler 拼接）
+ * @returns reason 字符串（不含 [Carapace] header；header 由 NotifyHandler 拼接）
  */
 export function composeMergedReason(group: DeferredActionEntry[]): string {
   const total = group.length
@@ -191,7 +191,7 @@ export function composeMergedReason(group: DeferredActionEntry[]): string {
   lines.push(`你有 ${total} 条待处理信息`)
   lines.push('')
   for (const entry of shown) {
-    const d = entry.decision
+    const d = entry.execution
     const src = d.source ?? 'unknown'
     lines.push(`- [${src}] ${d.priority}: ${d.reason}`)
   }
@@ -221,21 +221,30 @@ export function composeMergedReason(group: DeferredActionEntry[]): string {
  * @param now Date.now()（注入便于测试；默认 Date.now()）
  * @returns 新的 notify Decision（不会被 scheduler 二次 defer；因为 action='notify'）
  */
-export function createMergedDecision(
+export function createMergedExecution(
   chatId: string,
   group: DeferredActionEntry[],
   now: number = Date.now(),
-): Decision {
+): ActionExecution {
   // 防御性：group 必须 >= 2（单条不应走 createMergedDecision；由 executeTick 控制）
   const first = group[0] as DeferredActionEntry
-  const firstDecision = first.decision
+  const firstDecision = first.execution
 
   return {
+    actionExecutionId: randomUUIDCompat(),
+    arguments: {},
+    conversationId: firstDecision.conversationId,
+    channelSessionId: firstDecision.channelSessionId,
+    taskId: firstDecision.taskId,
+    cognitionId: firstDecision.cognitionId,
+    requestId: firstDecision.requestId,
+    generation: firstDecision.generation,
+    sourceEventId: firstDecision.sourceEventId ?? firstDecision.eventId,
     decisionId: randomUUIDCompat(),
     attentionId: firstDecision.attentionId,
     ruleId: MERGED_DECISION_RULE_ID,
     action: 'notify',
-    priority: pickHighestPriority(group),
+    priority: pickHighestPriority(group) as ActionExecution['priority'],
     reason: composeMergedReason(group),
     eventId: firstDecision.eventId,
     source: firstDecision.source,
@@ -275,7 +284,7 @@ function randomUUIDCompat(): string {
 export function executeTick(
   store: DeferredActionStore,
   worldState: WorldBusLike,
-  emit: (decision: Decision) => void,
+  emit: (execution: ActionExecution) => void,
   isDisposed: () => boolean = () => false,
   eventBus?: { get(id: string): unknown },
 ): number {
@@ -322,13 +331,13 @@ export function executeTick(
     if (group.length === 1) {
       // 单条：保持 Phase 4.D 行为（defer → no_action 翻译）
       const entry = group[0] as DeferredActionEntry
-      const out: Decision = entry.decision.action === 'defer'
-        ? { ...entry.decision, action: 'no_action' }
-        : entry.decision
+      const out: ActionExecution = entry.execution.action === 'defer'
+        ? { ...entry.execution, action: 'no_action', actionExecutionId: randomUUID() }
+        : entry.execution
       emit(out)
     } else {
       // 多条：合并为单条 notify Decision
-      const merged = createMergedDecision(chatId, group)
+      const merged = createMergedExecution(chatId, group)
       // merged.action === 'notify'（不进入 defer handler；无循环风险）
       emit(merged)
     }
@@ -357,9 +366,9 @@ type WorldBusLike = Pick<WorldStateService, 'getState'>
  * - ctx.worldState.getState()（必需；缺失 → 跳过挂载）
  * - ctx.eventBus.get(id)（必需；缺失 → 跳过挂载）
  * - ctx.action-executor plugin 必须在 scheduler 之前挂载（保证 deferredStore 已 provide）
- * - ctx.orca-runtime plugin 必须在 scheduler 之前挂载（保证 eventBus 已 provide）
+ * - ctx.carapace-runtime plugin 必须在 scheduler 之前挂载（保证 eventBus 已 provide）
  */
-export function deferredScheduler(ctx: Context, _config: OrcaConfig) {
+export function deferredScheduler(ctx: Context, _config: CarapaceConfig) {
   // 1. 软获取 deferredStore（action-executor plugin 已挂载时存在；否则优雅降级）
   const store = ctx.get('actionExecutor') as
     | { deferredStore?: DeferredActionStore }
@@ -369,7 +378,7 @@ export function deferredScheduler(ctx: Context, _config: OrcaConfig) {
   // 2. 软获取 worldState（action-executor plugin 之前已挂载 worldStateUpdater 时存在）
   const worldState = ctx.get('worldState') as WorldStateService | undefined
 
-  // 3. 软获取 eventBus（orca-runtime plugin 已挂载时存在；Phase 4.E 需要 chatId 反查）
+  // 3. 软获取 eventBus（carapace-runtime plugin 已挂载时存在；Phase 4.E 需要 chatId 反查）
   const eventBus = ctx.get('eventBus') as EventBus | undefined
 
   if (!deferredStore) {
@@ -386,13 +395,13 @@ export function deferredScheduler(ctx: Context, _config: OrcaConfig) {
   }
   if (!eventBus) {
     ctx.logger.warn(
-      '[deferred-scheduler] ctx.eventBus 未找到；scheduler 跳过挂载（Orca Runtime 未启用？）',
+      '[deferred-scheduler] ctx.eventBus 未找到；scheduler 跳过挂载（Carapace Runtime 未启用？）',
     )
     return
   }
 
   ctx.logger.info(
-    '[deferred-scheduler] 已启动（tickMs=%d；Phase 4.D + Phase 4.E；chatId 合并；上限 %d 条/通知）',
+    '[deferred-scheduler] 已启动，tickMs=%d；Phase 4.D + Phase 4.E；chatId 合并；上限 %d 条/通知',
     DEFERRED_SCHEDULER_TICK_MS, MAX_MERGED_ITEMS,
   )
 
@@ -405,14 +414,15 @@ export function deferredScheduler(ctx: Context, _config: OrcaConfig) {
       deferredStore,
       worldState,
       (decision) => {
-        // try/catch 包裹（ctx.emit 在 Cordis 中不抛错；此处防御）
         try {
-          ctx.emit('orca/decision', decision)
+          const executor = ctx.get('actionExecutor') as { executeAction(input: import('../types/action.js').ActionExecution): Promise<import('../types/action.js').ActionResult> } | undefined
+          if (!executor) return
+          void executor.executeAction({ actionExecutionId: decision.decisionId, action: decision.action, arguments: (() => { try { const v = JSON.parse(decision.reason); return v && typeof v === 'object' ? v : {} } catch { return {} } })(), reason: decision.reason, conversationId: 'carapace-main', sourceEventId: decision.eventId, decisionId: decision.decisionId, attentionId: decision.attentionId, ruleId: decision.ruleId, priority: decision.priority, decidedAt: decision.decidedAt }).then((result) => ctx.emit('carapace/action-result', result))
         } catch (err) {
           const detail = err instanceof Error ? err.message : String(err)
           ctx.logger.warn(
-            '[deferred-scheduler] emit 异常（不应发生）decisionId=%s: %s',
-            decision.decisionId, detail,
+            '[deferred-scheduler] direct Action execution error action=%s: %s',
+            decision.action, detail,
           )
         }
       },
@@ -440,7 +450,7 @@ export function deferredScheduler(ctx: Context, _config: OrcaConfig) {
   // 6. dispose 钩子
   return () => {
     ctx.logger.info(
-      '[deferred-scheduler] 关闭（disposed=true + clearInterval；不调 store.clear）',
+      '[deferred-scheduler] 关闭，disposed=true + clearInterval；不调 store.clear',
     )
     disposed = true  // 必须在 clearInterval 之前置位（in-flight tick 才会短路）
     clearInterval(timer)

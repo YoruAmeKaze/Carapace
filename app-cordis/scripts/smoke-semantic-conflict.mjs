@@ -85,7 +85,7 @@ const BASE_CONFIG_ENABLED = {
 
 // ── C1: 不同 subject 同 type → semanticConflicts = []（feature off）──────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c1-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c1-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -108,7 +108,7 @@ const BASE_CONFIG_ENABLED = {
 
 // ── C2: 不同 subject 同 type（enabled）→ 无 conflict（不同 subject）───────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c2-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c2-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -130,7 +130,7 @@ const BASE_CONFIG_ENABLED = {
 
 // ── C3: 同 subject 不同 type → no conflict ──────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c3-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c3-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -152,7 +152,7 @@ const BASE_CONFIG_ENABLED = {
 
 // ── C4: disabled → summary 不包含 warning ───────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c4-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c4-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -174,7 +174,7 @@ const BASE_CONFIG_ENABLED = {
 
 // ── C5: single fact → no conflict ──────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c5-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c5-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -195,7 +195,7 @@ const BASE_CONFIG_ENABLED = {
 
 // ── C6: enabled + 无 facts → semanticConflicts = [] ─────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c6-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c6-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -270,7 +270,7 @@ const BASE_CONFIG_ENABLED = {
 
 // ── C8: 3 facts 同 subject+type → 1 conflict, 3 facts ──────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c8-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c8-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -299,7 +299,7 @@ const BASE_CONFIG_ENABLED = {
 // 因此只有 1 条 fact，无 L2 冲突，也无 semantic conflict。
 // 验证 enabled 时 summary 仍正常，不报错。
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c9-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c9-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,

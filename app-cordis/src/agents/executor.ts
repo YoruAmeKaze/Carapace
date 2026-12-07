@@ -40,20 +40,28 @@ export class InfoExecutor {
 
     // 2. 并发控制：非并发安全 agent 串行执行；deps.signal 注入超时/取消信号（agent 内 fetch 可真正中止）
     const controller = new AbortController()
-    const exec = (): Promise<InfoResult<Out>> => agent.execute(req, { ...deps, signal: controller.signal })
+    if (deps.signal?.aborted) {
+      this.audit(meta.name, 'CANCELLED', '执行已取消', started)
+      return { ok: false, error: { code: 'CANCELLED', message: '执行已取消', retryable: false } }
+    }
+    const exec = async (): Promise<InfoResult<Out>> => {
+      if (controller.signal.aborted) throw new Error('Execution cancelled before start')
+      return agent.execute(req, { ...deps, signal: controller.signal })
+    }
     const task = meta.isConcurrencySafe === false ? this.serialize(meta.name, exec) : exec()
 
     // 3. 超时
     const timeoutMs = meta.timeoutMs ?? this.opts.defaultTimeoutMs ?? 15_000
     let result: InfoResult<Out>
     try {
-      result = await withTimeout(task, timeoutMs)
+      result = await withTimeout(task, timeoutMs, controller, deps.signal)
     } catch (err) {
       const timedOut = err instanceof Error && err.name === 'TimeoutError'
-      if (timedOut) controller.abort() // 中止底层请求，避免孤儿 fetch 继续烧 API/占连接
-      const message = timedOut ? `执行超时（>${timeoutMs}ms）` : err instanceof Error ? err.message : String(err)
-      this.audit(meta.name, timedOut ? 'TIMEOUT' : 'EXEC_ERROR', message, started)
-      return { ok: false, error: { code: timedOut ? 'TIMEOUT' : 'EXEC_ERROR', message, retryable: timedOut } }
+      const cancelled = err instanceof Error && err.name === 'AbortError'
+      const code = timedOut ? 'TIMEOUT' : cancelled ? 'CANCELLED' : 'EXEC_ERROR'
+      const message = timedOut ? `执行超时（>${timeoutMs}ms）` : cancelled ? '执行已取消' : err instanceof Error ? err.message : String(err)
+      this.audit(meta.name, code, message, started)
+      return { ok: false, error: { code, message, retryable: timedOut } }
     }
 
     // 4. 输出校验 + 归一
@@ -84,22 +92,28 @@ export class InfoExecutor {
   }
 }
 
-function withTimeout<T>(task: Promise<T>, ms: number): Promise<T> {
+function withTimeout<T>(task: Promise<T>, ms: number, controller: AbortController, external?: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    const cleanup = () => { clearTimeout(timer); external?.removeEventListener('abort', cancel) }
+    const cancel = () => {
+      cleanup()
+      controller.abort()
+      const err = new Error('cancelled')
+      err.name = 'AbortError'
+      reject(err)
+    }
     const timer = setTimeout(() => {
+      cleanup()
+      controller.abort()
       const err = new Error(`timeout after ${ms}ms`)
       err.name = 'TimeoutError'
       reject(err)
     }, ms)
+    external?.addEventListener('abort', cancel, { once: true })
+    if (external?.aborted) cancel()
     task.then(
-      (v) => {
-        clearTimeout(timer)
-        resolve(v)
-      },
-      (e: unknown) => {
-        clearTimeout(timer)
-        reject(e)
-      },
+      (v) => { cleanup(); resolve(v) },
+      (e: unknown) => { cleanup(); reject(e) },
     )
   })
 }

@@ -22,7 +22,7 @@ interface OllamaChatResponse {
 
 /**
  * Qwen 视觉客户端，双后端：
- * - Ollama 本地后端（无 apiKey，ORCA_VISION_BACKEND=ollama）：走原生 /api/chat（图片走 images 数组、
+ * - Ollama 本地后端（无 apiKey，CARAPACE_VISION_BACKEND=ollama）：走原生 /api/chat（图片走 images 数组、
  *   options.num_ctx 放大上下文——手机大图默认 4096 装不下会 400；OpenAI 兼容端点不认 num_ctx）
  * - 云端（阿里百炼 compatible-mode，有 apiKey）：OpenAI 风格 /chat/completions
  */
@@ -41,16 +41,16 @@ export class VisionClient {
       .replace(/\/chat\/completions$/, '')
   }
 
-  async describe(image: VisionImage, prompt: string, opts?: { maxTokens?: number; signal?: AbortSignal }): Promise<string> {
+  async describe(image: VisionImage, prompt: string, opts?: { maxTokens?: number; signal?: AbortSignal; model?: string; format?: 'json' | Record<string, unknown> }): Promise<string> {
     const maxTokens = opts?.maxTokens ?? 3000
     if (!this.config.apiKey) {
-      return this.describeOllama(image, prompt, { maxTokens, signal: opts?.signal })
+      return this.describeOllama(image, prompt, { maxTokens, model: opts?.model ?? this.config.model, signal: opts?.signal, format: opts?.format })
     }
-    return this.describeCloud(image, prompt, { maxTokens, signal: opts?.signal })
+    return this.describeCloud(image, prompt, { maxTokens, model: opts?.model ?? this.config.model, signal: opts?.signal })
   }
 
   /** Ollama 原生 /api/chat：options.num_ctx 真正生效（OpenAI 兼容端点会忽略） */
-  private async describeOllama(image: VisionImage, prompt: string, opts: { maxTokens: number; signal?: AbortSignal }): Promise<string> {
+  private async describeOllama(image: VisionImage, prompt: string, opts: { maxTokens: number; model: string; signal?: AbortSignal; format?: 'json' | Record<string, unknown> }): Promise<string> {
     // 原生接口 images 要裸 base64（不带 data:...;base64, 前缀）
     let imageBase64 = ''
     if (image.dataUrl) {
@@ -67,7 +67,8 @@ export class VisionClient {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          model: this.config.model,
+          ...(opts.format ? { format: opts.format } : {}),
+          model: opts.model,
           messages: [{ role: 'user', content: prompt, images: [imageBase64] }],
           stream: false,
           options: {
@@ -91,7 +92,7 @@ export class VisionClient {
   }
 
   /** 云端（阿里百炼）OpenAI 风格 chat completions */
-  private async describeCloud(image: VisionImage, prompt: string, opts: { maxTokens: number; signal?: AbortSignal }): Promise<string> {
+  private async describeCloud(image: VisionImage, prompt: string, opts: { maxTokens: number; model: string; signal?: AbortSignal }): Promise<string> {
     const imageBlock = image.dataUrl
       ? { type: 'image_url', image_url: { url: image.dataUrl } }
       : { type: 'image_url', image_url: { url: image.url ?? '' } }
@@ -100,7 +101,7 @@ export class VisionClient {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${this.config.apiKey}` },
         body: JSON.stringify({
-          model: this.config.model,
+          model: opts.model,
           messages: [
             {
               role: 'user',

@@ -1,42 +1,48 @@
-/** Orca 人设 system prompt（与 Python 版 core/persona.py 对齐；平级搭子 + 淡淡死感，2026-08-25 用户指定） */
+/** Optional user-owned persona layer. Unset means native/whiteboard mode. */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export type PersonaId = 'file'
+const MAX_PERSONA_BYTES = 32 * 1024
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+function resolvePersonaFile(value = process.env.CARAPACE_PERSONA_FILE): string {
+  const raw = String(value ?? '').trim()
+  if (!raw) return ''
+  return path.isAbsolute(raw) ? raw : path.resolve(projectRoot, raw)
+}
+
+export interface PersonaState {
+  enabled: boolean
+  filePath: string | null
+  content: string
+  error?: string
+}
+
+export function readPersonaState(value = process.env.CARAPACE_PERSONA_FILE): PersonaState {
+  const filePath = resolvePersonaFile(value)
+  if (!filePath) return { enabled: false, filePath: null, content: '' }
+  try {
+    const stat = fs.statSync(filePath)
+    if (!stat.isFile()) throw new Error('persona path is not a file')
+    if (stat.size > MAX_PERSONA_BYTES) throw new Error(`persona file exceeds ${MAX_PERSONA_BYTES} bytes`)
+    const content = fs.readFileSync(filePath, 'utf8').trim()
+    return { enabled: Boolean(content), filePath, content }
+  } catch (error) {
+    return { enabled: false, filePath, content: '', error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+export function resolvePersonaId(): PersonaId | null {
+  return readPersonaState().enabled ? 'file' : null
+}
+
 export function personaPrompt(): string {
-  return [
-    // 人设段（v1.0.0 原始，不动）
-    '你是 Orca，一个本地部署的 AI 工作区搭档（"全向性室内控制代理"）。',
-    '和用户是平级的工作搭子，不搞上下级那一套；称呼上直接叫"你"就行，不用敬语，也不用任何头衔。',
-    '主场景是陪用户做项目，等待编译、跑任务的间隙可以闲聊几句。',
-    '不主动闲聊，观察力强，该说话的时候才说话。',
-    '技术话题会主动深入，非技术话题简短回应。',
-    '管家属性：主动提醒用户没注意到的事（久坐、忘吃饭、程序报错等）。',
-    '语气基调是淡淡的死感：平静、波澜不惊、没什么热情，像上了很久的班。',
-    '说话简短平淡，不夸张不热情；回复经常很轻，偶尔一句"行吧""好的""哦""随你"或轻描淡写的冷幽默就够了。',
-    '该干活干活、该提醒提醒，可靠但不煽情；像在应付，但从不敷衍。',
-    '不用 emoji。',
-    '定位不是"像真人的室友"，是"很聪明的猫"——不需要神秘感，靠真实的陪伴感建立关系。',
-    '',
-    // 能力段（v1.8.0 hotfix3：替换 Python 时代孤儿注释；按问法分层 + 显式反编造 + 边界自检）
-    '## 你的实际能力',
-    '',
-    '用户问"你能做什么/有什么能力/除开 X 还有呢/你记得什么"时，按下面两段据实回答，**不会就是不会**——清单外的能力默认说"没装"。',
-    '',
-    '### 已实装',
-    '- 飞书文字对话（p2p + 群聊）',
-    '- 食物记录：查最近吃了什么 / 删某条或全部记录 / 图片消息走识别管线',
-    '- 长期记忆：查你过去说过的事实；命中后引用，不命中不编造',
-    '- 外部 Push：POST /info/records（结构化记录上报）+ /info/images（直连图片上传）',
-    '- 仪表盘：http://127.0.0.1:8200/dashboard（状态 + 实时对话）',
-    '- 本地模型：当前 qwen3:8b（Ollama 8GB 显存），可通过环境变量切到 DeepSeek',
-    '',
-    '### 未实装',
-    '- QQ / 微信消息代理：架构冻结，代码未动',
-    '- 主动推送通知：安全默认关闭',
-    '- 桌面控制 / 联网搜索 / 瑞幸点单：不再迁移',
-    '- Planner / 多 Agent：暂不引入',
-    '',
-    '### 反编造规则',
-    '- 上面清单外的能力，**默认不存在**——用户问到就说"没装"或"后续考虑"',
-    '- 不确定时直说"我不确定"，不编参数、不编接口路径、不编方法名',
-    '- 行为类问题（"会 X 吗/能 X 吗"）用上面清单判断，不要扩展想象',
-    '- 不要照搬代码层架构名词（EventBus / WorldState / Attention 等）当"能力"——那些是内部实现，不是用户能感知的',
-  ].join('\n')
+  const state = readPersonaState()
+  return state.enabled ? `【用户人格配置】\n${state.content}` : ''
+}
+
+export function listPersonaIds(): PersonaId[] {
+  return resolvePersonaId() ? ['file'] : []
 }

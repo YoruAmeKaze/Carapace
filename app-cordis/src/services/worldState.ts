@@ -1,5 +1,5 @@
 /**
- * Orca World State Service —— Reducer 注册表 + 状态计算工具（Phase 2.A 最小骨架）
+ * Carapace World State Service —— Reducer 注册表 + 状态计算工具（Phase 2.A 最小骨架）
  *
  * 职责：
  * - StateReducer 类型（纯函数）
@@ -16,7 +16,7 @@
  * - 不暴露任何 setter（state 变更只能由 WorldStateUpdater 内部完成）
  */
 
-import type { OrcaEvent } from '../types/event.js'
+import type { CarapaceEvent } from '../types/event.js'
 import type {
   TimeContext,
   TimeOfDay,
@@ -37,7 +37,7 @@ import type {
  */
 export type StateReducer = (
   state: WorldState,
-  event: OrcaEvent
+  event: CarapaceEvent
 ) => Partial<WorldState> | null
 
 // ── Reducer 注册表 ──────────────────────────────────────────────────────
@@ -72,7 +72,7 @@ export function reducerRegistrySize(): number {
  * 故意**不**实现 away 自动判断——away 推导需要"30 分钟无事件"的窗口逻辑，
  * 属于 time tick（Phase 2.C），不在 Phase 2.A 范围。
  */
-function feishuMessageReducer(state: WorldState, event: OrcaEvent): Partial<WorldState> {
+function feishuMessageReducer(state: WorldState, event: CarapaceEvent): Partial<WorldState> {
   const user: UserState = {
     ...state.user,
     lastSeenAt: event.timestamp,
@@ -87,7 +87,7 @@ registerReducer('feishu', 'message', feishuMessageReducer)
 // ── Phase 2.D：内置 reducers（pc/calendar/phone adapter 触发） ────────────
 
 /** pc:app_focus → device.activeApp = event.data.app */
-function pcAppFocusReducer(state: WorldState, event: OrcaEvent): Partial<WorldState> {
+function pcAppFocusReducer(state: WorldState, event: CarapaceEvent): Partial<WorldState> {
   const app = typeof event.data.app === 'string' ? event.data.app : ''
   return {
     device: { ...state.device, activeApp: app },
@@ -96,7 +96,7 @@ function pcAppFocusReducer(state: WorldState, event: OrcaEvent): Partial<WorldSt
 registerReducer('pc', 'app_focus', pcAppFocusReducer)
 
 /** calendar:calendar_event → user.currentActivity = event.data.activity */
-function calendarEventReducer(state: WorldState, event: OrcaEvent): Partial<WorldState> {
+function calendarEventReducer(state: WorldState, event: CarapaceEvent): Partial<WorldState> {
   const activity = typeof event.data.activity === 'string' ? event.data.activity : 'meeting'
   return {
     user: { ...state.user, currentActivity: activity },
@@ -105,12 +105,25 @@ function calendarEventReducer(state: WorldState, event: OrcaEvent): Partial<Worl
 registerReducer('calendar', 'calendar_event', calendarEventReducer)
 
 /** phone:sleep → user.status = 'sleeping' */
-function phoneSleepReducer(state: WorldState, event: OrcaEvent): Partial<WorldState> {
+function phoneSleepReducer(state: WorldState, event: CarapaceEvent): Partial<WorldState> {
   return {
     user: { ...state.user, status: 'sleeping' },
   }
 }
 registerReducer('phone', 'sleep', phoneSleepReducer)
+
+/** WNL IM observations maintain unread state only; they never enter cognition. */
+function windowsNotificationPendingReducer(state: WorldState, event: CarapaceEvent): Partial<WorldState> | null {
+  const data = event.data as { channelType?: unknown; isIm?: unknown }
+  const channelType = typeof data.channelType === 'string' && data.channelType ? data.channelType : null
+  if (!channelType || (data.isIm !== true && event.type !== 'im.notification.glimpsed')) return null
+  const pending = event.type === 'im.notification.glimpsed'
+  const im = state.extensions.im ?? {}
+  const current = im.pending_messages && typeof im.pending_messages === 'object' ? im.pending_messages as Record<string, unknown> : {}
+  return { extensions: { ...state.extensions, im: { ...im, pending_messages: { ...current, [channelType]: pending } } } }
+}
+registerReducer('windows-notification', 'im.notification.glimpsed', windowsNotificationPendingReducer)
+registerReducer('windows-notification', 'notification.removed', windowsNotificationPendingReducer)
 
 // ── applyReducers ───────────────────────────────────────────────────────
 
@@ -125,7 +138,7 @@ registerReducer('phone', 'sleep', phoneSleepReducer)
  * 注意：reducer 自身负责不可变更新；applyReducers 只做"浅合并"。
  * 若多个 reducer 同时修改同一字段，**后者覆盖前者**（Map 迭代顺序）。
  */
-export function applyReducers(state: WorldState, event: OrcaEvent): WorldState {
+export function applyReducers(state: WorldState, event: CarapaceEvent): WorldState {
   let next: WorldState = state
   let anyMatched = false
   for (const [key, reducer] of reducerRegistry) {
@@ -143,7 +156,7 @@ export function applyReducers(state: WorldState, event: OrcaEvent): WorldState {
 
 /**
  * WorldState 初始默认值。**仅作为"在无任何事件输入时的合理猜测"**，不代表已被观测。
- * - user.status = 'awake'（假设 Orca 启动时用户在线）
+ * - user.status = 'awake'（假设 Carapace 启动时用户在线）
  * - user.doNotDisturb = false（初始不打扰）
  * - device.isLocked = false（假设电脑未锁屏）
  * - device.powerMode = 'plugged'（假设插电；PC adapter 接入后会覆盖）
@@ -253,7 +266,7 @@ export function deriveUserStatus(state: WorldState, now: number = Date.now()): U
  * - getState() 返回当前 WorldState 的深拷贝快照（只读，外部 mutation 不污染内部）
  * - getPrevState() 返回**最近一次 applyUpdate 之前的** WorldState 深拷贝快照（消费一次后清空）
  *   - 用于 Attention Engine 在 event 触发时判断"事件发生前的状态"
- *   - state-only 触发（如 orca/state_changed 监听器调用）→ 应传 null
+ *   - state-only 触发（如 carapace/state_changed 监听器调用）→ 应传 null
  * - applyUpdate() 由 WorldStateUpdater 调用：内部 capture prev + 应用 updater 函数
  *   - updater 接收旧 state，返回新 state（必须返回新引用，不可 mutate）
  *   - 两次 applyUpdate 之间，prev 会被覆盖（最近一次为准）

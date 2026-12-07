@@ -21,7 +21,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../../config.js'
+import type { CarapaceConfig } from '../../config.js'
 import type { EventBus } from '../../services/eventBus.js'
 import type { RuntimeAdapter } from '../../types/runtime-adapter.js'
 
@@ -87,7 +87,7 @@ export function createPcAdapter(
         clearInterval(timer)
         timer = null
       }
-      logger.info('[pc-adapter] 已关闭（clearInterval）')
+      logger.info('[pc-adapter] 已关闭，clearInterval')
     },
   }
 }
@@ -97,12 +97,12 @@ export function createPcAdapter(
  *
  * Phase 7.1A 重构：
  * - 返回 RuntimeAdapter 统一接口
- * - 适配现有 OrcaConfig 配置
+ * - 适配现有 CarapaceConfig 配置
  */
-export function pcAdapter(ctx: Context, config: OrcaConfig): RuntimeAdapter {
+export function pcAdapter(ctx: Context, config: CarapaceConfig): RuntimeAdapter {
   const bus = ctx.eventBus
   if (!bus) {
-    ctx.logger.warn('[pc-adapter] eventBus 未注入，跳过（Orca Runtime 未启用？）')
+    ctx.logger.warn('[pc-adapter] eventBus 未注入，跳过（Carapace Runtime 未启用？）')
     return {
       start() {},
       stop() {},
@@ -112,7 +112,7 @@ export function pcAdapter(ctx: Context, config: OrcaConfig): RuntimeAdapter {
   const refreshMs = config.runtime.pc?.refreshMs ?? 60_000
 
   ctx.logger.info(
-    '[pc-adapter] 已启动（mock 模式，refreshMs=%d，候选=%s）',
+    '[pc-adapter] 已启动，mock 模式，refreshMs=%d，候选=%s',
     refreshMs,
     MOCK_PC_APPS.join('/'),
   )

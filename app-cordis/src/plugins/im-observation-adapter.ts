@@ -11,19 +11,19 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { IMObservationConfig } from '../types/communication.js'
 import { createIMObservationAdapter } from '../services/im-observation-adapter.js'
-import type { OrcaEvent } from '../types/event.js'
+import type { CarapaceEvent } from '../types/event.js'
 
 /**
  * IM Observation Adapter Cordis Plugin
  *
  * @param ctx Cordis Context
- * @param config OrcaConfig
+ * @param config CarapaceConfig
  * @returns dispose 函数
  */
-export function imObservationAdapter(ctx: Context, config: OrcaConfig): () => void {
+export function imObservationAdapter(ctx: Context, config: CarapaceConfig): () => void {
   const obsConfig: IMObservationConfig = {
     enabled: config.runtime.imObservation?.enabled ?? false,
     burstWindowMs: config.runtime.imObservation?.burstWindowMs ?? 60 * 60 * 1000,
@@ -32,12 +32,12 @@ export function imObservationAdapter(ctx: Context, config: OrcaConfig): () => vo
   }
 
   if (!obsConfig.enabled) {
-    ctx.logger?.info('[im-observation] 未启用（ORCA_IM_OBSERVATION_ENABLED=0 或未配置）')
+    ctx.logger?.info('[im-observation] 未启用，CARAPACE_IM_OBSERVATION_ENABLED=0 或未配置')
     return () => {}
   }
 
   ctx.logger?.info(
-    '[im-observation] Phase 1.5A 已启用（burstWindowMs=%d, burstMinCount=%d）',
+    '[im-observation] Phase 1.5A 已启用，burstWindowMs=%d, burstMinCount=%d',
     obsConfig.burstWindowMs,
     obsConfig.burstMinCount,
   )
@@ -59,8 +59,8 @@ export function imObservationAdapter(ctx: Context, config: OrcaConfig): () => vo
   )
 
   // 订阅 EventBus，筛选 im.* 事件
-  const unsubscribe = ctx.on('orca/event', (event: unknown) => {
-    const e = event as OrcaEvent
+  const unsubscribe = ctx.on('carapace/event', (event: unknown) => {
+    const e = event as CarapaceEvent
     if (!e.source?.startsWith('im.') || (e.type !== 'im.message.received' && e.type !== 'im.message.sent')) {
       return
     }

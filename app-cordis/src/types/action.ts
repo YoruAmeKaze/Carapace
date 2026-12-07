@@ -1,5 +1,5 @@
 /**
- * Orca Action Executor —— 执行层类型（Phase 4.B）
+ * Carapace Action Executor —— 执行层类型（Phase 4.B）
  *
  * 设计动机：
  * - Decision 已决定"应该采取什么策略"（Phase 4.A 纯翻译）
@@ -8,26 +8,66 @@
  *
  * 四层职责分离（最终）：
  * - AttentionEngine：判断事件是否值得关注（**是什么**）
- * - DecisionEngine： 把 AttentionItem 翻译为 Decision（**怎么做**）
+ * - CognitionCore：选择一个 ActionExecution（**怎么做**）
  * - ActionExecutor： 找到对应 ActionHandler 执行（**真做**）
  * - ActionHandler：   单个 action 的具体实现（**怎么真做**）
  *
  * 与 Decision 的关系：
- * - Decision.action 是"已经决定要做什么"的行动方向（5 个枚举）
+ * - ActionExecution.action 是已经确定的全局 Action 名称
  * - ActionHandler 是该方向的"具体实现"
  * - Executor 维护 ActionHandlerRegistry，按 action 查找 handler
  *
  * 关系图：
  * ```
- *   Attention → Decision → ActionExecutor → ActionHandler → 副作用
+ *   Cognition → ActionExecution → ActionExecutor → ActionHandler → 副作用
  *                                              ↓
  *                                          ActionResult
  *                                              ↓
- *                                          emit('orca/action-result')
+ *                                          emit('carapace/action-result')
  * ```
  */
 
-import type { Decision, DecisionAction } from './decision.js'
+import type { ChannelIdentity } from '../services/channelIdentity.js'
+import type { ReminderStore } from '../services/reminderStore.js'
+
+/** Globally registered action name. */
+export type ActionName = string
+
+/** Canonical execution context created once at the ActionExecutor boundary. */
+export interface ActionExecution {
+  intentionIds?: string[]
+  actionExecutionId: string
+  action: ActionName
+  arguments: Record<string, unknown>
+  reason: string
+  conversationId: string
+  channelSessionId?: string
+  taskId?: string
+  cognitionId?: string
+  requestId?: string
+  generation?: number
+  sourceEventId?: string
+  eventId?: string
+  source?: string
+  decisionId: string
+  attentionId: string
+  ruleId: string
+  priority: import('./attention.js').AttentionPriority
+  plan?: ActionPlan
+  decidedAt: number
+}
+
+/** Action 的执行细节。Decision 只描述动作方向，plan 描述如何安全落地。 */
+export interface ActionPlan {
+  /** 传给已注册 capability 或通知模板的数据 */
+  payload?: unknown
+  /** 通知通道；未指定时由事件 source 推导 */
+  channel?: 'feishu' | 'bark' | 'email'
+  /** 通道目标，例如 chatId、Bark endpoint 或邮件地址 */
+  target?: string
+  /** 0 静默，1 普通，2 紧急；2 需要显式开启 */
+  urgency?: 0 | 1 | 2
+}
 
 /**
  * ActionHandler —— 单个 action 的具体实现
@@ -39,9 +79,18 @@ import type { Decision, DecisionAction } from './decision.js'
  */
 export interface ActionHandler {
   /** 该 handler 处理的 action（一个 handler 一个 action） */
-  action: DecisionAction
+  action: ActionName
+  /** Runtime-enforced approval; never inferred from model output. */
+  requiresConfirmation?: boolean
+  prepareConfirmation?(input: ActionExecution, identity: Readonly<import('../services/channelIdentity.js').ChannelIdentity>): Promise<{
+    summary: string
+    expiresAt: number
+    execute(): Promise<ActionResult>
+  }>
   /** 可选的模型可见说明；未声明的内部 handler 不会作为可调用能力暴露给模型。 */
   llmDescription?: string
+  /** JSON Schema used to expose this handler through native LLM tool calling. */
+  parameters?: Record<string, unknown>
   /**
    * 执行该 action。
    *
@@ -51,7 +100,7 @@ export interface ActionHandler {
    * - **不修改 AttentionItem / WorldState**
    * - **不调用 LLM 重新判断是否执行**
    */
-  execute(decision: Decision): Promise<ActionResult>
+  execute(input: ActionExecution): Promise<ActionResult>
   /**
    * handler 名称（debug / 日志用；不参与逻辑）。
    * 同 action 可注册多个 handler，但只有最后一个生效（Last-Write-Wins；Registry 维护）。
@@ -75,10 +124,18 @@ export interface ActionHandler {
  * - 不返回部分成功（避免下游误判）
  */
 export interface ActionResult {
+  intentionIds?: string[]
+  conversationId?: string
+  channelSessionId?: string
+  taskId?: string
+  cognitionId?: string
+  actionExecutionId?: string
+  requestId?: string
+  generation?: number
   /** 是否执行成功 */
   success: boolean
   /** 该 result 归属的 action（透传 Decision.action） */
-  action: DecisionAction
+  action: ActionName
   /** 关联 Decision.decisionId（back-trace 锚点） */
   decisionId: string
   /** 错误描述（仅 success=false 时存在） */
@@ -111,7 +168,7 @@ export interface ActionResult {
  * - register(handler) —— 注册或覆盖（Last-Write-Wins）
  * - unregister(action) —— 注销
  * - get(action)        —— 查找
- * - list()             —— 列出所有已注册（debug 用）
+ * - list()             —— 列出所有已注册，debug 用
  *
  * 严格无副作用（除 register/unregister 本身）：
  * - 不执行 handler
@@ -127,11 +184,11 @@ export interface ActionHandlerRegistry {
   /**
    * 注销 action 对应 handler。action 不存在不报错。
    */
-  unregister(action: DecisionAction): void
+  unregister(action: ActionName): void
   /**
    * 获取 action 对应 handler。返回 undefined 表示未注册。
    */
-  get(action: DecisionAction): ActionHandler | undefined
+  get(action: ActionName): ActionHandler | undefined
   /**
    * 列出所有已注册 handler（按 action）。debug 用。
    */
@@ -162,7 +219,7 @@ export interface DeferredActionEntry {
   /** 唯一 pending ID（debug / 关联用） */
   pendingId: string
   /** 触发该 entry 的 Decision */
-  decision: Decision
+  execution: ActionExecution
   /** 入队时间戳 */
   queuedAt: number
 }
@@ -190,7 +247,7 @@ export interface DeferredActionEntry {
  */
 export interface DeferredActionStore {
   /** 入队（返回生成的 pendingId） */
-  enqueue(decision: Decision): string
+  enqueue(execution: ActionExecution): string
   /** 按 pendingId 查询 */
   get(pendingId: string): DeferredActionEntry | undefined
   /** 列出所有 pending（按 queuedAt 正序） */
@@ -215,8 +272,8 @@ export interface DeferredActionStore {
  * ActionExecutor —— Phase 4.B 执行层服务
  *
  * 职责：
- * - execute(decision: Decision) → Promise<ActionResult>
- * - 内部按 decision.action 查找 ActionHandler 并调用 handler.execute()
+ * - executeAction(input: ActionExecution) → Promise<ActionResult>
+ * - 内部按 input.action 查找 ActionHandler 并调用 handler.execute()
  * - 捕获 handler 异常 → 转换为 success=false ActionResult（不向 caller 抛）
  * - 未知 action 或未注册 handler → 返回 success=false + 明确 error
  *
@@ -234,11 +291,7 @@ export interface DeferredActionStore {
  * - 不 LLM 增强
  */
 export interface ActionExecutorService {
-  /**
-   * 执行单个 Decision。
-   * 总是返回 ActionResult（即便 handler 未注册 / handler 抛异常）。
-   */
-  execute(decision: Decision): Promise<ActionResult>
+  executeAction(input: ActionExecution): Promise<ActionResult>
   /**
    * 暴露 registry（便于外部挂载额外 handler；fire-and-forget 不阻塞主调用）。
    */

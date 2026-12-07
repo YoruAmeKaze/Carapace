@@ -1,0 +1,23 @@
+body[data-theme="underwater"] {
+  --bg: #0b0f1a;
+  --text: #e8eeff;
+  --muted: #8899bb;
+  --dim: #3d4f6a;
+  --accent: #7dd3fc;
+  --cyan: #22d3ee;
+  --green: #4ade80;
+  --amber: #f59e0b;
+}
+
+body[data-theme="underwater"] .t-cyan > b { color: #22d3ee; filter: drop-shadow(0 0 8px #22d3ee) drop-shadow(0 0 22px rgba(34,211,238,.45)); }
+body[data-theme="underwater"] .t-blue > b { color: #7dd3fc; filter: drop-shadow(0 0 8px #7dd3fc) drop-shadow(0 0 22px rgba(125,211,252,.45)); }
+body[data-theme="underwater"] .t-pink > b { color: #f472b6; filter: drop-shadow(0 0 8px #f472b6) drop-shadow(0 0 22px rgba(244,114,182,.35)); }
+body[data-theme="underwater"] .t-white > b { color: rgba(230,240,255,.7); text-shadow: 0 0 12px rgba(255,255,255,.9), 0 0 34px rgba(125,211,252,.55); }
+body[data-theme="underwater"] .ambient::before {
+  background: conic-gradient(from 200deg at 55% 40%, transparent 0deg, rgba(125,211,252,.035) 55deg, rgba(99,179,237,.06) 90deg, rgba(167,139,250,.04) 130deg, transparent 170deg);
+}
+
+body[data-theme="underwater"] .dashboard-auth-bar { border-top-color: rgba(125,211,252,.12); }
+body[data-theme="underwater"] .dashboard-auth-bar input { border-color: rgba(125,211,252,.22); background: rgba(5,10,20,.5); }
+body[data-theme="underwater"] .dashboard-auth-bar button { border-color: rgba(125,211,252,.32); background: rgba(125,211,252,.1); }
+body[data-theme="underwater"] .dashboard-auth-bar button:hover { border-color: rgba(125,211,252,.55); background: rgba(125,211,252,.18); }
