@@ -1,5 +1,5 @@
 /**
- * Orca IM Bridge —— 通信观察信号类型（IM-1.5A Phase）
+ * Carapace IM Bridge —— 通信观察信号类型（IM-1.5A Phase）
  *
  * 设计原则：
  * - 只含行为信号，不含消息内容
@@ -25,7 +25,7 @@ import type { MessageEnvelope } from './im.js'
  *
  * 三种 signalType：
  * - message.received：收到一条 IM 消息
- * - message.sent：Orca 发出一条 IM 消息
+ * - message.sent：Carapace 发出一条 IM 消息
  * - burst.detected：检测到消息突发（同一 sender 在窗口内发 ≥3 条）
  */
 export type CommunicationSignalType = 'message.received' | 'message.sent' | 'burst.detected'

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createIntentionStore } from '../dist/services/intentionStore.js'
 
-const dir = await mkdtemp(join(tmpdir(), 'orca-intention-'))
+const dir = await mkdtemp(join(tmpdir(), 'carapace-intention-'))
 try {
   const options = { dataDir: dir, ttlMs: 5000, compactThreshold: 100 }
   const store = createIntentionStore(options)

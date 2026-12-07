@@ -22,7 +22,7 @@ interface OllamaChatResponse {
 
 /**
  * Qwen 视觉客户端，双后端：
- * - Ollama 本地后端（无 apiKey，ORCA_VISION_BACKEND=ollama）：走原生 /api/chat（图片走 images 数组、
+ * - Ollama 本地后端（无 apiKey，CARAPACE_VISION_BACKEND=ollama）：走原生 /api/chat（图片走 images 数组、
  *   options.num_ctx 放大上下文——手机大图默认 4096 装不下会 400；OpenAI 兼容端点不认 num_ctx）
  * - 云端（阿里百炼 compatible-mode，有 apiKey）：OpenAI 风格 /chat/completions
  */

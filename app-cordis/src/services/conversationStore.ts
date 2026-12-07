@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, readFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { ConversationMessage, ConversationQuery, ConversationStore } from '../types/orca-domain.js'
+import type { ConversationMessage, ConversationQuery, ConversationStore } from '../types/carapace-domain.js'
 
 /** Canonical recent conversation store. EventBus is deliberately not used as history. */
 export function createConversationStore(maxMessages = 2000, filePath?: string): ConversationStore {

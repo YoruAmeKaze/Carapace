@@ -90,7 +90,7 @@ function mkConfig(dir) {
 
 // ── M1: create → query ────────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-m1-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-m1-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const fact = mkFact({ subject: 'coffee', value: '我喜欢咖啡', type: 'preference' })
@@ -115,7 +115,7 @@ function mkConfig(dir) {
 
 // ── M2: update（upsert 同 type:subject）──────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-m2-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-m2-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const f1 = mkFact({ id: 'f_update_test', subject: 'coffee', value: 'old value', confidence: 0.5 })
@@ -142,7 +142,7 @@ function mkConfig(dir) {
 
 // ── M3: supersede ─────────────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-m3-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-m3-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const oldFact = mkFact({ id: 'f_supersede_old', subject: 'girlfriend.coffee', value: '她喜欢咖啡', confidence: 0.9 })
@@ -167,7 +167,7 @@ function mkConfig(dir) {
 
 // ── M4: merge ────────────────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-m4-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-m4-'))
   const store = createMemoryStore(mkConfig(dir))
 
   // merge 用于合并"实质重复"的事实，identity = (type, subject)
@@ -198,7 +198,7 @@ function mkConfig(dir) {
 
 // ── M5: compress ─────────────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-m5-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-m5-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const fact = mkFact({
@@ -227,7 +227,7 @@ function mkConfig(dir) {
 
 // ── M6: forget + ForgetMarker 原子创建 ─────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-m6-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-m6-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const fact = mkFact({ id: 'f_forget_test', subject: 'secret', value: 'very secret', type: 'preference' })
@@ -250,7 +250,7 @@ function mkConfig(dir) {
 
 // ── M7: forget 后 query 不返回 fact ────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-m7-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-m7-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const fact = mkFact({ id: 'f_forget_query', subject: 'to_be_forgotten', value: 'test' })
@@ -272,7 +272,7 @@ function mkConfig(dir) {
 
 // ── M8: ForgetMarker persistence（restart 后仍能 suppress）───────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-m8-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-m8-'))
   const salt = 'restart-test-salt-abc123'
 
   // 创建 store 并 forget
@@ -309,7 +309,7 @@ function mkConfig(dir) {
 
 // ── M9: AuditEvent 不含 prevValue/newValue（v1.1）────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-m9-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-m9-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const fact = mkFact({ id: 'f_audit_no_prev', subject: 'audit_test', value: 'init' })
@@ -339,7 +339,7 @@ function mkConfig(dir) {
 
 // ── M10: JSONL reload 后 in-memory index 与磁盘状态一致 ───────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-m10-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-m10-'))
 
   // 创建并写入数据
   {
@@ -383,7 +383,7 @@ function mkConfig(dir) {
 
 // ── M11: Candidate promote / reject / expire ──────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-m11-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-m11-'))
   const store = createMemoryStore(mkConfig(dir))
 
   const cand = mkCandidate({ id: 'c_test', subject: 'new_fact', value: 'discovered', confidence: 0.85 })
@@ -418,7 +418,7 @@ function mkConfig(dir) {
 
 // ── M12: forgetByQuery ───────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-m12-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-m12-'))
   const store = createMemoryStore(mkConfig(dir))
 
   // 用不同 type 创建 3 个独立 identity 的 fact，可被 forgetByQuery 批量删除

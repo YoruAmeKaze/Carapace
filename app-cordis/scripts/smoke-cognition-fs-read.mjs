@@ -6,12 +6,12 @@
  *  CognitionCore
  *    → CognitionActionIntent { action: 'filesystem.read', reason: JSON }
  *    → cognition-output-plugin（cognitionIntentToDecision）
- *    → emit 'orca/decision'
+ *    → emit 'carapace/decision'
  *    → ActionExecutor.execute(decision)
  *    → filesystem.read ActionHandler
  *    → fs.readFile
  *    → ActionResult { success, metadata: { content, path, encoding, size } }
- *    → emit 'orca/action-result'
+ *    → emit 'carapace/action-result'
  *    → EventBus
  *
  * 覆盖：
@@ -74,7 +74,7 @@ function mkRequest(id = 'req_cf_001', trigger = 'test trigger') {
 }
 
 // ── 准备测试目录 ──────────────────────────────────────────────────────
-const tmpRoot = join(tmpdir(), `orca-cf-e2e-${Date.now()}`)
+const tmpRoot = join(tmpdir(), `carapace-cf-e2e-${Date.now()}`)
 const allowedRoot = join(tmpRoot, 'data')
 mkdirSync(allowedRoot, { recursive: true })
 writeFileSync(join(allowedRoot, 'test.txt'), 'Hello from filesystem.read!', 'utf8')
@@ -112,12 +112,12 @@ const mkConfig = (fsReadEnabled = true) => ({
   ctx.provide('feishu', { sendToChat: () => Promise.resolve() })
 
   const cognitionOutputs = []
-  const orcaDecisions = []
-  const orcaActionResults = []
+  const carapaceDecisions = []
+  const carapaceActionResults = []
 
-  ctx.on('orca/cognition-output', (o) => { cognitionOutputs.push(o) })
-  ctx.on('orca/decision', (d) => { orcaDecisions.push(d) })
-  ctx.on('orca/action-result', (r) => { orcaActionResults.push(r) })
+  ctx.on('carapace/cognition-output', (o) => { cognitionOutputs.push(o) })
+  ctx.on('carapace/decision', (d) => { carapaceDecisions.push(d) })
+  ctx.on('carapace/action-result', (r) => { carapaceActionResults.push(r) })
 
   // 挂载 plugins（必须 await，确保 fiber callback 执行完 + ctx.on 注册完）
   await ctx.plugin(cognitionOutputPlugin, mkConfig())
@@ -126,10 +126,10 @@ const mkConfig = (fsReadEnabled = true) => ({
   // 挂载 CognitionCore（不使用 ctx.plugin，直接创建 service）
   const scheduler = createCognitiveScheduler(ctx)
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', (request) => { core.onCognitionRequest(request) })
+  ctx.on('carapace/cognition-request', (request) => { core.onCognitionRequest(request) })
 
   // 触发 CognitiveRequest
-  ctx.emit('orca/cognition-request', mkRequest('req_cf_success', 'read test.txt'))
+  ctx.emit('carapace/cognition-request', mkRequest('req_cf_success', 'read test.txt'))
 
   // 等待完整链路
   await new Promise((r) => setTimeout(r, 200))
@@ -146,37 +146,37 @@ const mkConfig = (fsReadEnabled = true) => ({
 
   // CF2: ActionExecution 由 CognitionOutput 直接提交，不再经过 Decision 事件。
   const actionIntent = cognitionOutputs[0]?.actionIntent
-  check('CF2.1: 不产生 legacy orca/decision 事件', orcaDecisions.length === 0)
+  check('CF2.1: 不产生 legacy carapace/decision 事件', carapaceDecisions.length === 0)
   check('CF2.2: ActionExecution.action === "filesystem.read"', actionIntent?.action === 'filesystem.read')
   check('CF2.3: ActionExecution 参数包含 JSON path', actionIntent?.reason?.includes('"path"'))
   check('CF2.4: ActionExecution 参数包含 test.txt', actionIntent?.reason?.includes('test.txt'))
 
   // CF3 & CF4: ActionExecutor dispatch + handler 正确读取
-  check('CF3.1: orca/action-result 事件已发出', orcaActionResults.length >= 1)
-  if (orcaActionResults[0]) {
-    check('CF3.2: ActionResult.success === true', orcaActionResults[0].success === true)
+  check('CF3.1: carapace/action-result 事件已发出', carapaceActionResults.length >= 1)
+  if (carapaceActionResults[0]) {
+    check('CF3.2: ActionResult.success === true', carapaceActionResults[0].success === true)
     check('CF3.3: ActionResult.action === "filesystem.read"',
-      orcaActionResults[0].action === 'filesystem.read')
+      carapaceActionResults[0].action === 'filesystem.read')
   }
 
   // CF5: ActionResult metadata 完整
-  if (orcaActionResults[0]) {
+  if (carapaceActionResults[0]) {
     check('CF5.1: metadata.content === "Hello from filesystem.read!"',
-      orcaActionResults[0].metadata?.content === 'Hello from filesystem.read!')
+      carapaceActionResults[0].metadata?.content === 'Hello from filesystem.read!')
     check('CF5.2: metadata.path 包含 test.txt',
-      typeof orcaActionResults[0].metadata?.path === 'string' &&
-      orcaActionResults[0].metadata.path.includes('test.txt'))
+      typeof carapaceActionResults[0].metadata?.path === 'string' &&
+      carapaceActionResults[0].metadata.path.includes('test.txt'))
     check('CF5.3: metadata.encoding === "utf-8"',
-      orcaActionResults[0].metadata?.encoding === 'utf-8')
+      carapaceActionResults[0].metadata?.encoding === 'utf-8')
     check('CF5.4: metadata.size > 0',
-      typeof orcaActionResults[0].metadata?.size === 'number' &&
-      orcaActionResults[0].metadata.size > 0)
+      typeof carapaceActionResults[0].metadata?.size === 'number' &&
+      carapaceActionResults[0].metadata.size > 0)
   }
 
   // CF6: 事件链顺序
   check('CF6.1: cognition-output 先于 action-result',
-    cognitionOutputs.length >= 1 && orcaActionResults.length >= 1)
-  check('CF6.2: legacy decision 链路未参与', orcaDecisions.length === 0)
+    cognitionOutputs.length >= 1 && carapaceActionResults.length >= 1)
+  check('CF6.2: legacy decision 链路未参与', carapaceDecisions.length === 0)
 }
 
 // ── CF7: 文件不存在 → success=false ───────────────────────────────────
@@ -194,28 +194,28 @@ const mkConfig = (fsReadEnabled = true) => ({
   ctx.provide('worldState', ws)
   ctx.provide('feishu', { sendToChat: () => Promise.resolve() })
 
-  const orcaActionResults = []
-  ctx.on('orca/action-result', (r) => { orcaActionResults.push(r) })
+  const carapaceActionResults = []
+  ctx.on('carapace/action-result', (r) => { carapaceActionResults.push(r) })
 
   await ctx.plugin(cognitionOutputPlugin, mkConfig())
   await ctx.plugin(actionExecutor, mkConfig())
 
   const scheduler = createCognitiveScheduler(ctx)
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', (request) => { core.onCognitionRequest(request) })
+  ctx.on('carapace/cognition-request', (request) => { core.onCognitionRequest(request) })
 
-  ctx.emit('orca/cognition-request', mkRequest('req_cf_notfound', 'read nonexistent'))
+  ctx.emit('carapace/cognition-request', mkRequest('req_cf_notfound', 'read nonexistent'))
 
   await new Promise((r) => setTimeout(r, 200))
 
   check('CF7.1: 不存在文件 → success=false',
-    orcaActionResults.length >= 1 && orcaActionResults[0].success === false)
+    carapaceActionResults.length >= 1 && carapaceActionResults[0].success === false)
   check('CF7.2: error 包含 ENOENT',
-    orcaActionResults.length >= 1 &&
-    typeof orcaActionResults[0].error === 'string' &&
-    /ENOENT|no such file/i.test(orcaActionResults[0].error))
+    carapaceActionResults.length >= 1 &&
+    typeof carapaceActionResults[0].error === 'string' &&
+    /ENOENT|no such file/i.test(carapaceActionResults[0].error))
   check('CF7.3: action === "filesystem.read"',
-    orcaActionResults.length >= 1 && orcaActionResults[0].action === 'filesystem.read')
+    carapaceActionResults.length >= 1 && carapaceActionResults[0].action === 'filesystem.read')
 }
 
 // ── CF8: dryRun:true 时 filesystem.read 仍执行（dryRun 不影响此 handler） ─
@@ -233,8 +233,8 @@ const mkConfig = (fsReadEnabled = true) => ({
   ctx.provide('worldState', ws)
   ctx.provide('feishu', { sendToChat: () => Promise.resolve() })
 
-  const orcaActionResults = []
-  ctx.on('orca/action-result', (r) => { orcaActionResults.push(r) })
+  const carapaceActionResults = []
+  ctx.on('carapace/action-result', (r) => { carapaceActionResults.push(r) })
 
   // dryRun=true 传给 cognition-output-plugin 和 actionExecutor
   await ctx.plugin(cognitionOutputPlugin, { ...mkConfig(), dryRun: true })
@@ -242,17 +242,17 @@ const mkConfig = (fsReadEnabled = true) => ({
 
   const scheduler = createCognitiveScheduler(ctx)
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', (request) => { core.onCognitionRequest(request) })
+  ctx.on('carapace/cognition-request', (request) => { core.onCognitionRequest(request) })
 
-  ctx.emit('orca/cognition-request', mkRequest('req_cf_dryrun', 'dryRun test'))
+  ctx.emit('carapace/cognition-request', mkRequest('req_cf_dryrun', 'dryRun test'))
 
   await new Promise((r) => setTimeout(r, 200))
 
   // filesystem.read 不受 dryRun 影响（dryRun 是 notify/feishu 的概念）
   check('CF8.1: dryRun=true 时 filesystem.read 仍执行成功',
-    orcaActionResults.length >= 1 && orcaActionResults[0].success === true)
+    carapaceActionResults.length >= 1 && carapaceActionResults[0].success === true)
   check('CF8.2: content 正确返回',
-    orcaActionResults[0]?.metadata?.content === 'Hello from filesystem.read!')
+    carapaceActionResults[0]?.metadata?.content === 'Hello from filesystem.read!')
 }
 
 // ── CF9: 越界路径 → success=false ────────────────────────────────────
@@ -271,26 +271,26 @@ const mkConfig = (fsReadEnabled = true) => ({
   ctx.provide('worldState', ws)
   ctx.provide('feishu', { sendToChat: () => Promise.resolve() })
 
-  const orcaActionResults = []
-  ctx.on('orca/action-result', (r) => { orcaActionResults.push(r) })
+  const carapaceActionResults = []
+  ctx.on('carapace/action-result', (r) => { carapaceActionResults.push(r) })
 
   await ctx.plugin(cognitionOutputPlugin, mkConfig())
   await ctx.plugin(actionExecutor, mkConfig())
 
   const scheduler = createCognitiveScheduler(ctx)
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', (request) => { core.onCognitionRequest(request) })
+  ctx.on('carapace/cognition-request', (request) => { core.onCognitionRequest(request) })
 
-  ctx.emit('orca/cognition-request', mkRequest('req_cf_forbidden', 'read forbidden'))
+  ctx.emit('carapace/cognition-request', mkRequest('req_cf_forbidden', 'read forbidden'))
 
   await new Promise((r) => setTimeout(r, 200))
 
   check('CF9.1: 越界路径 → success=false',
-    orcaActionResults.length >= 1 && orcaActionResults[0].success === false)
+    carapaceActionResults.length >= 1 && carapaceActionResults[0].success === false)
   check('CF9.2: error 包含 "outside allowed root"',
-    orcaActionResults.length >= 1 &&
-    typeof orcaActionResults[0].error === 'string' &&
-    orcaActionResults[0].error.includes('outside allowed root'))
+    carapaceActionResults.length >= 1 &&
+    typeof carapaceActionResults[0].error === 'string' &&
+    carapaceActionResults[0].error.includes('outside allowed root'))
 }
 
 // ── 清理 ──────────────────────────────────────────────────────────────

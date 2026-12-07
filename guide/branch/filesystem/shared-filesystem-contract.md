@@ -2,13 +2,13 @@
 
 ## 范围与调用方
 
-本契约适用于 Orca、未来的 Worker 和 InfoAgent。所有调用均通过 ActionExecutor 注册的 `fs.*` Action；模型提供的参数只表示请求，不构成授权。当前 Worker Session 和 Mandate 尚未实现，不能从消息内容、模型输出或 `ActionExecution.arguments` 推导 Worker 身份或权限。
+本契约适用于 Carapace、未来的 Worker 和 InfoAgent。所有调用均通过 ActionExecutor 注册的 `fs.*` Action；模型提供的参数只表示请求，不构成授权。当前 Worker Session 和 Mandate 尚未实现，不能从消息内容、模型输出或 `ActionExecution.arguments` 推导 Worker 身份或权限。
 
-`ORCA_FS_ALLOWED_PATHS` 为 `fs.*` 服务启动时配置的目录根集合，使用 JSON 字符串数组，默认空数组（拒绝访问）。非绝对路径、无效 JSON 或不存在的根导致 `fs.*` 能力不可用；不能回退到当前目录、磁盘根目录或旧的 `ORCA_FS_READ_ROOT`。配置更改后须重启。`fs.*` Action 接收绝对路径，仅访问至少一个允许根内的对象。
-`ORCA_REMINDERS_ENABLED` 默认启用持久化的一次性用户文本提醒，`ORCA_REMINDERS_DIR` 默认为 `app-cordis/data/reminders`。仅认证 Dashboard session 和签名/加密校验的 Feishu p2p 消息可创建、列出或取消；任务绑定 owner+session。时间必须在未来 24 小时内，接受带 UTC offset 的 ISO 时间或显式 IANA zone 的 local time；DST 不存在/重复 wall time 拒绝。QQ 和周期规则暂不支持。Scheduler claim 后不自动重试，进程在 claim 与 delivery outcome 写入之间崩溃时可能漏投。
-`filesystem.read` 与 `filesystem.edit` 是独立的工作区能力：工作区根由 `ORCA_WORKSPACE_ROOT` 配置，未配置时使用 Orca 进程工作目录；相对路径相对于该 root 解析，绝对路径只有位于同一工作区根内才接受，路径越界仍拒绝。调用 `workspace.path` 可查询该工作区绝对根路径；这不会扩大文件系统授权范围。该 root 不继承 `ORCA_FS_READ_ROOT`，两套 Action 目录及权限互不替代。
+`CARAPACE_FS_ALLOWED_PATHS` 为 `fs.*` 服务启动时配置的目录根集合，使用 JSON 字符串数组，默认空数组（拒绝访问）。非绝对路径、无效 JSON 或不存在的根导致 `fs.*` 能力不可用；不能回退到当前目录、磁盘根目录或旧的 `CARAPACE_FS_READ_ROOT`。配置更改后须重启。`fs.*` Action 接收绝对路径，仅访问至少一个允许根内的对象。
+`CARAPACE_REMINDERS_ENABLED` 默认启用持久化的一次性用户文本提醒，`CARAPACE_REMINDERS_DIR` 默认为 `app-cordis/data/reminders`。仅认证 Dashboard session 和签名/加密校验的 Feishu p2p 消息可创建、列出或取消；任务绑定 owner+session。时间必须在未来 24 小时内，接受带 UTC offset 的 ISO 时间或显式 IANA zone 的 local time；DST 不存在/重复 wall time 拒绝。QQ 和周期规则暂不支持。Scheduler claim 后不自动重试，进程在 claim 与 delivery outcome 写入之间崩溃时可能漏投。
+`filesystem.read` 与 `filesystem.edit` 是独立的工作区能力：工作区根由 `CARAPACE_WORKSPACE_ROOT` 配置，未配置时使用 Carapace 进程工作目录；相对路径相对于该 root 解析，绝对路径只有位于同一工作区根内才接受，路径越界仍拒绝。调用 `workspace.path` 可查询该工作区绝对根路径；这不会扩大文件系统授权范围。该 root 不继承 `CARAPACE_FS_READ_ROOT`，两套 Action 目录及权限互不替代。
 
-Orca 的权限为当前进程配置的根和已注册 Action 的交集。Worker 的权限为 Orca 权限与由可信运行时创建的不可变 Mandate 的交集，Mandate 须限定工具、目录、任务及有效期；子任务不能扩大父任务授权。InfoAgent 默认无文件系统权限；未来仅在可信运行时明确授权时使用同一执行边界。缺少可信调用方身份、Mandate 或 Action 时拒绝，不允许调用者自行声明权限。当前没有可安全识别 Worker 的执行上下文，故不开放 Worker 文件操作。
+Carapace 的权限为当前进程配置的根和已注册 Action 的交集。Worker 的权限为 Carapace 权限与由可信运行时创建的不可变 Mandate 的交集，Mandate 须限定工具、目录、任务及有效期；子任务不能扩大父任务授权。InfoAgent 默认无文件系统权限；未来仅在可信运行时明确授权时使用同一执行边界。缺少可信调用方身份、Mandate 或 Action 时拒绝，不允许调用者自行声明权限。当前没有可安全识别 Worker 的执行上下文，故不开放 Worker 文件操作。
 
 ## 接口
 

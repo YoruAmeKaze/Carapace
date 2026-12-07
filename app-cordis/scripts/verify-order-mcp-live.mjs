@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { getConfig, loadOrcaEnv } from '../dist/config.js'
+import { getConfig, loadCarapaceEnv } from '../dist/config.js'
 import { createOrderActionHandlers, createOrderMcpService } from '../dist/services/orderMcp.js'
 
-loadOrcaEnv()
+loadCarapaceEnv()
 const config = getConfig()
 if (!config.orderMcp.luckin.token || !config.orderMcp.mcd.token) {
   console.error('FAIL credentials missing: check LUCKIN_COFFEE_TOKEN and MCDONALD_TOKEN in a private local .env')

@@ -1,5 +1,5 @@
 /**
- * Orca IM Bridge —— IM 类型定义（IM-1.0 Phase）
+ * Carapace IM Bridge —— IM 类型定义（IM-1.0 Phase）
  *
  * 职责边界（IM-1.0）：
  * - Adapter 只做"原协议 → MessageEnvelope"，然后通过 EventBus 发布事件
@@ -25,9 +25,9 @@ import type { RuntimeAdapter } from './runtime-adapter.js'
  *
  * 字段设计说明：
  * - messageId：平台原生消息 ID（用于去重 / supersedes）
- * - id：Orca 内部 Event ID（EventBus 滑动窗口用）
+ * - id：Carapace 内部 Event ID（EventBus 滑动窗口用）
  * - source：平台来源（'im.qq' | 'im.wechat' | ...）
- * - direction：'in'=收到，'out'=Orca 发出
+ * - direction：'in'=收到，'out'=Carapace 发出
  * - senderId：发送者在平台上的 ID
  * - conversationId：会话 ID（群 ID 或私聊会话 ID）
  * - content：消息文本内容
@@ -38,7 +38,7 @@ export interface MessageEnvelope {
   messageId: string
   /** 平台来源：im.qq | im.wechat | ... */
   source: string
-  /** 'in'=收到消息，'out'=Orca 主动发出 */
+  /** 'in'=收到消息，'out'=Carapace 主动发出 */
   direction: 'in' | 'out'
   /** Whether the protocol provides a trusted sender identity for this envelope. */
   trustedSender: boolean
@@ -52,7 +52,7 @@ export interface MessageEnvelope {
   content: string
   /** 可选元数据 */
   metadata?: {
-    /** 是否在群聊中 @ 了 Orca */
+    /** 是否在群聊中 @ 了 Carapace */
     mentionedMe?: boolean
     /** 附件列表 */
     attachments?: Array<{ kind: string; ref: string; name?: string }>
@@ -68,7 +68,7 @@ export interface MessageEnvelope {
 /**
  * IM Adapter 配置
  */
-export interface OrcaIMConfig {
+export interface CarapaceIMConfig {
   /** 是否启用（默认 false，IM-1.0 为 Mock 模式） */
   enabled: boolean
   /** 平台来源（'im.qq' | 'im.wechat'）*/
@@ -84,14 +84,14 @@ export interface OrcaIMConfig {
 /**
  * IM 平台来源（EventBus source 字段值）
  */
-export const ORCA_IM_SOURCES = ['im.qq', 'im.wechat'] as const
-export type OrcaIMSource = (typeof ORCA_IM_SOURCES)[number]
+export const CARAPACE_IM_SOURCES = ['im.qq', 'im.wechat'] as const
+export type CarapaceIMSource = (typeof CARAPACE_IM_SOURCES)[number]
 
 /**
  * IM 事件类型（EventBus type 字段值）
  */
-export const ORCA_IM_EVENT_TYPES = ['im.message.received', 'im.message.sent'] as const
-export type OrcaIMEventType = (typeof ORCA_IM_EVENT_TYPES)[number]
+export const CARAPACE_IM_EVENT_TYPES = ['im.message.received', 'im.message.sent'] as const
+export type CarapaceIMEventType = (typeof CARAPACE_IM_EVENT_TYPES)[number]
 
 /**
  * IM Adapter 工厂函数签名
@@ -106,6 +106,6 @@ export type OrcaIMEventType = (typeof ORCA_IM_EVENT_TYPES)[number]
  */
 export type IMAdapterFactory = (
   bus: { publish(event: { source: string; type: string; data: Record<string, unknown>; priority?: number }): void },
-  config: OrcaIMConfig,
+  config: CarapaceIMConfig,
   logger: { info(msg: string, ...args: unknown[]): void; warn(msg: string, ...args: unknown[]): void },
 ) => RuntimeAdapter

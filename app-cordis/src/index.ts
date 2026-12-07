@@ -1,6 +1,6 @@
 import { Context, Logger, type Exporter } from '@deepseek-ai/cordis'
 import './context.js'
-import { getConfig, loadOrcaEnv } from './config.js'
+import { getConfig, loadCarapaceEnv } from './config.js'
 import { FeishuClient } from './services/feishu.js'
 import { LlmClient } from './services/llm.js'
 import { VisionClient } from './services/vision.js'
@@ -17,7 +17,7 @@ import { infoReceiver } from './plugins/info-receiver.js'
 import { imageRouter } from './plugins/image-router.js'
 import { qqFoodImage } from './plugins/qq-food-image.js'
 import { dashboard } from './plugins/dashboard.js'
-import { orcaRuntime } from './plugins/orca-runtime.js'
+import { carapaceRuntime } from './plugins/carapace-runtime.js'
 import { worldStateUpdater } from './plugins/world-state-updater.js'
 import { attentionEngine } from './plugins/attention-engine.js'
 import { cognitiveSchedulerPlugin } from './plugins/cognitive-scheduler-plugin.js'
@@ -48,7 +48,7 @@ import { createWorkingMemoryVersions } from './services/workingMemoryVersions.js
 import { createReminderStore } from './services/reminderStore.js'
 import { shortTermMemoryPlugin } from './plugins/short-term-memory.js'
 
-loadOrcaEnv()
+loadCarapaceEnv()
 const config = getConfig()
 
 // ── 终端颜色（ANSI SGR）────────────────────────────────────────────
@@ -66,14 +66,14 @@ const magenta = (text: unknown) => c(35, text)
 
 console.log()
 console.log(cyan('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'))
-console.log('  ' + bold(magenta('ORCA')) + dim('  深海持续运行的个人 AI 实体'))
-console.log('  ' + dim('Project Orca · Cordis (TypeScript)'))
+console.log('  ' + bold(magenta('CARAPACE')) + dim('  深海持续运行的个人 AI 实体'))
+console.log('  ' + dim('Project Carapace · Cordis (TypeScript)'))
 console.log(cyan('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'))
 console.log()
 
 // 仅 dashscope/backend 模式强制要求 apiKey；ollama 模式免 key
 if (config.llm.backend === 'dashscope' && !config.llm.apiKey) {
-  console.error('[orca-cordis] 缺少 DEEPSEEK_API_KEY。请在仓库根 .env 或 app-cordis/.env 配置。dashscope 模式必需；ollama 模式请设 ORCA_LLM_BACKEND=ollama。')
+  console.error('[carapace-cordis] 缺少 DEEPSEEK_API_KEY。请在仓库根 .env 或 app-cordis/.env 配置。dashscope 模式必需；ollama 模式请设 CARAPACE_LLM_BACKEND=ollama。')
   process.exit(1)
 }
 
@@ -236,7 +236,7 @@ ctx.provide('vision', new VisionClient(config.qwen))
 registerService('vision', config.qwen.model)
 ctx.provide('sessions', new JsonlSessionStore(config.historyTurns, config.sessionsDir))
 registerService('sessions', config.sessionsDir)
-// Canonical runtime domains: channel routing remains separate from the single Orca conversation.
+// Canonical runtime domains: channel routing remains separate from the single Carapace conversation.
 ctx.provide('conversationStore', createConversationStore(2000, `${config.sessionsDir}/conversation.jsonl`))
 registerService('conversationStore')
 ctx.provide('taskState', createTaskStateService())
@@ -252,10 +252,10 @@ if (config.intention.enabled) {
 if (config.reminders.enabled) {
   const reminderStore = createReminderStore(config.reminders.dataDir)
   ctx.provide('reminderStore', reminderStore)
-  ctx.logger.info('[orca-cordis] ReminderStore 已加载，dataDir=%s', config.reminders.dataDir)
+  ctx.logger.info('[carapace-cordis] ReminderStore 已加载，dataDir=%s', config.reminders.dataDir)
   registerService('reminderStore', config.reminders.dataDir)
 } else {
-  ctx.logger.info('[orca-cordis] ReminderStore 未启用，ORCA_REMINDERS_ENABLED=0')
+  ctx.logger.info('[carapace-cordis] ReminderStore 未启用，CARAPACE_REMINDERS_ENABLED=0')
 }
 // Phase 5.0：MemoryStore（LongMemory mutation authority；所有写必须经过此接口）
 if (config.memory.enabled) {
@@ -264,10 +264,10 @@ if (config.memory.enabled) {
     ...config.memory,
     eventEmitter: (event) => ctx.emit('memory_changed', event),
   }))
-  ctx.logger.info('[orca-cordis] MemoryStore 已启用，dataDir=%s', config.memory.dataDir)
+  ctx.logger.info('[carapace-cordis] MemoryStore 已启用，dataDir=%s', config.memory.dataDir)
   registerService('memory', config.memory.dataDir)
 } else {
-  ctx.logger.info('[orca-cordis] MemoryStore 未启用，ORCA_MEMORY_ENABLED=0 关闭')
+  ctx.logger.info('[carapace-cordis] MemoryStore 未启用，CARAPACE_MEMORY_ENABLED=0 关闭')
 }
 
 console.log()
@@ -278,13 +278,13 @@ console.log()
 // 插件装配
 if (config.feishuEnabled) {
   registerPlugin(feishuChannel, config, { detail: '飞书 webhook 通道' })
-  ctx.logger.info('[orca-cordis] 飞书 webhook 已启用')
+  ctx.logger.info('[carapace-cordis] 飞书 webhook 已启用')
 } else {
-  ctx.logger.info('[orca-cordis] 飞书 webhook 已关闭，ORCA_FEISHU_ENABLED=0')
+  ctx.logger.info('[carapace-cordis] 飞书 webhook 已关闭，CARAPACE_FEISHU_ENABLED=0')
 }
 registerPlugin(stdioMcpPlugin, config, { detail: 'MCP 客户端管理器' })
 registerPlugin(infoAgents, config, { detail: '信息获取框架（InfoAgent）' }) // 信息获取框架（InfoAgent 注册表 + 档案室；内部 provide infoAgents/infoExecutor/infoStore）
-if (process.env.ORCA_CAMPUS_AGENT_ENABLED === '1' && process.env.ORCA_STDIO_MCP_ENABLED === '1') registerPlugin(infoAgentsCampus, config, { detail: '校园通知 Agent' })
+if (process.env.CARAPACE_CAMPUS_AGENT_ENABLED === '1' && process.env.CARAPACE_STDIO_MCP_ENABLED === '1') registerPlugin(infoAgentsCampus, config, { detail: '校园通知 Agent' })
 registerPlugin(infoReceiver, config, { detail: '外部 App Push 通道' }) // 外部 App Push 通道（POST /info/records）
 
 // Phase 6.A：ContextAssembler（CEO Context Assembly）
@@ -297,54 +297,54 @@ registerPlugin(contextAssemblerProvider, config, { detail: 'CEO Context Assembly
 const runtimeAdapters: { stop(): void | Promise<void> }[] = []
 
 registerPlugin(imageRouter, config, { detail: '图片事件路由层' }) // 图片事件路由层（D-AGENT-15：chat_id → agent 工位分配；food 管线由路由接收）
-registerPlugin(dashboard, config, { detail: '状态监控仪表盘' })    // Orca 仪表盘（状态监控 UI）
-// Orca Persistent Context Runtime（默认关闭；ORCA_RUNTIME_ENABLED=1 启用，挂载在 agent 之前以便订阅 feishu 事件）
+registerPlugin(dashboard, config, { detail: '状态监控仪表盘' })    // Carapace 仪表盘（状态监控 UI）
+// Carapace Persistent Context Runtime（默认关闭；CARAPACE_RUNTIME_ENABLED=1 启用，挂载在 agent 之前以便订阅 feishu 事件）
 if (config.runtime.enabled) {
-  registerPlugin(orcaRuntime, config, { detail: 'Persistent Context Runtime' })
-  ctx.logger.info('[orca-cordis] Persistent Context Runtime 已启用')
+  registerPlugin(carapaceRuntime, config, { detail: 'Persistent Context Runtime' })
+  ctx.logger.info('[carapace-cordis] Persistent Context Runtime 已启用')
   registerPlugin(shortTermMemoryPlugin, config, { detail: '短期记忆' })
-  // Phase 2.A：WorldStateUpdater 必须在 orcaRuntime 之后（依赖 eventBus Service）
+  // Phase 2.A：WorldStateUpdater 必须在 carapaceRuntime 之后（依赖 eventBus Service）
   if (config.runtime.worldState.enabled) {
     registerPlugin(worldStateUpdater, config, { detail: '世界状态派生' })
-    ctx.logger.info('[orca-cordis] WorldState 已启用')
+    ctx.logger.info('[carapace-cordis] WorldState 已启用')
   } else {
-    ctx.logger.info('[orca-cordis] WorldState 未启用，ORCA_WORLD_STATE_ENABLED=0 关闭')
+    ctx.logger.info('[carapace-cordis] WorldState 未启用，CARAPACE_WORLD_STATE_ENABLED=0 关闭')
   }
   // Phase 3：Attention Engine 必须在 WorldState 之后（依赖 worldState service）
   if (config.runtime.attention.enabled) {
     registerPlugin(attentionEngine, config, { detail: '纯规则注意力评估' })
-    ctx.logger.info('[orca-cordis] Attention Engine 已启用')
-    // Phase A：Cognitive Scheduler 在 Attention 之后（订阅 orca/attention，维护 pending 队列）
+    ctx.logger.info('[carapace-cordis] Attention Engine 已启用')
+    // Phase A：Cognitive Scheduler 在 Attention 之后（订阅 carapace/attention，维护 pending 队列）
     registerPlugin(cognitiveSchedulerPlugin, config, { detail: '认知调度' })
-    ctx.logger.info('[orca-cordis] Cognitive Scheduler 已启用')
-    // Phase B：CognitionCore 在 Scheduler 之后（消费 orca/cognition-request）
+    ctx.logger.info('[carapace-cordis] Cognitive Scheduler 已启用')
+    // Phase B：CognitionCore 在 Scheduler 之后（消费 carapace/cognition-request）
     registerPlugin(cognitionCorePlugin, config, { detail: '认知执行核心' })
-    ctx.logger.info('[orca-cordis] CognitionCore 已启用')
-    // Phase C：Cognition Output 在 CognitionCore 之后（消费 orca/cognition-output，路由 text/reply → Feishu）
+    ctx.logger.info('[carapace-cordis] CognitionCore 已启用')
+    // Phase C：Cognition Output 在 CognitionCore 之后（消费 carapace/cognition-output，路由 text/reply → Feishu）
     registerPlugin(cognitionOutputPlugin, config, { detail: '认知输出路由' })
-    ctx.logger.info('[orca-cordis] Cognition Output Handler 已启用')
+    ctx.logger.info('[carapace-cordis] Cognition Output Handler 已启用')
     // ActionExecutor is the sole Runtime Action boundary. Legacy DecisionEngine is not mounted.
       if (config.runtime.action.enabled) {
         registerPlugin(actionExecutor, config, { detail: 'Action 执行边界' })
         registerPlugin(publicInformationActions, config, { detail: '天气与搜索 Action' })
-        if (process.env.ORCA_CAMPUS_AGENT_ENABLED === '1' && process.env.ORCA_STDIO_MCP_ENABLED === '1') registerPlugin(campusNoticesActionPlugin, config, { detail: '校园通知 Action' })
-        ctx.logger.info('[orca-cordis] Action Executor 已启用')
+        if (process.env.CARAPACE_CAMPUS_AGENT_ENABLED === '1' && process.env.CARAPACE_STDIO_MCP_ENABLED === '1') registerPlugin(campusNoticesActionPlugin, config, { detail: '校园通知 Action' })
+        ctx.logger.info('[carapace-cordis] Action Executor 已启用')
         if (config.orderMcp.luckin.enabled || config.orderMcp.mcd.enabled) {
           registerPlugin(orderMcpActions, config, { detail: '点餐 MCP Action' })
-          ctx.logger.info('[orca-cordis] 点餐 MCP 只读 Action 初始化中')
+          ctx.logger.info('[carapace-cordis] 点餐 MCP 只读 Action 初始化中')
         }
         if (config.windowsMcp.enabled) {
           registerPlugin(windowsMcpActions, config, { detail: 'Windows-MCP Action' })
-          ctx.logger.info('[orca-cordis] Windows-MCP 只读 Action 初始化中')
+          ctx.logger.info('[carapace-cordis] Windows-MCP 只读 Action 初始化中')
         }
         // Phase 4.D：Deferred Scheduler 必须在 Action Executor 之后（依赖 ctx.actionExecutor.deferredStore）
         registerPlugin(deferredScheduler, config, { detail: '延迟执行调度' })
-        ctx.logger.info('[orca-cordis] Deferred Scheduler 已启用')
+        ctx.logger.info('[carapace-cordis] Deferred Scheduler 已启用')
       } else {
-        ctx.logger.info('[orca-cordis] Action Executor 未启用，ORCA_ACTION_ENABLED=0 关闭；默认安全')
+        ctx.logger.info('[carapace-cordis] Action Executor 未启用，CARAPACE_ACTION_ENABLED=0 关闭；默认安全')
       }
   } else {
-    ctx.logger.info('[orca-cordis] Attention Engine 未启用，ORCA_ATTENTION_ENABLED=0 关闭')
+    ctx.logger.info('[carapace-cordis] Attention Engine 未启用，CARAPACE_ATTENTION_ENABLED=0 关闭')
   }
 
   // Phase 7.1A：RuntimeAdapters（GPT Review Phase 7.0）
@@ -355,34 +355,34 @@ if (config.runtime.enabled) {
   const schedulerRuntimeAdapter = schedulerAdapter(ctx, config)
   if (config.runtime.scheduler.enabled) {
     runtimeAdapters.push(schedulerRuntimeAdapter)
-    ctx.logger.info('[orca-cordis] Scheduler adapter 已启用')
+    ctx.logger.info('[carapace-cordis] Scheduler adapter 已启用')
   }
 
   // Phase 2.D：mock 输入 adapter（pc/calendar/phone），全部默认 disabled
   if (config.runtime.pc.enabled) {
     const pcRuntimeAdapter = pcAdapter(ctx, config)
     runtimeAdapters.push(pcRuntimeAdapter)
-    ctx.logger.info('[orca-cordis] PC adapter 已启用，mock')
+    ctx.logger.info('[carapace-cordis] PC adapter 已启用，mock')
   }
   if (config.runtime.calendar.enabled) {
     const calendarRuntimeAdapter = calendarAdapter(ctx, config)
     runtimeAdapters.push(calendarRuntimeAdapter)
-    ctx.logger.info('[orca-cordis] Calendar adapter 已启用，mock')
+    ctx.logger.info('[carapace-cordis] Calendar adapter 已启用，mock')
   }
   if (config.runtime.phone.enabled) {
     const phoneRuntimeAdapter = phoneAdapter(ctx, config)
     runtimeAdapters.push(phoneRuntimeAdapter)
-    ctx.logger.info('[orca-cordis] Phone adapter 已启用，mock')
+    ctx.logger.info('[carapace-cordis] Phone adapter 已启用，mock')
   }
 
   registerPlugin(qqFoodImage, config, { detail: 'QQ 食物图片识别' })
   // IM Bridge（IM-1.0 Phase；mock 模式）
   if (config.runtime.im.enabled) {
-    // 通过 Cordis plugin + inject[eventBus] 挂载，确保 EventBus 已由 orcaRuntime 提供。
+    // 通过 Cordis plugin + inject[eventBus] 挂载，确保 EventBus 已由 carapaceRuntime 提供。
     registerPlugin(imAdapter, config, { detail: `IM Bridge（${config.runtime.im.platform}）` })
-    ctx.logger.info('[orca-cordis] IM adapter 已启用，IM-1.0，platform=%s', config.runtime.im.platform)
+    ctx.logger.info('[carapace-cordis] IM adapter 已启用，IM-1.0，platform=%s', config.runtime.im.platform)
   } else {
-    ctx.logger.info('[orca-cordis] IM adapter 未启用，ORCA_IM_ENABLED=0 或未配置；IM-1.0 仅 mock')
+    ctx.logger.info('[carapace-cordis] IM adapter 未启用，CARAPACE_IM_ENABLED=0 或未配置；IM-1.0 仅 mock')
   }
 
   // Windows 通知只读观察（Phase 9；默认关闭，事件 trustedSender=false，不作身份或确认依据）
@@ -403,30 +403,30 @@ if (config.runtime.enabled) {
       for (const rule of scheduledRules) {
         registry.register(rule)
       }
-      ctx.logger.info('[orca-cordis] ScheduledRules 已注册，%d 条', scheduledRules.length)
+      ctx.logger.info('[carapace-cordis] ScheduledRules 已注册，%d 条', scheduledRules.length)
     }
   }
 
   // Phase 5.1：EpisodeEngine（依赖 EventBus + WorldState，仅在 Runtime 启用时挂载）
   if (config.memory.enabled) {
     registerPlugin(episodeEnginePlugin, config, { detail: '短期记忆生成' })
-    ctx.logger.info('[orca-cordis] EpisodeEngine 已启用，message.burst + state.transition')
+    ctx.logger.info('[carapace-cordis] EpisodeEngine 已启用，message.burst + state.transition')
     // Phase 5.3：ReflectionEngine（依赖 ctx.memory）
     registerPlugin(reflectionEnginePlugin, config, { detail: '反思引擎' })
-    ctx.logger.info('[orca-cordis] ReflectionEngine 已启用，deterministic rule only')
+    ctx.logger.info('[carapace-cordis] ReflectionEngine 已启用，deterministic rule only')
     // Phase 5.4.A：MemoryAttentionAdapter（依赖 ctx.memory；通过 ctx.emit 注入 AttentionItems）
     registerPlugin(memoryAttentionAdapter, config, { detail: 'Memory → Attention' })
-    ctx.logger.info('[orca-cordis] MemoryAttentionAdapter 已挂载，Memory → Attention')
+    ctx.logger.info('[carapace-cordis] MemoryAttentionAdapter 已挂载，Memory → Attention')
   }
 } else {
-  ctx.logger.info('[orca-cordis] Persistent Context Runtime 未启用，ORCA_RUNTIME_ENABLED=1 启用')
+  ctx.logger.info('[carapace-cordis] Persistent Context Runtime 未启用，CARAPACE_RUNTIME_ENABLED=1 启用')
 }
 registerPlugin(agent, config, { detail: 'Agent 主管线' })
 
 await printStartupSummary()
 
 ctx.logger.info(
-  '[orca-cordis] 骨架已启动，host=%s port=%d model=%s dryRun=%s',
+  '[carapace-cordis] 骨架已启动，host=%s port=%d model=%s dryRun=%s',
   config.host,
   config.port,
   config.llm.model,
@@ -442,7 +442,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
         adapter.stop()
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err)
-        ctx.logger.warn('[orca-cordis] RuntimeAdapter.stop() 异常: %s', detail)
+        ctx.logger.warn('[carapace-cordis] RuntimeAdapter.stop() 异常: %s', detail)
       }
     }
     // 级联清理：root context 的 fiber.dispose()（fork 类型未声明，运行时存在则调用）

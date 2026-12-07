@@ -49,7 +49,7 @@ export function createShortTermMemory(): ShortTermMemoryService {
 
   return {
     ingest(event) {
-      if (event.type === 'im.message.sent' || (event.source === 'orca' && (event.type === 'conversation-reply' || event.type === 'dashboard-reply'))) return
+      if (event.type === 'im.message.sent' || (event.source === 'carapace' && (event.type === 'conversation-reply' || event.type === 'dashboard-reply'))) return
       const envelope = event.data.envelope
       const qqEnvelope = event.source === 'im.qq' && event.type === 'im.message.received' && envelope && typeof envelope === 'object'
         ? envelope as Record<string, unknown> : undefined

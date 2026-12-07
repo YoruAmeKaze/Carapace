@@ -94,9 +94,9 @@ export function createCognitiveScheduler(ctx: Context, options: { mergeMs?: numb
     const generation = (generations.get(key) ?? 0) + 1
     generations.set(key, generation)
     const taskService = ctx.get('taskState')
-    let task = taskService?.getActive('orca-main')
+    let task = taskService?.getActive('carapace-main')
     if (!task && taskService) {
-      task = taskService.create('orca-main', attentions.map((a) => a.reason).join(' ').slice(0, 500))
+      task = taskService.create('carapace-main', attentions.map((a) => a.reason).join(' ').slice(0, 500))
       taskService.update(task.taskId, { continuationBudget: { used: 0, max: estimateComplexity(attentions).estimatedRounds } })
     }
     const taskId = task?.taskId ?? randomUUID()
@@ -104,13 +104,13 @@ export function createCognitiveScheduler(ctx: Context, options: { mergeMs?: numb
       ...first.request,
       id: randomUUID(), attentions, createdAt: now,
       trigger: first.request?.trigger ?? `pending=${batch.length} items`,
-      sessionId, conversationId: first.request?.conversationId ?? 'orca-main',
+      sessionId, conversationId: first.request?.conversationId ?? 'carapace-main',
       generation, taskId, priority: first.category,
     }
     dispatching = true
     requestCategories.set(request.id, first.category)
     ctx.logger.info('[cognitive-scheduler] dispatch id=%s category=%s attentions=%d pending=%d', request.id, first.category, batch.length, pending.size)
-    try { ctx.emit('orca/cognition-request', request) } finally { dispatching = false; requestCategories.delete(request.id) }
+    try { ctx.emit('carapace/cognition-request', request) } finally { dispatching = false; requestCategories.delete(request.id) }
     if (activeCognitionId === null && pending.size) schedule(0)
   }
 

@@ -1,5 +1,5 @@
 /**
- * Orca DeferredActionScheduler —— Cordis plugin（Phase 4.D + Phase 4.E 合并通知）
+ * Carapace DeferredActionScheduler —— Cordis plugin（Phase 4.D + Phase 4.E 合并通知）
  *
  * 职责（Phase 4.D + Phase 4.E）：
  * - 定期（30s）扫描 ctx.actionExecutor.deferredStore
@@ -62,7 +62,7 @@
 
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { ActionExecution } from '../types/action.js'
 import type { WorldStateService } from '../services/worldState.js'
 import type { DeferredActionStore, DeferredActionEntry } from '../types/action.js'
@@ -180,7 +180,7 @@ function pickHighestPriority(group: DeferredActionEntry[]): string {
  *   还有 X 条未展示
  *
  * @param group 同一 chatId 的所有 pending entries
- * @returns reason 字符串（不含 [Orca] header；header 由 NotifyHandler 拼接）
+ * @returns reason 字符串（不含 [Carapace] header；header 由 NotifyHandler 拼接）
  */
 export function composeMergedReason(group: DeferredActionEntry[]): string {
   const total = group.length
@@ -366,9 +366,9 @@ type WorldBusLike = Pick<WorldStateService, 'getState'>
  * - ctx.worldState.getState()（必需；缺失 → 跳过挂载）
  * - ctx.eventBus.get(id)（必需；缺失 → 跳过挂载）
  * - ctx.action-executor plugin 必须在 scheduler 之前挂载（保证 deferredStore 已 provide）
- * - ctx.orca-runtime plugin 必须在 scheduler 之前挂载（保证 eventBus 已 provide）
+ * - ctx.carapace-runtime plugin 必须在 scheduler 之前挂载（保证 eventBus 已 provide）
  */
-export function deferredScheduler(ctx: Context, _config: OrcaConfig) {
+export function deferredScheduler(ctx: Context, _config: CarapaceConfig) {
   // 1. 软获取 deferredStore（action-executor plugin 已挂载时存在；否则优雅降级）
   const store = ctx.get('actionExecutor') as
     | { deferredStore?: DeferredActionStore }
@@ -378,7 +378,7 @@ export function deferredScheduler(ctx: Context, _config: OrcaConfig) {
   // 2. 软获取 worldState（action-executor plugin 之前已挂载 worldStateUpdater 时存在）
   const worldState = ctx.get('worldState') as WorldStateService | undefined
 
-  // 3. 软获取 eventBus（orca-runtime plugin 已挂载时存在；Phase 4.E 需要 chatId 反查）
+  // 3. 软获取 eventBus（carapace-runtime plugin 已挂载时存在；Phase 4.E 需要 chatId 反查）
   const eventBus = ctx.get('eventBus') as EventBus | undefined
 
   if (!deferredStore) {
@@ -395,7 +395,7 @@ export function deferredScheduler(ctx: Context, _config: OrcaConfig) {
   }
   if (!eventBus) {
     ctx.logger.warn(
-      '[deferred-scheduler] ctx.eventBus 未找到；scheduler 跳过挂载（Orca Runtime 未启用？）',
+      '[deferred-scheduler] ctx.eventBus 未找到；scheduler 跳过挂载（Carapace Runtime 未启用？）',
     )
     return
   }
@@ -417,7 +417,7 @@ export function deferredScheduler(ctx: Context, _config: OrcaConfig) {
         try {
           const executor = ctx.get('actionExecutor') as { executeAction(input: import('../types/action.js').ActionExecution): Promise<import('../types/action.js').ActionResult> } | undefined
           if (!executor) return
-          void executor.executeAction({ actionExecutionId: decision.decisionId, action: decision.action, arguments: (() => { try { const v = JSON.parse(decision.reason); return v && typeof v === 'object' ? v : {} } catch { return {} } })(), reason: decision.reason, conversationId: 'orca-main', sourceEventId: decision.eventId, decisionId: decision.decisionId, attentionId: decision.attentionId, ruleId: decision.ruleId, priority: decision.priority, decidedAt: decision.decidedAt }).then((result) => ctx.emit('orca/action-result', result))
+          void executor.executeAction({ actionExecutionId: decision.decisionId, action: decision.action, arguments: (() => { try { const v = JSON.parse(decision.reason); return v && typeof v === 'object' ? v : {} } catch { return {} } })(), reason: decision.reason, conversationId: 'carapace-main', sourceEventId: decision.eventId, decisionId: decision.decisionId, attentionId: decision.attentionId, ruleId: decision.ruleId, priority: decision.priority, decidedAt: decision.decidedAt }).then((result) => ctx.emit('carapace/action-result', result))
         } catch (err) {
           const detail = err instanceof Error ? err.message : String(err)
           ctx.logger.warn(

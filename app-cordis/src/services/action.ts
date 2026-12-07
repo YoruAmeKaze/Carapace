@@ -1,5 +1,5 @@
 /**
- * Orca Action Executor —— 执行层实现（Phase 4.B + Phase 4.D）
+ * Carapace Action Executor —— 执行层实现（Phase 4.B + Phase 4.D）
  *
  * 职责：
  * - ActionHandlerRegistry 标准实现（register/unregister/get/list/size/clear）
@@ -36,7 +36,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, resolve } from 'node:path'
 import { arch, cpus, freemem, hostname, loadavg, platform, totalmem, uptime, userInfo } from 'node:os'
 import type { ActionExecution } from '../types/action.js'
-import type { OrcaEvent } from '../types/event.js'
+import type { CarapaceEvent } from '../types/event.js'
 import type {
   ActionExecutorService,
   ActionHandler,
@@ -261,7 +261,7 @@ export function createRememberHandler(ctx: RememberActionContext): ActionHandler
     action: 'remember',
     parameters: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false },
     async execute(decision: ActionExecution): Promise<ActionResult> {
-      const execution = { ...decision, actionExecutionId: decision.actionExecutionId ?? randomUUID(), arguments: decision.arguments ?? parseDecisionArguments(decision.reason), conversationId: decision.conversationId ?? 'orca-main', sourceEventId: decision.sourceEventId ?? decision.eventId }
+      const execution = { ...decision, actionExecutionId: decision.actionExecutionId ?? randomUUID(), arguments: decision.arguments ?? parseDecisionArguments(decision.reason), conversationId: decision.conversationId ?? 'carapace-main', sourceEventId: decision.sourceEventId ?? decision.eventId }
       try {
         const record = {
           namespace: 'decision-action',
@@ -472,7 +472,7 @@ export function createActStubHandler(ctx: ActActionContext = {}): ActionHandler 
   }
 }
 
-// ── 真实 NotifyHandler（Phase 4.C：Orca 第一个真实 Action）────────────
+// ── 真实 NotifyHandler（Phase 4.C：Carapace 第一个真实 Action）────────────
 
 /**
  * NotifyFeishuLike —— NotifyHandler 依赖的 Feishu 最小接口
@@ -489,11 +489,11 @@ export interface NotifyFeishuLike {
 /**
  * NotifyEventBusLike —— NotifyHandler 依赖的 EventBus 最小接口
  *
- * 结构化类型：仅声明 get（按 eventId 反查 OrcaEvent）。
+ * 结构化类型：仅声明 get（按 eventId 反查 CarapaceEvent）。
  * EventBus.get(id) 已存在（services/eventBus.ts:140，Phase 4.C 最小增量）。
  */
 export interface NotifyEventBusLike {
-  get(id: string): OrcaEvent | undefined
+  get(id: string): CarapaceEvent | undefined
 }
 
 /**
@@ -501,7 +501,7 @@ export interface NotifyEventBusLike {
  *
  * 关键约束：
  * - feishu + eventBus 是必须依赖（dryRun=true 时 feishu 仍需注入但不被调用）
- * - dryRun 复用现有 OrcaConfig.dryRun（ORCA_DRY_RUN=1）
+ * - dryRun 复用现有 CarapaceConfig.dryRun（CARAPACE_DRY_RUN=1）
  * - logger 可选；用于 dryRun 日志 + 成功/失败日志
  *
  * NotifyHandler 是 Feishu-aware 的；Decision / Attention / DecisionEngine 不感知 Feishu。
@@ -522,7 +522,7 @@ export interface NotifyActionContext {
 /**
  * FeishuEventData —— Feishu event.data 的最小视图
  *
- * 由 feishu-adapter.ts 翻译 FeishuMessageEvent / FeishuImageEvent 时写入 OrcaEvent.data。
+ * 由 feishu-adapter.ts 翻译 FeishuMessageEvent / FeishuImageEvent 时写入 CarapaceEvent.data。
  * 最小契约：
  * - chatId 必需（用于 sendToChat）
  * - text 可选（仅 message 类型事件有；image 类型无；用于上下文回显）
@@ -540,7 +540,7 @@ interface FeishuEventData extends Record<string, unknown> {
 }
 
 /**
- * 类型守卫：OrcaEvent.data 形如 FeishuEventData
+ * 类型守卫：CarapaceEvent.data 形如 FeishuEventData
  *
  * 不使用 any；只校验 chatId 字段（必须为非空 string）。
  * 校验通过后 TypeScript 视 data 为 FeishuEventData，可安全访问 chatId。
@@ -554,7 +554,7 @@ function isFeishuEventData(d: Record<string, unknown>): d is FeishuEventData {
  *
  * 行为（顺序判断，任一失败立即返回 success=false）：
  * 1. decision.eventId undefined  → "no source event for state-only trigger"
- *    （state-only 触发如 orca/state_changed 没有源事件）
+ *    （state-only 触发如 carapace/state_changed 没有源事件）
  * 2. eventBus.get(eventId) === undefined  → "event evicted from window"
  *    （事件已被 sliding window 丢弃；windowSize 默认 200）
  * 3. event.source !== 'feishu'  → "unsupported source for notify: ${source}"
@@ -566,7 +566,7 @@ function isFeishuEventData(d: Record<string, unknown>): d is FeishuEventData {
  *    成功 → success=true + metadata={chatId}；失败 → success=false + error
  *
  * 消息文本（第一版最小化；不引入模板系统 / 卡片 DSL / i18n / LLM 生成）：
- *   [Orca] ${priority}
+ *   [Carapace] ${priority}
  *   ${reason}
  *
  *   源消息: ${originalText.slice(0, 200)}    // 仅当 text 存在
@@ -602,7 +602,7 @@ export function createNotifyHandler(ctx: NotifyActionContext): ActionHandler {
       const originalText = event && typeof event.data.text === 'string' ? event.data.text : ''
 
       // 5. 构造通知文本（第一版最小化）
-      const lines: string[] = [`[Orca] ${decision.priority}`, decision.reason]
+      const lines: string[] = [`[Carapace] ${decision.priority}`, decision.reason]
       if (originalText) lines.push('', `源消息: ${originalText.slice(0, 200)}`)
       const text = lines.join('\n')
 
@@ -838,7 +838,7 @@ export function createSystemInfoHandler(ctx: SystemInfoContext): ActionHandler {
           catch (err) { info.disk = { path: ctx.diskPath, error: err instanceof Error ? err.message : String(err) } }
         }
         if (scopes.includes('process')) { const u = process.memoryUsage(); info.process = { pid: process.pid, uptimeSeconds: process.uptime(), runtimeUptimeSeconds: uptime(), rssBytes: u.rss, heapUsedBytes: u.heapUsed, heapTotalBytes: u.heapTotal } }
-        if (scopes.includes('environment')) { const env = process.env; info.environment = { hostname: hostname(), platform: platform(), arch: arch(), nodeVersion: process.version, user: userInfo().username, cwd: process.cwd(), runtime: env.ORCA_RUNTIME_ENABLED === '1', llmBackend: env.ORCA_LLM_BACKEND ?? 'dashscope', dryRun: env.ORCA_DRY_RUN === '1' } }
+        if (scopes.includes('environment')) { const env = process.env; info.environment = { hostname: hostname(), platform: platform(), arch: arch(), nodeVersion: process.version, user: userInfo().username, cwd: process.cwd(), runtime: env.CARAPACE_RUNTIME_ENABLED === '1', llmBackend: env.CARAPACE_LLM_BACKEND ?? 'dashscope', dryRun: env.CARAPACE_DRY_RUN === '1' } }
         ctx.logger?.info('[action:system.info] 读取系统信息成功 scopes=%s', scopes.join(','))
         return okResult(decision, { info, scopes })
       } catch (err) { const detail = err instanceof Error ? err.message : String(err); ctx.logger?.warn('[action:system.info] 读取失败: %s', detail); return failResult(decision, `system.info failed: ${detail}`) }

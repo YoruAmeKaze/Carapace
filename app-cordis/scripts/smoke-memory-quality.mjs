@@ -76,7 +76,7 @@ const BASE_CONFIG = {
 // 另测：alice+preference (reflection) + bob+preference (user-explicit) → L2 不过滤（不同 subject）
 // Q1 测试不同 subject 同 type：bob+preference (reflection) + alice+preference (user-explicit)
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-q1-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-q1-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -101,7 +101,7 @@ const BASE_CONFIG = {
 
 // ── Q2: 只有 reflection → 正常输出 ──────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-q2-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-q2-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -122,7 +122,7 @@ const BASE_CONFIG = {
 
 // ── Q3: 不同 (subject, type) → 全部保留 ────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-q3-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-q3-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -145,7 +145,7 @@ const BASE_CONFIG = {
 
 // ── Q4: source-confidence scoring preset 改变排序 ──────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-q4-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-q4-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -177,7 +177,7 @@ const BASE_CONFIG = {
 // MemoryStore 同 (type, subject) 第二次 upsert update-in-place，所以无法构造多 facts 同组。
 // 此测试验证：无冲突时 sourceConflictsFiltered === 0。
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-q5-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-q5-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -201,7 +201,7 @@ const BASE_CONFIG = {
 
 // ── Q6: per-call scoringFunction override ────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-q6-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-q6-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -230,7 +230,7 @@ const BASE_CONFIG = {
 
 // ── Q7: L2 不影响不同 type 的同一 subject ──────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-q7-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-q7-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -253,7 +253,7 @@ const BASE_CONFIG = {
 
 // ── Q8: disabled → sourceConflictsFiltered = 0 ─────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-q8-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-q8-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,

@@ -13,7 +13,7 @@ function fixture(options) {
   ctx.provide('workingMemoryVersions', createWorkingMemoryVersions())
   const requests = []
   let active = 0
-  ctx.on('orca/cognition-request', request => {
+  ctx.on('carapace/cognition-request', request => {
     requests.push(request)
     active++
     ctx.emit('cognition/started', `session-${active}`, request.id)
@@ -58,7 +58,7 @@ function fixture(options) {
   f.ctx.provide('taskState', tasks)
   f.scheduler.enqueue(attention('one', 'dashboard:a'))
   await sleep(350)
-  const replacement = tasks.create('orca-main', 'replacement')
+  const replacement = tasks.create('carapace-main', 'replacement')
   f.scheduler.enqueue(attention('two', 'dashboard:a'))
   await sleep(350)
   f.finish()
@@ -114,13 +114,13 @@ function fixture(options) {
   assert.deepEqual(f.scheduler.estimateComplexity([short]), { estimatedRounds: 3, estimatedDurationMs: 30000 })
   assert.deepEqual(f.scheduler.estimateComplexity([long]), { estimatedRounds: 12, estimatedDurationMs: 180000 })
   f.scheduler.enqueue(long)
-  assert.equal(tasks.getActive('orca-main').continuationBudget.max, 12)
+  assert.equal(tasks.getActive('carapace-main').continuationBudget.max, 12)
   for (let i = 0; i < 5; i++) {
     f.ctx.emit('cognition/completed', `session-${i + 1}`, { status: 'completed', durationMs: 31000 })
     if (i < 4) { await sleep(5); f.scheduler.enqueue(attention(`history-${i}`, 'dashboard:a')) }
   }
   assert.deepEqual(f.scheduler.estimateComplexity([long]), { estimatedRounds: 20, estimatedDurationMs: 300000 })
-  assert.equal(tasks.getActive('orca-main').continuationBudget.max, 12)
+  assert.equal(tasks.getActive('carapace-main').continuationBudget.max, 12)
   f.scheduler.destroy()
   console.log('PASS dynamic estimate, history and stable task allocation')
 }

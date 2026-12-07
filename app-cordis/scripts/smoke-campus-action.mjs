@@ -20,7 +20,7 @@ manager.load({ campus: { command: process.execPath, args: ['scripts/fixtures/std
 try {
   await manager.startAll()
   assert.equal(manager.getClient('campus').status, 'ready')
-  const store = new JsonlInfoRecordStore(await mkdtemp(join(tmpdir(), 'orca-campus-action-')))
+  const store = new JsonlInfoRecordStore(await mkdtemp(join(tmpdir(), 'carapace-campus-action-')))
   const registry = new InfoAgentRegistry()
   registry.register(createCampusNoticesAgent(manager, store))
   const actionExecutor = createActionExecutor()
@@ -35,8 +35,8 @@ try {
   ctx.provide('feishu', { sendToChat: async () => undefined })
   await ctx.plugin(cognitionOutputPlugin, { runtime: { enabled: true } })
   const results = []
-  ctx.on('orca/action-result', result => results.push(result))
-  const emit = (id, argumentsValue) => ctx.emit('orca/cognition-output', { cognitionId: id, requestId: id, conversationId: 'orca-main', outputType: 'action', output: '', messageId: id, attentionIds: ['a'], channelSessionId: 'dashboard:test', actionIntent: { action: 'campus.notices', reason: '{}', arguments: argumentsValue } })
+  ctx.on('carapace/action-result', result => results.push(result))
+  const emit = (id, argumentsValue) => ctx.emit('carapace/cognition-output', { cognitionId: id, requestId: id, conversationId: 'carapace-main', outputType: 'action', output: '', messageId: id, attentionIds: ['a'], channelSessionId: 'dashboard:test', actionIntent: { action: 'campus.notices', reason: '{}', arguments: argumentsValue } })
   emit('success', { includeContent: true })
   for (let n = 0; n < 100 && results.length < 1; n++) await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(results[0]?.success, true)

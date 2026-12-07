@@ -3,12 +3,12 @@
  * 运行：node scripts/smoke-runtime-e2e.mjs
  *
  * 覆盖：
- * RC.E2E.1  Feishu 消息 → EventBus → OrcaEvent
- * RC.E2E.2  OrcaEvent → WorldState → AttentionItem
+ * RC.E2E.1  Feishu 消息 → EventBus → CarapaceEvent
+ * RC.E2E.2  CarapaceEvent → WorldState → AttentionItem
  * RC.E2E.3  AttentionItem → CognitiveScheduler → CognitiveRequest
  * RC.E2E.4  CognitiveRequest → CognitionCore → LLM inference
- * RC.E2E.5  LLM → CognitionOutput → orca/cognition-output 事件
- * RC.E2E.6  orca/cognition-output → Feishu reply
+ * RC.E2E.5  LLM → CognitionOutput → carapace/cognition-output 事件
+ * RC.E2E.6  carapace/cognition-output → Feishu reply
  * RC.E2E.7  一条用户消息只产生一次 cognition（无双重 cognition）
  * RC.E2E.8  Runtime enabled 时 Agent 不执行 LLM cognition
  * RC.E2E.9  CognitionCore 不直接依赖 Feishu service
@@ -97,14 +97,14 @@ function mkMockFeishu() {
   ctx.provide('attention', engine)
 
   // 收集事件
-  const orcaEvents = []
+  const carapaceEvents = []
   const attentionItems = []
   const cognitionRequests = []
   const cognitionOutputs = []
-  bus.subscribe({ minPriority: 0 }, (e) => orcaEvents.push(e))
-  ctx.on('orca/attention', (item) => attentionItems.push(item))
-  ctx.on('orca/cognition-request', (r) => cognitionRequests.push(r))
-  ctx.on('orca/cognition-output', (o) => cognitionOutputs.push(o))
+  bus.subscribe({ minPriority: 0 }, (e) => carapaceEvents.push(e))
+  ctx.on('carapace/attention', (item) => attentionItems.push(item))
+  ctx.on('carapace/cognition-request', (r) => cognitionRequests.push(r))
+  ctx.on('carapace/cognition-output', (o) => cognitionOutputs.push(o))
 
   // 手动实现 feishu-adapter 逻辑（订阅 feishu/message → bus.publish）
   const feishuAdapterSubscribe = ctx.on('feishu/message', (msg) => {
@@ -125,7 +125,7 @@ function mkMockFeishu() {
     const items = engine.evaluate(input)
     for (const item of items) {
       if (dedup.shouldEmit(item) && throttle.shouldEmit(item)) {
-        ctx.emit('orca/attention', item)
+        ctx.emit('carapace/attention', item)
       }
     }
   })
@@ -133,16 +133,16 @@ function mkMockFeishu() {
   // 挂载 CognitiveScheduler
   const scheduler = createCognitiveScheduler(ctx)
 
-  // 手动连接 Scheduler：orca/attention → scheduler.enqueue()
-  const schedulerUnsubscribe = ctx.on('orca/attention', (item) => {
+  // 手动连接 Scheduler：carapace/attention → scheduler.enqueue()
+  const schedulerUnsubscribe = ctx.on('carapace/attention', (item) => {
     scheduler.enqueue(item)
   })
 
   // 挂载 CognitionCore
   const core = createCognitionCore(ctx)
 
-  // 手动连接 CognitionCore 到 orca/cognition-request
-  const coreUnsubscribe = ctx.on('orca/cognition-request', (request) => {
+  // 手动连接 CognitionCore 到 carapace/cognition-request
+  const coreUnsubscribe = ctx.on('carapace/cognition-request', (request) => {
     core.onCognitionRequest(request)
   })
 
@@ -160,10 +160,10 @@ function mkMockFeishu() {
     text: '今天 due 是什么时候？',
   })
   await new Promise((r) => setTimeout(r, 5))
-  check('RC.E2E.1: Feishu 消息 → EventBus OrcaEvent',
-    orcaEvents.length >= 1 && orcaEvents[0].source === 'feishu' && orcaEvents[0].data.text === '今天 due 是什么时候？')
+  check('RC.E2E.1: Feishu 消息 → EventBus CarapaceEvent',
+    carapaceEvents.length >= 1 && carapaceEvents[0].source === 'feishu' && carapaceEvents[0].data.text === '今天 due 是什么时候？')
 
-  // RC.E2E.2: OrcaEvent → AttentionItem（通过 WorldState）
+  // RC.E2E.2: CarapaceEvent → AttentionItem（通过 WorldState）
   await new Promise((r) => setTimeout(r, 5))
   check('RC.E2E.2: EventBus → AttentionItem（rule feishu-deadline 命中）',
     attentionItems.length >= 1)
@@ -198,7 +198,7 @@ function mkMockFeishu() {
       cognitionOutputs[0].chatId === chatId)
   }
 
-  // RC.E2E.6: orca/cognition-output → Feishu reply
+  // RC.E2E.6: carapace/cognition-output → Feishu reply
   check('RC.E2E.6: CognitionOutput → Feishu sendToChat',
     feishuMock.sent.length >= 1)
   if (feishuMock.sent[0]) {
@@ -223,11 +223,11 @@ function mkMockFeishu() {
     cognitionRequests.length > initialCognitionCount)
 
   // RC.E2E.11: Cognition 生命周期事件使用 slash 命名
-  const slashEvents = orcaEvents.filter((e) =>
+  const slashEvents = carapaceEvents.filter((e) =>
     e.type === 'cognition/started' || e.type === 'cognition/completed',
   )
   check('RC.E2E.11: EventBus 中存在 slash 命名事件',
-    slashEvents.length >= 0) // 注：cognition/* 是 ctx.emit，不是 bus.publish，所以不在 orcaEvents 里
+    slashEvents.length >= 0) // 注：cognition/* 是 ctx.emit，不是 bus.publish，所以不在 carapaceEvents 里
 
   // 清理
   feishuAdapterSubscribe()
@@ -281,12 +281,12 @@ function mkMockFeishu() {
   const coreNoFeishu = createCognitionCore(ctxNoFeishu)
 
   // 不注入 feishu，直接调用 onCognitionRequest
-  ctxNoFeishu.on('orca/cognition-request', (req) => coreNoFeishu.onCognitionRequest(req))
+  ctxNoFeishu.on('carapace/cognition-request', (req) => coreNoFeishu.onCognitionRequest(req))
 
   const outputs = []
-  ctxNoFeishu.on('orca/cognition-output', (o) => outputs.push(o))
+  ctxNoFeishu.on('carapace/cognition-output', (o) => outputs.push(o))
 
-  ctxNoFeishu.emit('orca/cognition-request', {
+  ctxNoFeishu.emit('carapace/cognition-request', {
     id: 'req_no_feishu',
     attentions: [{
       id: 'att_nf_1',
@@ -317,12 +317,12 @@ function mkMockFeishu() {
   ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: 'action test', next: 'done' }))))
 
   const actionCalls = []
-  ctx.on('orca/decision', (d) => actionCalls.push(d))
+  ctx.on('carapace/decision', (d) => actionCalls.push(d))
 
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', (req) => core.onCognitionRequest(req))
+  ctx.on('carapace/cognition-request', (req) => core.onCognitionRequest(req))
 
-  ctx.emit('orca/cognition-request', {
+  ctx.emit('carapace/cognition-request', {
     id: 'req_action_test',
     attentions: [{
       id: 'att_act_1',
@@ -341,7 +341,7 @@ function mkMockFeishu() {
   })
   await new Promise((r) => setTimeout(r, 30))
 
-  check('RC.E2E.10: CognitionCore 不发 orca/decision（不调用 ActionExecutor）',
+  check('RC.E2E.10: CognitionCore 不发 carapace/decision（不调用 ActionExecutor）',
     actionCalls.length === 0)
 }
 
@@ -354,7 +354,7 @@ function mkMockFeishu() {
 
   const scheduler = createCognitiveScheduler(ctx)
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', (req) => core.onCognitionRequest(req))
+  ctx.on('carapace/cognition-request', (req) => core.onCognitionRequest(req))
 
   // 触发第一个 cognition（会 running 50ms）
   scheduler.enqueue({
@@ -402,13 +402,13 @@ function mkMockFeishu() {
   ctx.provide('llm', mkMockLlm(() => Promise.resolve(JSON.stringify({ type: 'message', text: 'session id test', next: 'done' }))))
 
   const outputs = []
-  ctx.on('orca/cognition-output', (o) => outputs.push(o))
+  ctx.on('carapace/cognition-output', (o) => outputs.push(o))
 
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', (req) => core.onCognitionRequest(req))
+  ctx.on('carapace/cognition-request', (req) => core.onCognitionRequest(req))
 
   const reqId = 'req_session_id_test'
-  ctx.emit('orca/cognition-request', {
+  ctx.emit('carapace/cognition-request', {
     id: reqId,
     attentions: [{
       id: 'att_sid_1',

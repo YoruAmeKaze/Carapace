@@ -1,12 +1,12 @@
 /**
  * IntentionStore 类型契约
  *
- * Intention 是 Orca 自主形成的意图：跨请求持久化、可延迟、可由 Scheduler 唤醒。
+ * Intention 是 Carapace 自主形成的意图：跨请求持久化、可延迟、可由 Scheduler 唤醒。
  *
  * 与现有类型的边界：
- *   OrcaTask      — 单次 Cognition 会话的任务过程，纯内存，重启不恢复
+ *   CarapaceTask      — 单次 Cognition 会话的任务过程，纯内存，重启不恢复
  *   ShortTermTask — 规则从消息流抽取的文字快照，无法主动触发
- *   Intention     — Orca 自主意图，JSONL 持久化，Scheduler 可唤醒
+ *   Intention     — Carapace 自主意图，JSONL 持久化，Scheduler 可唤醒
  */
 
 /** 意图来源：用户请求产生 / 认知过程主动产生 / 定时规则触发 */
@@ -154,7 +154,7 @@ export interface IntentionStore {
 
   /**
    * 将 pending/deferred 意图标记为 active
-   * 用于 CognitiveScheduler 在发出 orca/cognition-request 前调用
+   * 用于 CognitiveScheduler 在发出 carapace/cognition-request 前调用
    */
   activate(intentionId: string): Intention | undefined
 

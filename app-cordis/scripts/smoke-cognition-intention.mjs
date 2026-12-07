@@ -16,7 +16,7 @@ async function run(response, { metadata, store = true, throwStore = false } = {}
     resolve(id) { if (throwStore) throw Error('store unavailable'); resolved.push(id) },
   })
   ctx.provide('llm', { chat: async () => { if (response instanceof Error) throw response; return response } })
-  ctx.on('orca/cognition-output', (output) => outputs.push(output))
+  ctx.on('carapace/cognition-output', (output) => outputs.push(output))
   createCognitionCore(ctx).onCognitionRequest({
     id: 'request', trigger: secret, createdAt: Date.now(), sessionId: 'dashboard:test',
     attentions: [{ id: 'attention', ruleId: 'test', priority: 'high', reason: secret, action: 'no_action', source: 'dashboard', evaluatedAt: Date.now(), metadata }],

@@ -15,12 +15,12 @@ let executed = []
 let results = []
 let available = true
 const handler = { name: 'test.write', action: 'test.write', requiresConfirmation: true, async execute(input) { executed.push(input); await Promise.resolve(); return { success: true, action: input.action, decisionId: input.decisionId, executedAt: Date.now() } } }
-const dataDir = await mkdtemp(join(tmpdir(), 'orca-confirm-lifecycle-'))
+const dataDir = await mkdtemp(join(tmpdir(), 'carapace-confirm-lifecycle-'))
 const store = createIntentionStore({ dataDir })
 const confirm = createActionConfirmation({ getStore: () => store, identify: id => id === 'trusted' ? original : undefined, request: async (_identity, text) => { prompt = text; return true }, publish: result => results.push(result), isRegistered: h => available && h === handler })
 const executor = createActionExecutor({ confirm: confirm.request })
 executor.registry.register(handler)
-const input = { action: 'test.write', actionExecutionId: 'a', arguments: { amount: 3 }, reason: '', conversationId: 'orca-main', channelSessionId: 'qq:123', sourceEventId: 'trusted', decisionId: 'd', attentionId: 'i', ruleId: 'test', priority: 'normal', decidedAt: now }
+const input = { action: 'test.write', actionExecutionId: 'a', arguments: { amount: 3 }, reason: '', conversationId: 'carapace-main', channelSessionId: 'qq:123', sourceEventId: 'trusted', decisionId: 'd', attentionId: 'i', ruleId: 'test', priority: 'normal', decidedAt: now }
 try {
   assert.equal((await executor.executeAction({ ...input, sourceEventId: 'forged' })).error, 'CONFIRMATION_IDENTITY_UNAVAILABLE')
   assert.equal((await executor.executeAction({ ...input, channelSessionId: 'dashboard:123' })).error, 'CONFIRMATION_IDENTITY_UNAVAILABLE')

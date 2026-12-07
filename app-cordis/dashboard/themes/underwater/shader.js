@@ -1,4 +1,4 @@
-window.orcaUnderwaterShader = [
+window.carapaceUnderwaterShader = [
         // ── Underwater: deep sea facility atmosphere ──
         // background vertical gradient — darker at bottom (depth), slightly lighter upper
         'float vy=vUv.y;vec3 bgColor=mix(vec3(.004,.009,.022),vec3(.007,.016,.036),smoothstep(.1,.82,vy));',

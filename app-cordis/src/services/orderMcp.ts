@@ -242,7 +242,7 @@ class ProviderClient {
 
   async initialize(): Promise<void> {
     if (!this.spec.enabled || !this.spec.token) return
-    const init = await this.post('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'orca-order-actions', version: '1.0.0' } })
+    const init = await this.post('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'carapace-order-actions', version: '1.0.0' } })
     const result = init.result as Record<string, unknown> | undefined
     if (!result || typeof result.protocolVersion !== 'string') throw new Error(`${this.spec.label}: invalid initialize result`)
     await this.post('notifications/initialized')

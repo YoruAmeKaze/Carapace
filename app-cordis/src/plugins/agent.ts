@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import { personaPrompt } from '../persona.js'
 import type { ChatMessage } from '../services/llm.js'
 import type { FeishuMessageEvent } from './feishu-channel.js'
@@ -90,9 +90,9 @@ export async function handleDeleteIntent(text: string, store: JsonlInfoRecordSto
 /**
  * Agent 插件（Phase 2 升级版）：
  * 订阅 feishu/message → 删除命令（确定性）→ R0 查档案 + 待汇报队列注入 → persona + 历史 → DeepSeek → 回写历史 → reply。
- * CEO 分工（D-AGENT-10）：Orca 只做理解/查档/汇总/回复，具体事项由 InfoAgent 执行。
+ * CEO 分工（D-AGENT-10）：Carapace 只做理解/查档/汇总/回复，具体事项由 InfoAgent 执行。
  */
-export function agent(ctx: Context, config: OrcaConfig) {
+export function agent(ctx: Context, config: CarapaceConfig) {
   ctx.on('feishu/message', async (msg: FeishuMessageEvent) => {
     const { feishu, llm, sessions, worldState, contextAssembler } = ctx as {
       feishu: { sendToChat(chatId: string, text: string): Promise<void> }
@@ -124,7 +124,7 @@ export function agent(ctx: Context, config: OrcaConfig) {
         return
       }
 
-      // Legacy path（ORCA_RUNTIME_ENABLED=0）：Agent 直接处理 LLM cognition
+      // Legacy path（CARAPACE_RUNTIME_ENABLED=0）：Agent 直接处理 LLM cognition
       // CEO 前置 0：删除命令（确定性执行，不进 LLM、不进历史）
       const deleteReply = await handleDeleteIntent(msg.text, ctx.infoStore)
       if (deleteReply !== null) {
@@ -237,12 +237,12 @@ export function agent(ctx: Context, config: OrcaConfig) {
       const reply = await llm.chat(messages)
       sessions.push(DASHBOARD_SESSION, { role: 'assistant', content: reply })
       ctx.logger.info('[dashboard-chat] 回复: %s', reply.slice(0, 80))
-      eventBus.publish({ source: 'orca', type: 'dashboard-reply', data: { id: payload.id, reply, sessionId: DASHBOARD_SESSION }, priority: 1 })
+      eventBus.publish({ source: 'carapace', type: 'dashboard-reply', data: { id: payload.id, reply, sessionId: DASHBOARD_SESSION }, priority: 1 })
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err)
       ctx.logger.warn('[dashboard-chat] 处理失败: %s', detail)
       const bus = (ctx as { eventBus?: { publish(input: { source: string; type: string; data: Record<string, unknown>; priority?: number }): void } }).eventBus
-      bus?.publish({ source: 'orca', type: 'dashboard-reply', data: { id: payload.id, reply: `出错了：${detail.slice(0, 100)}`, sessionId: DASHBOARD_SESSION, error: true }, priority: 1 })
+      bus?.publish({ source: 'carapace', type: 'dashboard-reply', data: { id: payload.id, reply: `出错了：${detail.slice(0, 100)}`, sessionId: DASHBOARD_SESSION, error: true }, priority: 1 })
     }
   })
 }

@@ -103,22 +103,22 @@ function mkPcAppFocus(app) {
 // ────────────────────────────────────────────────────────────
 {
   const engine = createAttentionEngine()
-  const previousUser = process.env.ORCA_IM_QQ_USER_ID
+  const previousUser = process.env.CARAPACE_IM_QQ_USER_ID
   const envelope = { direction: 'in', senderId: '12345', conversationId: '67890', messageId: '1', content: 'hello', metadata: { isGroup: true } }
   const qqEvent = { id: 'qq-test', source: 'im.qq', type: 'im.message.received', data: { envelope }, timestamp: Date.now() }
   const qqReason = () => engine.evaluate({ event: qqEvent, state: mkState() }).find(item => item.ruleId === 'qq-message')?.reason ?? ''
-  process.env.ORCA_IM_QQ_USER_ID = '12345'
+  process.env.CARAPACE_IM_QQ_USER_ID = '12345'
   check('QQ owner: untrusted sender is external', qqReason().includes('外部 QQ 消息'))
   trustQQEnvelope(envelope)
   check('QQ owner: trusted matching sender is owner', qqReason().includes('用户本人发来'))
-  process.env.ORCA_IM_QQ_USER_ID = '54321'
+  process.env.CARAPACE_IM_QQ_USER_ID = '54321'
   check('QQ owner: different sender is external', qqReason().includes('外部 QQ 消息'))
-  process.env.ORCA_IM_QQ_USER_ID = ''
+  process.env.CARAPACE_IM_QQ_USER_ID = ''
   check('QQ owner: unset configuration is external', qqReason().includes('外部 QQ 消息'))
-  process.env.ORCA_IM_QQ_USER_ID = 'invalid'
+  process.env.CARAPACE_IM_QQ_USER_ID = 'invalid'
   check('QQ owner: invalid configuration is external', qqReason().includes('外部 QQ 消息'))
-  if (previousUser === undefined) delete process.env.ORCA_IM_QQ_USER_ID
-  else process.env.ORCA_IM_QQ_USER_ID = previousUser
+  if (previousUser === undefined) delete process.env.CARAPACE_IM_QQ_USER_ID
+  else process.env.CARAPACE_IM_QQ_USER_ID = previousUser
   check('R8.A0: ruleCount === 10（含 QQ 与 WNL 观察规则）', engine.ruleCount() === 10)
   // 注意：ruleRegistrySize 包含用户消息、QQ 消息与点餐 Action 结果规则。
   check('R8.A0b: ruleRegistrySize === 10', ruleRegistrySize() === 10)

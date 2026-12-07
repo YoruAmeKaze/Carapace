@@ -2,7 +2,7 @@ import { createDecipheriv, createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { trustChannelMessage } from '../services/channelIdentity.js'
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 
 /** 飞书消息到达事件（agent 插件订阅） */
 export interface FeishuMessageEvent {
@@ -80,9 +80,9 @@ function decodePayload(body: Buffer, key?: string): { payload: FeishuPayload; en
   return { payload, encrypted: true }
 }
 
-export function feishuChannel(ctx: Context, config: OrcaConfig) {
+export function feishuChannel(ctx: Context, config: CarapaceConfig) {
   if (!config.feishuEnabled) {
-    ctx.logger.info('[feishu-channel] 已关闭，ORCA_FEISHU_ENABLED=0')
+    ctx.logger.info('[feishu-channel] 已关闭，CARAPACE_FEISHU_ENABLED=0')
     return
   }
   const encryptKey = process.env.FEISHU_ENCRYPT_KEY?.trim() || undefined

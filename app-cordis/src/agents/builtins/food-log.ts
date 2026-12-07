@@ -66,7 +66,7 @@ function parseRecognition(raw: string): { food: string; kcal: number; confidence
 
 /**
  * food-agent：食物识别 InfoAgent（首批 Push 源，§13 走查示例）。
- * 双向模式（D-AGENT-08）：Pull = Orca 问询即时识别；Push = 识别结果自动写 food-log 档案。
+ * 双向模式（D-AGENT-08）：Pull = Carapace 问询即时识别；Push = 识别结果自动写 food-log 档案。
  * 推理型（kind=llm）：内部调用 Qwen 视觉（services/vision.ts）。
  * 隐私（D-AGENT-12）：payload 只存本地路径引用（photoRef: local://...），ttl 7 天，L1 不落明文日志。
  */
@@ -75,7 +75,7 @@ export const foodLogAgent: InfoAgent<FoodLogInput, FoodLogOutput> = {
     name: 'food-agent',
     description:
       '食物拍照识别（推理型，内部 Qwen 视觉）：输入图片路径或 URL，识别食物名称、估算热量(kcal)与置信度；' +
-      '识别结果自动写入 food-log 档案（Push）并即时返回（Pull），Orca 查"吃了多少卡"时可直接命中档案复用。',
+      '识别结果自动写入 food-log 档案（Push）并即时返回（Pull），Carapace 查"吃了多少卡"时可直接命中档案复用。',
     tags: ['food', 'diet', '热量', '卡路里', '饮食', '摄入', 'kcal'],
     inputSchema: {
       type: 'object',

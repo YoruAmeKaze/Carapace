@@ -72,7 +72,7 @@ export function createCampusNoticesAgent(manager: StdioMcpClientManager, store: 
 }
 
 export function infoAgentsCampus(ctx: Context) {
-  if (process.env.ORCA_CAMPUS_AGENT_ENABLED !== '1') return
+  if (process.env.CARAPACE_CAMPUS_AGENT_ENABLED !== '1') return
   const manager = ctx.get('stdioMcp') as StdioMcpClientManager
   ctx.infoAgents.register(createCampusNoticesAgent(manager, ctx.infoStore))
 }

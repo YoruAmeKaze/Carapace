@@ -29,7 +29,7 @@ export function createCampusNoticeSchedule(registry: InfoAgentRegistry, executor
 }
 
 export function campusNoticeSchedule(ctx: Context) {
-  if (process.env.ORCA_CAMPUS_DAILY_ENABLED !== '1') return
+  if (process.env.CARAPACE_CAMPUS_DAILY_ENABLED !== '1') return
   const bus = ctx.get('eventBus') as EventBus
   const handle = createCampusNoticeSchedule(ctx.infoAgents, ctx.infoExecutor, ctx.infoStore, ctx.logger)
   const unsubscribe = bus.subscribe({ source: 'scheduler', type: 'scheduler:tick' }, event => handle(event.timestamp))

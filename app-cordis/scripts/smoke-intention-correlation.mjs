@@ -42,9 +42,9 @@ async function run(responses, success = true, { executor = true } = {}) {
   const scheduler = createCognitiveScheduler(ctx)
   const core = createCognitionCore(ctx)
   const attention = createAttentionEngine()
-  ctx.on('orca/cognition-request', (request) => core.onCognitionRequest(request))
-  ctx.on('orca/cognition-output', (output) => outputs.push(output))
-  ctx.on('orca/action-result', (result) => results.push(result))
+  ctx.on('carapace/cognition-request', (request) => core.onCognitionRequest(request))
+  ctx.on('carapace/cognition-output', (output) => outputs.push(output))
+  ctx.on('carapace/action-result', (result) => results.push(result))
   bus.subscribe({ source: 'internal', type: 'action-result' }, (event) => {
     for (const item of attention.evaluate({ event, state })) {
       if (item.ruleId === 'internal-action-result') scheduler.enqueue(item)
@@ -79,7 +79,7 @@ assert.equal(noop.results[0].action, 'no_action')
   ctx.logger.exporter({ colors: 0, levels: { default: 1 }, export() {} })
   const scheduler = createCognitiveScheduler(ctx)
   const requests = []
-  ctx.on('orca/cognition-request', (request) => { requests.push(request); ctx.emit('cognition/started', request.id, request.id) })
+  ctx.on('carapace/cognition-request', (request) => { requests.push(request); ctx.emit('cognition/started', request.id, request.id) })
   const make = (id) => ({ id, ruleId: 'intention.wake', reason: id, priority: 'normal', action: 'ignore', sessionId: 'same', metadata: { intentionId: id }, stateSnapshot: getInitialState(Date.now()), evaluatedAt: Date.now() })
   scheduler.enqueue(make('one'))
   scheduler.enqueue(make('two'))

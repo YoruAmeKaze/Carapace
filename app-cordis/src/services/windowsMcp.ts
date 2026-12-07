@@ -151,7 +151,7 @@ export function createWindowsMcpService(config: WindowsMcpConfig, logger?: Windo
       const initializedResult = await client.request('initialize', {
         protocolVersion: config.protocolVersion,
         capabilities: {},
-        clientInfo: { name: 'orca', version: '0.7.1' },
+        clientInfo: { name: 'carapace', version: '0.7.1' },
       })
       if (!initializedResult || typeof initializedResult !== 'object') throw new Error('Windows-MCP initialize 返回结构未知')
       await client.request('notifications/initialized')

@@ -32,16 +32,16 @@ ctx.provide('feishu', { sendToChat: async () => { throw new Error('dashboard rep
 
 const attentions = []
 const replies = []
-ctx.on('orca/attention', (item) => attentions.push(item))
-ctx.eventBus.subscribe({ source: 'orca', type: 'dashboard-reply' }, (event) => replies.push(event))
+ctx.on('carapace/attention', (item) => attentions.push(item))
+ctx.eventBus.subscribe({ source: 'carapace', type: 'dashboard-reply' }, (event) => replies.push(event))
 
 await ctx.plugin(attentionEngine, config)
 await ctx.plugin(cognitionOutputPlugin, config)
 
 const scheduler = createCognitiveScheduler(ctx)
 const core = createCognitionCore(ctx)
-ctx.on('orca/attention', (item) => scheduler.enqueue(item))
-ctx.on('orca/cognition-request', (request) => core.onCognitionRequest(request))
+ctx.on('carapace/attention', (item) => scheduler.enqueue(item))
+ctx.on('carapace/cognition-request', (request) => core.onCognitionRequest(request))
 dashboardAdapter(ctx, config)
 
 ctx.emit('dashboard/message', { id: 'dashboard-smoke-1', text: '请告诉我当前状态', device: 'mobile' })
@@ -56,7 +56,7 @@ check('DR4 Cognition 输出已回到 Dashboard EventBus', replies.length === 1)
 check('DR5 回复关联原请求且内容正确', replies[0]?.data.correlationId === 'dashboard-smoke-1' && replies[0]?.data.reply === 'Dashboard runtime reply')
 check('DR5b 回复拥有独立 messageId / sequence / idempotencyKey', typeof replies[0]?.data.messageId === 'string' && replies[0]?.data.sequence === 1 && typeof replies[0]?.data.idempotencyKey === 'string')
 
-// 工具结果经 EventBus → Attention → CognitionCore，再以 Orca 文本回复回到 Dashboard。
+// 工具结果经 EventBus → Attention → CognitionCore，再以 Carapace 文本回复回到 Dashboard。
 ctx.eventBus.publish({
   source: 'internal', type: 'action-result', sessionId: dashboardEvent.sessionId,
   data: {
@@ -71,10 +71,10 @@ const resultAttention = attentions.find((item) => item.ruleId === 'internal-acti
 check('DR6 查询结果 Event 进入 Attention 并保留原 Dashboard 会话',
   resultAttention?.sessionId === dashboardEvent.sessionId && resultAttention?.dashboardMessageId === dashboardEvent.data.id)
 check('DR7 查询结果 Event 内容进入 CognitionCore prompt', prompts.length === 2 && prompts[1].includes('麦当劳中心食堂店'))
-check('DR8 查询结果由 CognitionCore 生成 Orca 回复返回 Dashboard',
+check('DR8 查询结果由 CognitionCore 生成 Carapace 回复返回 Dashboard',
   replies.length === 2 && replies[1]?.data.correlationId === dashboardEvent.data.id && replies[1]?.data.reply === '查到了麦当劳中心食堂店。')
-ctx.emit('orca/cognition-output', {
-  cognitionId: 'qq-dashboard-cognition', requestId: 'qq-dashboard-request', conversationId: 'orca-main', taskId: 'task', generation: 1,
+ctx.emit('carapace/cognition-output', {
+  cognitionId: 'qq-dashboard-cognition', requestId: 'qq-dashboard-request', conversationId: 'carapace-main', taskId: 'task', generation: 1,
   output: 'QQ message should reply on Dashboard', outputType: 'text/reply', conversationTurnId: 'qq-turn', sequence: 1,
   messageId: 'qq-dashboard-message', idempotencyKey: 'qq-dashboard-idempotency', attentionIds: ['qq-attention'],
   dashboardMessageId: 'qq-dashboard-origin', channelSessionId: 'qq:3871690994',

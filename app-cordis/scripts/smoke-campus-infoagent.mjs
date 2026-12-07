@@ -6,7 +6,7 @@ import { createCampusNoticesAgent } from '../dist/plugins/info-agents-campus.js'
 import { JsonlInfoRecordStore } from '../dist/agents/store.js'
 import { InfoAgentRegistry } from '../dist/agents/registry.js'
 import { InfoExecutor } from '../dist/agents/executor.js'
-const dir = await mkdtemp(join(tmpdir(), 'orca-campus-test-'))
+const dir = await mkdtemp(join(tmpdir(), 'carapace-campus-test-'))
 const logger = { info() {}, warn() {} }
 const store = new JsonlInfoRecordStore(dir)
 const data = { sourceId: 'cqupt-jwc', fetchedAt: new Date().toISOString(), notices: [{ title: 'Notice', url: 'https://jw.cqupt.edu.cn/info/1.htm', publishedAt: null }] }

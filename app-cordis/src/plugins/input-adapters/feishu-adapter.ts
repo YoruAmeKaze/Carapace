@@ -1,9 +1,9 @@
 /**
- * Feishu Input Adapter —— 飞书事件 → OrcaEvent 翻译层
+ * Feishu Input Adapter —— 飞书事件 → CarapaceEvent 翻译层
  *
  * 职责：
  * - 订阅现有 'feishu/message' 与 'feishu/image' 事件
- * - 翻译为 OrcaEvent 并发布到 EventBus
+ * - 翻译为 CarapaceEvent 并发布到 EventBus
  *
  * 设计原则：
  * - **不修改** feishu-channel.ts（零侵入；现有 agent / image-router / dashboard 订阅完全不受影响）
@@ -12,15 +12,15 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../../config.js'
+import type { CarapaceConfig } from '../../config.js'
 import type { EventBus } from '../../services/eventBus.js'
 import type { FeishuImageEvent, FeishuMessageEvent } from '../feishu-channel.js'
-import type { ConversationStore } from '../../types/orca-domain.js'
+import type { ConversationStore } from '../../types/carapace-domain.js'
 import { channelIdentity, trustChannelMessage } from '../../services/channelIdentity.js'
 
 import { feishuWebhookProtocol } from '../channels/protocols/feishu-webhook.js'
 /**
- * 翻译飞书消息事件为 OrcaEvent（priority=1 normal）
+ * 翻译飞书消息事件为 CarapaceEvent（priority=1 normal）
  */
 function feishuMessageToEvent(msg: FeishuMessageEvent) {
   const envelope = feishuWebhookProtocol.normalize(msg)
@@ -49,7 +49,7 @@ function feishuMessageToEvent(msg: FeishuMessageEvent) {
 }
 
 /**
- * 翻译飞书图片事件为 OrcaEvent（priority=1 normal，type=notification）
+ * 翻译飞书图片事件为 CarapaceEvent（priority=1 normal，type=notification）
  */
 function feishuImageToEvent(img: FeishuImageEvent) {
   return {
@@ -69,10 +69,10 @@ function feishuImageToEvent(img: FeishuImageEvent) {
   }
 }
 
-export function feishuAdapter(ctx: Context, _config: OrcaConfig) {
+export function feishuAdapter(ctx: Context, _config: CarapaceConfig) {
   const bus = ctx.eventBus
   if (!bus) {
-    ctx.logger.warn('[feishu-adapter] eventBus 未注入，跳过（Orca Runtime 未启用？）')
+    ctx.logger.warn('[feishu-adapter] eventBus 未注入，跳过（Carapace Runtime 未启用？）')
     return
   }
 
@@ -83,7 +83,7 @@ export function feishuAdapter(ctx: Context, _config: OrcaConfig) {
       const identity = channelIdentity(msg)
       if (identity) trustChannelMessage(event.data, identity)
       const store = ctx.get('conversationStore') as ConversationStore | undefined
-      store?.append({ messageId: msg.messageId || msg.eventId, conversationId: 'orca-main', channelSessionId: event.sessionId, direction: 'user', text: msg.text, source: 'feishu', visibility: 'channel', deliveryStatus: 'received', timestamp: Date.now() })
+      store?.append({ messageId: msg.messageId || msg.eventId, conversationId: 'carapace-main', channelSessionId: event.sessionId, direction: 'user', text: msg.text, source: 'feishu', visibility: 'channel', deliveryStatus: 'received', timestamp: Date.now() })
       ctx.logger.info('[feishu-adapter] input received channel=feishu sessionId=%s requestId=%s', event.sessionId, msg.eventId || msg.messageId)
       bus.publish(event)
       ctx.logger.debug('[feishu-adapter] event published channel=feishu sessionId=%s requestId=%s', event.sessionId, event.id)

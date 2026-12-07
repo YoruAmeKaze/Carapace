@@ -1,5 +1,5 @@
 /**
- * Orca AttentionRuleConfigLoader —— Phase 3.B.rule-config
+ * Carapace AttentionRuleConfigLoader —— Phase 3.B.rule-config
  *
  * 设计原则（用户决策）：
  * - 只支持 JSON（项目无 YAML 依赖；不新增依赖）

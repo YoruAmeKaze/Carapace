@@ -1,10 +1,10 @@
 /**
- * Orca World State Updater —— Cordis plugin（Phase 2.A + Phase 2.C + Phase 3 接口扩展）
+ * Carapace World State Updater —— Cordis plugin（Phase 2.A + Phase 2.C + Phase 3 接口扩展）
  *
  * 职责：
  * - 创建 WorldStateService 实例（state + prev capture 由 service 内部管理）
  * - 订阅 EventBus 所有事件（minPriority=0）
- * - 每个事件：applyReducers() → service.applyUpdate() → 字段级变化检测 → 必要时 emit 'orca/state_changed'
+ * - 每个事件：applyReducers() → service.applyUpdate() → 字段级变化检测 → 必要时 emit 'carapace/state_changed'
  * - **Phase 2.C**：setInterval time tick，每 N ms 重算 time 字段 + deriveUserStatus（awake → away）
  * - 通过 ctx.provide('worldState', service) 暴露 WorldStateService（含 getState + getPrevState）
  * - 返回 dispose 钩子：clearInterval + unsubscribe
@@ -21,7 +21,7 @@
  * 变化检测策略（用户明确要求"不要简单依赖对象引用"）：
  * - 比较 reducer 输出前后的 WorldState JSON 序列化是否一致
  * - 一致 → 跳过 emit（不调 applyUpdate，prev 不更新）
- * - 不一致 → service.applyUpdate() 生成新 state + emit 'orca/state_changed'
+ * - 不一致 → service.applyUpdate() 生成新 state + emit 'carapace/state_changed'
  *
  * Cordis quirk 防护：
  * - inject = ['eventBus']（v0.3.0 教训：漏声明 inject 致 async reject → 崩进程）
@@ -31,9 +31,9 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { EventBus } from '../services/eventBus.js'
-import type { OrcaEvent } from '../types/event.js'
+import type { CarapaceEvent } from '../types/event.js'
 import type { WorldState } from '../types/worldState.js'
 import {
   applyReducers,
@@ -60,10 +60,10 @@ function statesEqualTime(a: WorldState['time'], b: WorldState['time']): boolean 
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-export function worldStateUpdater(ctx: Context, config: OrcaConfig) {
+export function worldStateUpdater(ctx: Context, config: CarapaceConfig) {
   const bus = ctx.eventBus
   if (!bus) {
-    ctx.logger.warn('[world-state-updater] eventBus 未注入，跳过（Orca Runtime 未启用？）')
+    ctx.logger.warn('[world-state-updater] eventBus 未注入，跳过（Carapace Runtime 未启用？）')
     return
   }
 
@@ -82,7 +82,7 @@ export function worldStateUpdater(ctx: Context, config: OrcaConfig) {
   // 2. 订阅 EventBus（所有事件）
   // 使用 minPriority=0 + 不指定 source/type，匹配所有事件。
   // handler 必须 try/catch（cordis quirk：async reject → unhandledRejection 崩进程）
-  const unsubscribe = bus.subscribe({ minPriority: 0 }, (event: OrcaEvent) => {
+  const unsubscribe = bus.subscribe({ minPriority: 0 }, (event: CarapaceEvent) => {
     try {
       // 1. 取当前 state（service 会 capture prev）
       const prev = service.getState()
@@ -108,8 +108,8 @@ export function worldStateUpdater(ctx: Context, config: OrcaConfig) {
         event.id,
       )
 
-      // emit 'orca/state_changed'（Phase 3 Attention Engine 会订阅）
-      ctx.emit('orca/state_changed', updated)
+      // emit 'carapace/state_changed'（Phase 3 Attention Engine 会订阅）
+      ctx.emit('carapace/state_changed', updated)
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err)
       ctx.logger.warn('[world-state-updater] handler 异常 (source=%s type=%s): %s',
@@ -148,7 +148,7 @@ export function worldStateUpdater(ctx: Context, config: OrcaConfig) {
         '[world-state-updater] timer tick 触发（timeChanged=%s userChanged=%s → status=%s）',
         timeChanged, userChanged, next.user.status,
       )
-      ctx.emit('orca/state_changed', next)
+      ctx.emit('carapace/state_changed', next)
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err)
       ctx.logger.warn('[world-state-updater] timer tick 异常: %s', detail)

@@ -7,7 +7,7 @@
  * - 创建 MemoryAttentionAdapter 实例
  * - 启动轮询
  * - 订阅 memory_changed 事件（Phase 5.4.B）
- * - 通过 ctx.emit('orca/attention', item) 注入事件流
+ * - 通过 ctx.emit('carapace/attention', item) 注入事件流
  * - 返回 dispose 钩子
  *
  * 不做（Phase 5.4.A+B MVP）：
@@ -19,7 +19,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { AttentionItem } from '../types/attention.js'
 import type { MemoryChangedEvent } from '../types/memory.js'
 import {
@@ -29,7 +29,7 @@ import {
 
 export function memoryAttentionAdapter(
   ctx: Context,
-  config: OrcaConfig,
+  config: CarapaceConfig,
 ): () => void {
   const memory = ctx.get('memory')
   if (!memory) {
@@ -45,7 +45,7 @@ export function memoryAttentionAdapter(
   }
 
   if (!adapterConfig.enabled) {
-    ctx.logger?.info('[memory-attention-adapter] ORCA_MEMORY_ATTENTION_ENABLED=0，已关闭')
+    ctx.logger?.info('[memory-attention-adapter] CARAPACE_MEMORY_ATTENTION_ENABLED=0，已关闭')
     return () => {}
   }
 

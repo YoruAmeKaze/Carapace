@@ -24,7 +24,7 @@ const SCREEN_ANALYSIS_SCHEMA = {
 async function downscaleScreenshot(image: { mimeType: string; base64: string }): Promise<{ mimeType: string; base64: string }> {
   const input = Buffer.from(image.base64, 'base64')
   if (!input.length || input.length > MAX_VL_IMAGE_BYTES) throw new Error('屏幕截图为空或超过 2 MiB 限制')
-  const executable = process.env.ORCA_IMAGE_MAGICK_PATH?.trim() || 'magick.exe'
+  const executable = process.env.CARAPACE_IMAGE_MAGICK_PATH?.trim() || 'magick.exe'
   const args = ['-', '-auto-orient', '-resize', '1280x720>', '-strip', 'png:-']
   const child = spawn(executable, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
   const chunks: Buffer[] = []

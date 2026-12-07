@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { DefaultStdioMcpClientManager, parseStdioMcpServersConfig } from '../dist/services/stdioMcpClientManager.js'
 const config = { command: process.execPath, args: ['scripts/fixtures/stdio-mcp-server.mjs'], heartbeatIntervalMs: 50 }
 const manager = new DefaultStdioMcpClientManager()
-manager.load(parseStdioMcpServersConfig(JSON.stringify({ one: config, two: config, three: config, bad: { command: 'missing-orca-command-987654' }, hang: { command: process.execPath, args: ['scripts/fixtures/stdio-mcp-hang.mjs'], startupTimeoutMs: 200 } })))
+manager.load(parseStdioMcpServersConfig(JSON.stringify({ one: config, two: config, three: config, bad: { command: 'missing-carapace-command-987654' }, hang: { command: process.execPath, args: ['scripts/fixtures/stdio-mcp-hang.mjs'], startupTimeoutMs: 200 } })))
 assert.equal(manager.listClients().length, 5)
 try {
   await manager.startAll()

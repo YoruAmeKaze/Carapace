@@ -4,8 +4,8 @@
  * 挂载：MemoryStore 之后（依赖 ctx.memory）
  *
  * 订阅：
- * - 'orca/event'（EventBus 事件）→ EpisodeEngine.handleEvent
- * - 'orca/state_changed'（WorldState 变化）→ EpisodeEngine.handleStateChange
+ * - 'carapace/event'（EventBus 事件）→ EpisodeEngine.handleEvent
+ * - 'carapace/state_changed'（WorldState 变化）→ EpisodeEngine.handleStateChange
  *
  * 约束：
  * - 纯规则，无 LLM
@@ -26,12 +26,12 @@ export function episodeEnginePlugin(ctx: Context): () => void {
   const engine = createEpisodeEngine(ctx)
 
   // 监听 EventBus 事件（ctx.on 返回 unsubscribe）
-  const eventUnsubscribe = ctx.on('orca/event', (event: unknown) => {
+  const eventUnsubscribe = ctx.on('carapace/event', (event: unknown) => {
     void engine.handleEvent(event as Parameters<typeof engine.handleEvent>[0])
   })
 
   // 监听 WorldState 变化
-  const stateUnsubscribe = ctx.on('orca/state_changed', (state: unknown, prev: unknown) => {
+  const stateUnsubscribe = ctx.on('carapace/state_changed', (state: unknown, prev: unknown) => {
     void engine.handleStateChange(
       state as Parameters<typeof engine.handleStateChange>[0],
       prev as Parameters<typeof engine.handleStateChange>[1],

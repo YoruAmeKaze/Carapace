@@ -1,7 +1,7 @@
 /**
  * EpisodeEngine —— 短期记忆生成引擎（Phase 5.1 MVP）
  *
- * 设计依据：D-AGENT-17 v1.1（guide/branch/memory/orca-memory-design.md v1.1 §3.1 / §4.1）
+ * 设计依据：D-AGENT-17 v1.1（guide/branch/memory/carapace-memory-design.md v1.1 §3.1 / §4.1）
  *
  * 职责：
  * - 监听 EventBus 事件，生成 Episode
@@ -21,7 +21,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Episode } from '../types/memory.js'
-import type { OrcaEvent } from '../types/event.js'
+import type { CarapaceEvent } from '../types/event.js'
 import type { WorldState } from '../types/worldState.js'
 
 // ── 配置常量 ────────────────────────────────────────────────────────────
@@ -61,7 +61,7 @@ export class EpisodeEngine {
    * 处理 EventBus 事件，检测 message.burst。
    * 供 plugin 调用（ctx.on 回调透传）。
    */
-  async handleEvent(event: OrcaEvent): Promise<void> {
+  async handleEvent(event: CarapaceEvent): Promise<void> {
     // 仅处理 feishu 消息事件
     if (event.source !== 'feishu' || event.type !== 'message') return
 
@@ -124,7 +124,7 @@ export class EpisodeEngine {
 
   /**
    * 处理 WorldState 变化，检测 state.transition。
-   * 供 plugin 调用（ctx.on('orca/state_changed') 回调透传）。
+   * 供 plugin 调用（ctx.on('carapace/state_changed') 回调透传）。
    */
   async handleStateChange(newState: WorldState, prevState: WorldState | null): Promise<void> {
     if (!prevState) return

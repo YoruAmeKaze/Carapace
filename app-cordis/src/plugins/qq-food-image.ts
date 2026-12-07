@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { MessageEnvelope } from '../types/im.js'
-import type { OrcaEvent } from '../types/event.js'
+import type { CarapaceEvent } from '../types/event.js'
 import { processFoodImage } from './food-image.js'
 
 const ALLOWED_HOSTS = new Set(['multimedia.nt.qq.com', 'gchat.qpic.cn', 'c2cpicdw.qpic.cn'])
@@ -38,9 +38,9 @@ export async function downloadQQImage(ref: string, fetcher: typeof fetch = fetch
   return { bytes, extension }
 }
 
-export function createQQFoodImageHandler(config: Pick<OrcaConfig, 'chatBindings'>, processImage: (ref: string) => Promise<void>, logger: { warn(msg: string, ...args: unknown[]): void }) {
+export function createQQFoodImageHandler(config: Pick<CarapaceConfig, 'chatBindings'>, processImage: (ref: string) => Promise<void>, logger: { warn(msg: string, ...args: unknown[]): void }) {
   const seen = new Map<string, number>()
-  return async (event: OrcaEvent): Promise<void> => {
+  return async (event: CarapaceEvent): Promise<void> => {
     if (event.source !== 'im.qq' || event.type !== 'im.message.received') return
     const envelope = event.data.envelope as MessageEnvelope | undefined
     if (!envelope || !trustedEnvelopes.has(envelope) || envelope.direction !== 'in' || !envelope.metadata?.isGroup || !envelope.conversationId || !envelope.messageId || event.sessionId !== `qq:${envelope.conversationId}`) return
@@ -59,7 +59,7 @@ export function createQQFoodImageHandler(config: Pick<OrcaConfig, 'chatBindings'
   }
 }
 
-export function qqFoodImage(ctx: Context, config: OrcaConfig) {
+export function qqFoodImage(ctx: Context, config: CarapaceConfig) {
   const handler = createQQFoodImageHandler(config, async ref => {
     const image = await downloadQQImage(ref)
     await processFoodImage(image.bytes, { vision: ctx.vision, store: ctx.infoStore, logger: ctx.logger, imagesDir: config.imagesDir, signal: AbortSignal.timeout(90_000), imageExtension: image.extension })

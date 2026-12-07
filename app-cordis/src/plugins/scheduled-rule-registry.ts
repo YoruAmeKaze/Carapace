@@ -35,11 +35,11 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { EventBus } from '../services/eventBus.js'
 import { createScheduledRuleRegistry } from '../services/scheduledRuleRegistry.js'
 import type { ScheduledRuleRegistryService } from '../services/scheduledRuleRegistry.js'
-import type { OrcaEvent } from '../types/event.js'
+import type { CarapaceEvent } from '../types/event.js'
 import type { ScheduledRule } from '../types/scheduled-rule.js'
 import type { IntentionStore } from '../types/intention.js'
 import type { AttentionItem } from '../types/attention.js'
@@ -89,7 +89,7 @@ function processIntentions(ctx: Context, bus: EventBus): void {
       stateSnapshot: snapshot, evaluatedAt: now,
       metadata: { intentionId: active.intentionId, channelSessionId: active.channelSessionId, pendingAction: active.pendingAction },
     }
-    ctx.emit('orca/attention', item)
+    ctx.emit('carapace/attention', item)
   }
 }
 export async function deliverDueReminders(ctx: Context, bus: EventBus): Promise<void> {
@@ -135,11 +135,11 @@ const TEST_RULE_ALWAYS_TRIGGER: ScheduledRule = {
 /**
  * ScheduledRuleRegistry Cordis plugin
  */
-export function scheduledRuleRegistry(ctx: Context, _config: OrcaConfig) {
+export function scheduledRuleRegistry(ctx: Context, _config: CarapaceConfig) {
   const bus = ctx.eventBus
 
   if (!bus) {
-    ctx.logger.warn('[scheduled-rule-registry] eventBus 未注入，跳过（Orca Runtime 未启用？）')
+    ctx.logger.warn('[scheduled-rule-registry] eventBus 未注入，跳过（Carapace Runtime 未启用？）')
     return
   }
 
@@ -164,7 +164,7 @@ export function scheduledRuleRegistry(ctx: Context, _config: OrcaConfig) {
   let disposed = false
   const unsubscribe = bus.subscribe(
     { source: 'scheduler', type: 'scheduler:tick', minPriority: 0 },
-    (tick: OrcaEvent) => {
+    (tick: CarapaceEvent) => {
       if (disposed) return
       try {
         const triggered = registry._evaluate(tick)

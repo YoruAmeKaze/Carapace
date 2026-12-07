@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { createFilesystemActions } from '../dist/services/filesystemActions.js'
 import { createCapabilityHandlers } from '../dist/services/capability-actions.js'
 
-const root = await mkdtemp(join(tmpdir(), 'orca-fs-'))
+const root = await mkdtemp(join(tmpdir(), 'carapace-fs-'))
 try {
   await mkdir(join(root, 'nested'))
   await writeFile(join(root, 'note.txt'), 'alpha\nbeta\nneedle\n', 'utf8')

@@ -1,7 +1,7 @@
 /**
- * Stable, frontend-facing projection of the Orca Runtime.
+ * Stable, frontend-facing projection of the Carapace Runtime.
  *
- * This contract intentionally describes what Orca is doing, not how its
+ * This contract intentionally describes what Carapace is doing, not how its
  * internal reducers, rules, schedulers, or action handlers are implemented.
  * Any visual frontend may consume this contract without coupling to Runtime
  * implementation details.

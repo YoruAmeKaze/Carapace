@@ -20,16 +20,16 @@
  *                                                                    AttentionEngine（businessEvent 触发评估）
  */
 
-import type { OrcaEvent, OrcaEventSource, OrcaEventType } from './event.js'
+import type { CarapaceEvent, CarapaceEventSource, CarapaceEventType } from './event.js'
 
 /**
  * 业务事件定义（ScheduledRule 命中时发射）
  */
 export interface ScheduledBusinessEvent {
   /** 事件 source */
-  source: OrcaEventSource
+  source: CarapaceEventSource
   /** 事件 type */
-  type: OrcaEventType
+  type: CarapaceEventType
   /** 事件 data payload */
   data?: Record<string, unknown>
   /** 事件优先级，默认 1 */
@@ -41,7 +41,7 @@ export interface ScheduledBusinessEvent {
  */
 export interface ScheduledRuleContext {
   /** 当前 tick 事件 */
-  tick: OrcaEvent
+  tick: CarapaceEvent
   /** 上一次该 rule 触发的时间戳（毫秒），0 表示从未触发 */
   lastTriggeredAt: number
 }

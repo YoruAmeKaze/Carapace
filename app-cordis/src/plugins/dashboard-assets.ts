@@ -7,10 +7,10 @@ const require = createRequire(import.meta.url)
 const frontend = new URL('../../dashboard/', import.meta.url)
 const threeBuild = new URL('./', pathToFileURL(require.resolve('three')))
 const assets = new Map([
-  ['/dashboard/assets/themes/orca-prime/theme.css', [new URL('themes/orca-prime/theme.css', frontend), 'text/css']],
-  ['/dashboard/assets/themes/orca-prime/effects.js', [new URL('themes/orca-prime/effects.js', frontend), 'text/javascript']],
+  ['/dashboard/assets/themes/carapace-prime/theme.css', [new URL('themes/carapace-prime/theme.css', frontend), 'text/css']],
+  ['/dashboard/assets/themes/carapace-prime/effects.js', [new URL('themes/carapace-prime/effects.js', frontend), 'text/javascript']],
   ['/dashboard/assets/themes/underwater/theme.css', [new URL('themes/underwater/theme.css', frontend), 'text/css']],
-  ['/dashboard/assets/themes/orca-prime/shader.js', [new URL('themes/orca-prime/shader.js', frontend), 'text/javascript']],
+  ['/dashboard/assets/themes/carapace-prime/shader.js', [new URL('themes/carapace-prime/shader.js', frontend), 'text/javascript']],
   ['/dashboard/assets/themes/underwater/shader.js', [new URL('themes/underwater/shader.js', frontend), 'text/javascript']],
   ['/dashboard/assets/themes/shared/renderer.js', [new URL('themes/shared/renderer.js', frontend), 'text/javascript']],
   ['/dashboard/assets/themes/y2k/theme.css', [new URL('themes/y2k/theme.css', frontend), 'text/css']],

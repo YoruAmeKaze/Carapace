@@ -51,7 +51,7 @@ function mkExecution(overrides = {}) {
     eventId: overrides.eventId ?? 'evt_test',
     source: overrides.source ?? 'feishu',
     decidedAt: overrides.decidedAt ?? Date.now(),
-    conversationId: overrides.conversationId ?? 'orca-main',
+    conversationId: overrides.conversationId ?? 'carapace-main',
     arguments: overrides.arguments ?? {},
     ...overrides,
   }
@@ -502,8 +502,8 @@ async function runMergeE2E() {
     sentChatId !== null && sentText !== null)
   check('R18.6.5: sendToChat chatId === 注入值',
     sentChatId === targetChatId)
-  check('R18.6.6: sendToChat text 含 "[Orca]" header',
-    typeof sentText === 'string' && sentText.startsWith('[Orca]'))
+  check('R18.6.6: sendToChat text 含 "[Carapace]" header',
+    typeof sentText === 'string' && sentText.startsWith('[Carapace]'))
   check('R18.6.7: sendToChat text 含 "urgent"（merged.priority=urgent）',
     typeof sentText === 'string' && sentText.includes('urgent'))
   check('R18.6.8: sendToChat text 含 "你有 3 条待处理信息"',

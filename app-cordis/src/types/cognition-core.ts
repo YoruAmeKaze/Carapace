@@ -1,5 +1,5 @@
 /**
- * Orca CognitionCore —— 类型定义（Phase B）
+ * Carapace CognitionCore —— 类型定义（Phase B）
  *
  * 职责：
  * - 定义 CognitionSession（运行时认知会话）

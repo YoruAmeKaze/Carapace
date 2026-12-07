@@ -2,12 +2,12 @@ import { createScreenAnalyzer, ScreenAnalyzeError } from '../services/screenAnal
 import type { VisionClient } from '../services/vision.js'
 import type { ScreenAnalyzeInput } from '../types/screen.js'
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { ActionExecutorService } from '../types/action.js'
 import { createWindowsDesktopActionHandlers, createWindowsMcpService } from '../services/windowsMcp.js'
 
 /** Optional Windows-MCP read-only integration. Disabled by default and fail-closed. */
-export function windowsMcpActions(ctx: Context, config: OrcaConfig, dependencies: { createService?: typeof createWindowsMcpService; downscale?: (image: { mimeType: string; base64: string }) => Promise<{ mimeType: string; base64: string }> } = {}) {
+export function windowsMcpActions(ctx: Context, config: CarapaceConfig, dependencies: { createService?: typeof createWindowsMcpService; downscale?: (image: { mimeType: string; base64: string }) => Promise<{ mimeType: string; base64: string }> } = {}) {
   const service = (dependencies.createService ?? createWindowsMcpService)(config.windowsMcp, ctx.logger)
   let disposed = false
   void service.initialize().then(() => {

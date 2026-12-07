@@ -22,7 +22,7 @@ export class ManagedStdioMcpClient implements StdioMcpClient {
     const generation = ++this.generation
     const transport = new StdioClientTransport({ command: this.config.command, args: this.config.args, cwd: this.config.cwd, env: { ...getDefaultEnvironment(), ...this.config.env }, stderr: 'pipe' })
     transport.stderr?.on('data', () => {})
-    const client = new Client({ name: 'orca-stdio-client', version: '0.1.0' })
+    const client = new Client({ name: 'carapace-stdio-client', version: '0.1.0' })
     this.client = client
     this.transport = transport
     client.onclose = () => { if (this.generation === generation && !this.stopping && this.status === 'ready') this.disconnected() }

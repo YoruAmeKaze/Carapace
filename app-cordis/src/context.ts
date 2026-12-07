@@ -12,7 +12,7 @@ import type { InfoAgentRegistry } from './agents/registry.js'
 import type { InfoExecutor } from './agents/executor.js'
 import type { JsonlInfoRecordStore } from './agents/store.js'
 import type { InfoRecord } from './agents/types.js'
-import type { OrcaEvent } from './types/event.js'
+import type { CarapaceEvent } from './types/event.js'
 import type { WorldState } from './types/worldState.js'
 import type { AttentionItem } from './types/attention.js'
 import type { ActionResult } from './types/action.js'
@@ -27,7 +27,7 @@ import type { SkillCatalogService } from './types/skill.js'
 import type { OrderMcpService } from './services/orderMcp.js'
 import type { ConversationNext } from './types/conversation.js'
 import type { SendResult } from './types/conversation.js'
-import type { ConversationStore } from './types/orca-domain.js'
+import type { ConversationStore } from './types/carapace-domain.js'
 import type { TaskStateService } from './services/taskState.js'
 import type { WorkingMemoryVersions } from './services/workingMemoryVersions.js'
 
@@ -145,16 +145,16 @@ declare module '@deepseek-ai/cordis' {
     'feishu/image'(msg: FeishuImageEvent): void
     'dashboard/message'(msg: DashboardMessageEvent): void
     'info/record'(record: InfoRecord): void
-    'orca/event'(event: OrcaEvent): void
-    'orca/state_changed'(state: WorldState): void
-    'orca/attention'(item: AttentionItem): void
-    'orca/action-result'(result: ActionResult): void
-    'orca/cognition-request'(request: CognitiveRequest): void
+    'carapace/event'(event: CarapaceEvent): void
+    'carapace/state_changed'(state: WorldState): void
+    'carapace/attention'(item: AttentionItem): void
+    'carapace/action-result'(result: ActionResult): void
+    'carapace/cognition-request'(request: CognitiveRequest): void
     'cognition/started'(sessionId: string, requestId: string): void
     'cognition/completed'(sessionId: string, result: CognitionResult): void
     'cognition/failed'(sessionId: string, error: string): void
-    'orca/cognition-output'(output: CognitionOutput): void
-    'orca/cognition-sent'(output: CognitionOutput, result: SendResult): void
+    'carapace/cognition-output'(output: CognitionOutput): void
+    'carapace/cognition-sent'(output: CognitionOutput, result: SendResult): void
     'memory_changed'(event: import('./types/memory.js').MemoryChangedEvent): void
   }
 }

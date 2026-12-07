@@ -1,7 +1,7 @@
 /**
- * Orca LongMemory —— MemoryStore 实现（Phase 5.0 + 5.1）
+ * Carapace LongMemory —— MemoryStore 实现（Phase 5.0 + 5.1）
  *
- * 设计依据：D-AGENT-17 v1.1（guide/branch/memory/orca-memory-design.md v1.1）
+ * 设计依据：D-AGENT-17 v1.1（guide/branch/memory/carapace-memory-design.md v1.1）
  *
  * 关键约束：
  * - Mutation authority：所有 LongMemory 写必须经过此接口
@@ -40,7 +40,7 @@ import type {
   MemoryChangedEvent,
   MemoryEventType,
   MemoryStore,
-  OrcaMemoryConfig,
+  CarapaceMemoryConfig,
 } from '../types/memory.js'
 import { categoryMatches, normalizeCategory } from '../types/category.js'
 
@@ -78,7 +78,7 @@ export class JsonlMemoryStore implements MemoryStore {
   private loaded = false
 
   constructor(
-    private config: OrcaMemoryConfig,
+    private config: CarapaceMemoryConfig,
   ) {}
 
   /** 发射 memory_changed 事件（如果注册了 emitter） */
@@ -893,9 +893,9 @@ export class JsonlMemoryStore implements MemoryStore {
 /**
  * 创建 MemoryStore 实例。
  *
- * 必须在 index.ts 初始化阶段调用（确保 ORCA_MEMORY_DIR 配置已读取）。
+ * 必须在 index.ts 初始化阶段调用（确保 CARAPACE_MEMORY_DIR 配置已读取）。
  * 不要在 plugin 生命周期内重复创建（每个 plugin 实例应当接收已存在的 store 引用）。
  */
-export function createMemoryStore(config: OrcaMemoryConfig): MemoryStore {
+export function createMemoryStore(config: CarapaceMemoryConfig): MemoryStore {
   return new JsonlMemoryStore(config)
 }

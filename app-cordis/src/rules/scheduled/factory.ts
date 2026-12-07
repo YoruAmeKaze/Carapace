@@ -2,7 +2,7 @@
  * Scheduled Rules Factory（Phase 7.2）
  *
  * 职责：
- * - 读取配置（OrcaScheduledRulesConfig）
+ * - 读取配置（CarapaceScheduledRulesConfig）
  * - 创建 enabled 的 ScheduledRule 实例
  * - 返回 Rule 数组供 Registry.register() 调用
  *
@@ -12,15 +12,15 @@
  * - Factory 不订阅 EventBus
  *
  * 配置格式（Phase 7.2）：
- *   ORCA_SCHEDULER_BRIEFING_ENABLED=1
- *   ORCA_SCHEDULER_BRIEFING_INTERVAL_MS=14400000
- *   ORCA_SCHEDULER_REFLECTION_ENABLED=1
- *   ORCA_SCHEDULER_REFLECTION_INTERVAL_MS=86400000
- *   ORCA_SCHEDULER_REMINDER_ENABLED=0
- *   ORCA_SCHEDULER_REMINDER_INTERVAL_MS=3600000
+ *   CARAPACE_SCHEDULER_BRIEFING_ENABLED=1
+ *   CARAPACE_SCHEDULER_BRIEFING_INTERVAL_MS=14400000
+ *   CARAPACE_SCHEDULER_REFLECTION_ENABLED=1
+ *   CARAPACE_SCHEDULER_REFLECTION_INTERVAL_MS=86400000
+ *   CARAPACE_SCHEDULER_REMINDER_ENABLED=0
+ *   CARAPACE_SCHEDULER_REMINDER_INTERVAL_MS=3600000
  */
 
-import type { OrcaScheduledRulesConfig } from '../../config.js'
+import type { CarapaceScheduledRulesConfig } from '../../config.js'
 import type { ScheduledRule } from '../../types/scheduled-rule.js'
 import { createBriefingIntervalRule } from './briefing.js'
 import { createReflectionIntervalRule } from './reflection.js'
@@ -29,11 +29,11 @@ import { createReminderIntervalRule } from './reminder.js'
 /**
  * 根据配置创建所有 enabled 的 ScheduledRule
  *
- * @param config OrcaScheduledRulesConfig（或 undefined）
+ * @param config CarapaceScheduledRulesConfig（或 undefined）
  * @returns ScheduledRule[]（仅 enabled 的规则）
  */
 export function createScheduledRulesFromConfig(
-  config?: OrcaScheduledRulesConfig,
+  config?: CarapaceScheduledRulesConfig,
 ): ScheduledRule[] {
   const rules: ScheduledRule[] = []
 

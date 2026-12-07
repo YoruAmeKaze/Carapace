@@ -1,9 +1,9 @@
 /**
- * Orca World State —— 当前世界状态模型（Phase 2.A 最小骨架）
+ * Carapace World State —— 当前世界状态模型（Phase 2.A 最小骨架）
  *
- * WorldState 与 InfoRecord / OrcaEvent 的区别：
+ * WorldState 与 InfoRecord / CarapaceEvent 的区别：
  * - InfoRecord = 档案条目（历史事实，按 ttl 清理）
- * - OrcaEvent = 事件流（实时输入，按优先级分发，可丢弃）
+ * - CarapaceEvent = 事件流（实时输入，按优先级分发，可丢弃）
  * - **WorldState = 实时状态**（当前快照，自动覆盖；非历史，由 Reducer 从 EventStream 推导）
  *
  * 注意：以下"initial assumptions"只是 WorldStateUpdater 启动时的默认值，
@@ -11,31 +11,31 @@
  * 一旦 Reducer 收到实际事件，状态会被对应字段覆盖。
  */
 
-export const ORCA_USER_STATUSES = [
+export const CARAPACE_USER_STATUSES = [
   'awake',     // 用户清醒且活跃
   'busy',      // 用户专注中（如开会、深度工作）
   'away',      // 用户离开（30 分钟内无事件触发 Phase 2.C 的 time tick 来推导）
   'sleeping',  // 用户睡眠（iOS 健康推送 / 睡眠模式触发）
 ] as const
 
-export type UserStatus = (typeof ORCA_USER_STATUSES)[number] | (string & {})
+export type UserStatus = (typeof CARAPACE_USER_STATUSES)[number] | (string & {})
 
-export const ORCA_POWER_MODES = [
+export const CARAPACE_POWER_MODES = [
   'plugged',       // 插电
   'battery',       // 电池
   'low_battery',   // 低电量
 ] as const
 
-export type PowerMode = (typeof ORCA_POWER_MODES)[number] | (string & {})
+export type PowerMode = (typeof CARAPACE_POWER_MODES)[number] | (string & {})
 
-export const ORCA_NETWORK_STATES = [
+export const CARAPACE_NETWORK_STATES = [
   'online',
   'offline',
 ] as const
 
-export type NetworkState = (typeof ORCA_NETWORK_STATES)[number] | (string & {})
+export type NetworkState = (typeof CARAPACE_NETWORK_STATES)[number] | (string & {})
 
-export const ORCA_TIMES_OF_DAY = [
+export const CARAPACE_TIMES_OF_DAY = [
   'dawn',      // 05:00-08:00
   'morning',   // 08:00-12:00
   'afternoon', // 12:00-18:00
@@ -43,7 +43,7 @@ export const ORCA_TIMES_OF_DAY = [
   'night',     // 22:00-05:00（跨午夜）
 ] as const
 
-export type TimeOfDay = (typeof ORCA_TIMES_OF_DAY)[number] | (string & {})
+export type TimeOfDay = (typeof CARAPACE_TIMES_OF_DAY)[number] | (string & {})
 
 export interface UserState {
   status: UserStatus

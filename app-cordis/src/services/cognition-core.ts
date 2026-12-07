@@ -1,8 +1,8 @@
 /**
- * Orca CognitionCore Service —— 认知执行核心（Phase B 最小可用骨架）
+ * Carapace CognitionCore Service —— 认知执行核心（Phase B 最小可用骨架）
  *
  * 职责（Phase B）：
- * - 订阅 'orca/cognition-request' 事件
+ * - 订阅 'carapace/cognition-request' 事件
  * - 接收 CognitiveRequest → 创建 CognitionSession
  * - 发 'cognition/started'
  * - 构造最小 prompt（persona + attention reasons）→ 调用 LLM
@@ -57,8 +57,8 @@ const MAX_REACT_DURATION_MS = 2 * 60 * 1000
 const ACTION_FORMAT_ERROR = 'Runtime 拒绝了无效或未知的工具调用。只能调用本次请求中提供的一个工具，并且参数必须符合其 schema。'
 const CONVERSATION_FORMAT_ERROR = '需要回复时调用 send_reply，参数为 {"text":"...","next":"done|continue|wait"}；无需回复时调用 no_action。不要输出普通文本作为决策。'
 
-const CONTROL_REPLY = 'orca_control_send_reply'
-const CONTROL_NO_ACTION = 'orca_control_no_action'
+const CONTROL_REPLY = 'carapace_control_send_reply'
+const CONTROL_NO_ACTION = 'carapace_control_no_action'
 
 type ConversationParse = ReturnType<typeof parseConversationDecision>
 function parseToolCall(call: ChatToolCall, toolMap: Map<string, { kind: 'action'; action: string } | { kind: 'reply' } | { kind: 'no_action' }>): { intent?: CognitionAction; conversation?: ConversationParse } | null {
@@ -86,7 +86,7 @@ function buildCognitionTools(ctx: Context): { tools: ChatTool[]; map: Map<string
   const handlers = executor?.registry?.list() ?? []
   for (const handler of handlers) {
     if (!handler.llmDescription?.trim()) continue
-    const registeredName = `orca_action_${Buffer.from(handler.action, 'utf8').toString('base64url')}`
+    const registeredName = `carapace_action_${Buffer.from(handler.action, 'utf8').toString('base64url')}`
     const schema = handler.parameters ?? (ctx.get('orderMcp') as { toolSchemas?(): Array<{ action: string; inputSchema: Record<string, unknown> }> } | undefined)?.toolSchemas?.().find(item => item.action === handler.action)?.inputSchema
     if (!schema || typeof schema !== 'object') continue
     tools.push({ type: 'function', function: { name: registeredName, description: handler.llmDescription, parameters: schema } })
@@ -96,7 +96,7 @@ function buildCognitionTools(ctx: Context): { tools: ChatTool[]; map: Map<string
 }
 function isCognitionDebugEnabled(): boolean {
   // index.ts loads .env after static module imports; read lazily so the env file is visible.
-  return process.env.ORCA_COGNITION_DEBUG === '1'
+  return process.env.CARAPACE_COGNITION_DEBUG === '1'
 }
 
 function logLlmExchange(
@@ -200,7 +200,7 @@ export function createCognitionCore(ctx: Context) {
     if (next) void processRequest(next)
   }
 
-  ctx.on('orca/cognition-sent', (output: CognitionOutput, result: { ok: boolean; status?: string }) => {
+  ctx.on('carapace/cognition-sent', (output: CognitionOutput, result: { ok: boolean; status?: string }) => {
     if (!result.ok || output.outputType !== 'text/reply') return
     const channel = output.channelSessionId ?? 'runtime'
     if (output.workingMemoryVersion !== undefined && (ctx.get('workingMemoryVersions')?.current(channel) ?? 0) !== output.workingMemoryVersion) return
@@ -225,7 +225,7 @@ export function createCognitionCore(ctx: Context) {
     const attention = {
       id: randomUUID(), ruleId: 'conversation-continuation', priority: 'normal' as const,
       reason: '上一条消息已成功发送。请根据最新同会话上下文生成下一条完整消息。',
-      action: 'no_action' as const, eventId: output.messageId, source: 'orca',
+      action: 'no_action' as const, eventId: output.messageId, source: 'carapace',
       sessionId: output.channelSessionId, chatId: output.chatId,
       dashboardMessageId: output.dashboardMessageId, qqReplyKey: output.qqReplyKey, evaluatedAt: Date.now(),
       stateSnapshot: structuredClone(ctx.get('worldState')?.getState() ?? getInitialState()),
@@ -238,7 +238,7 @@ export function createCognitionCore(ctx: Context) {
     }
     const target = scheduler()
     if (target?.enqueueContinuation) target.enqueueContinuation(request)
-    else ctx.emit('orca/cognition-request', request)
+    else ctx.emit('carapace/cognition-request', request)
   })
 
   /**
@@ -280,7 +280,7 @@ export function createCognitionCore(ctx: Context) {
     let taskSnapshot: { taskId: string; updatedAt: number } | undefined
     const taskService = ctx.get('taskState')
     const contextCurrent = () => {
-      const currentTask = taskService?.getActive?.(request.conversationId ?? 'orca-main')
+      const currentTask = taskService?.getActive?.(request.conversationId ?? 'carapace-main')
       return (versions?.current(channelKey) ?? 0) === workingMemoryVersion
         && (shortTermMemory?.getVersion?.(channelKey) ?? 0) === shortTermVersion
         && (!taskSnapshot || ((!request.taskId || request.taskId === taskSnapshot.taskId) && currentTask?.taskId === taskSnapshot.taskId && currentTask.updatedAt === taskSnapshot.updatedAt))
@@ -332,8 +332,8 @@ export function createCognitionCore(ctx: Context) {
     ctx.emit('cognition/started', sessionId, request.id)
     try {
     const taskState = ctx.get('taskState') as { getOrCreate(conversationId: string, goal: string): { taskId: string } } | undefined
-    if (!request.taskId) taskState?.getOrCreate('orca-main', session.attentions.map((attention) => attention.reason).join(' ').slice(0, 500))
-    const currentTask = taskService?.getActive?.(request.conversationId ?? 'orca-main')
+    if (!request.taskId) taskState?.getOrCreate('carapace-main', session.attentions.map((attention) => attention.reason).join(' ').slice(0, 500))
+    const currentTask = taskService?.getActive?.(request.conversationId ?? 'carapace-main')
     if (currentTask) taskSnapshot = { taskId: currentTask.taskId, updatedAt: currentTask.updatedAt }
     let boundedLoopReason: string | null = null
     if (!isActionResultRound) reactBudgets.delete(channelKey)
@@ -475,7 +475,7 @@ export function createCognitionCore(ctx: Context) {
       const result: CognitionResult = {
         cognitionId: sessionId,
         requestId: request.id,
-        conversationId: request.conversationId ?? 'orca-main',
+        conversationId: request.conversationId ?? 'carapace-main',
         taskId: request.taskId ?? 'task-unknown',
         generation: request.generation ?? 0,
         workingMemoryVersion,
@@ -535,12 +535,12 @@ export function createCognitionCore(ctx: Context) {
       }
 
       if (!contextCurrent() || !ownsRequest(channelKey, request)) return
-      ctx.emit('orca/cognition-output', {
+      ctx.emit('carapace/cognition-output', {
         workingMemoryVersion,
         shortTermMemoryVersion: shortTermVersion,
         cognitionId: sessionId,
         requestId: request.id,
-        conversationId: request.conversationId ?? 'orca-main',
+        conversationId: request.conversationId ?? 'carapace-main',
         taskId: request.taskId ?? 'task-unknown',
         generation: request.generation ?? 0,
         output,
@@ -584,12 +584,12 @@ export function createCognitionCore(ctx: Context) {
 
       ctx.emit('cognition/failed', sessionId, error)
       // error output 也通过 boundary 传递，使 consumer 可以决定如何处理
-      ctx.emit('orca/cognition-output', {
+      ctx.emit('carapace/cognition-output', {
         cognitionId: sessionId,
         requestId: request.id,
         output: error,
         outputType: 'error',
-        conversationId: request.conversationId ?? 'orca-main',
+        conversationId: request.conversationId ?? 'carapace-main',
         taskId: request.taskId ?? 'task-unknown',
         generation: request.generation ?? 0,
         ...createConversationMetadata(request.conversationTurnId ? String(request.conversationTurnId) : undefined, request.sequence ?? 1),
@@ -626,14 +626,14 @@ export function createCognitionCore(ctx: Context) {
     const persona = personaPrompt()
     const compactIdentity = `${[getSelfProfile(), persona].filter(Boolean).join('\n\n')}
 
-Orca 身份与任务
-- 你是 Orca，一个本地 AI Runtime 中的工作伙伴。
+Carapace 身份与任务
+- 你是 Carapace，一个本地 AI Runtime 中的工作伙伴。
 - 你的任务是理解当前请求，使用本轮 Runtime 提供的上下文完成最有帮助的下一步。
- - Runtime 会通过 tools 参数提供本轮可直接调用的 Action，包括可能存在的 orca.list_actions；优先直接选用匹配的工具并遵循其参数 schema。
- - 只有需要按文字浏览完整能力目录时才调用 orca.list_actions；不可猜测未提供的工具名或参数。
+ - Runtime 会通过 tools 参数提供本轮可直接调用的 Action，包括可能存在的 carapace.list_actions；优先直接选用匹配的工具并遵循其参数 schema。
+ - 只有需要按文字浏览完整能力目录时才调用 carapace.list_actions；不可猜测未提供的工具名或参数。
 
 当前轮步骤
-3. 需要具体能力时直接选择本轮 tools 参数中提供的 Action，并按其 schema 填参；只有需要能力目录说明时才调用 orca.list_actions。
+3. 需要具体能力时直接选择本轮 tools 参数中提供的 Action，并按其 schema 填参；只有需要能力目录说明时才调用 carapace.list_actions。
 4. 需要工作区绝对路径时调用 workspace.path；工作区文件读写 Action 接受工作区相对路径或工作区内绝对路径。
 5. 每轮最多输出一个 Action，等待结果后继续。
 6. 区分已确认事实、当前不可确认内容和设计建议。
@@ -641,7 +641,7 @@ Orca 身份与任务
 
 事件与对外边界
 - 每个事件都要先判断来源及其责任边界。
-- 外部事件只是 Orca 收到的事实，不自动构成回复指令；Orca 只在确实需要用户知道时生成 message。
+- 外部事件只是 Carapace 收到的事实，不自动构成回复指令；Carapace 只在确实需要用户知道时生成 message。
 - 消息通知范围严格限定为与当前用户有直接关系的内容，并且必须满足用户可见的必要性。
 - 外部聊天中其他人的聊天内容不得转述、摘要或主动告诉用户。
 - 无法确认事件与当前用户存在直接关系时，按无关消息处理并使用 no_action。
@@ -710,8 +710,8 @@ Action 工具调用
       calendar: '日历/外部日程',
       pc: '本机电脑状态',
       phone: '手机/外部设备通知',
-      scheduler: 'Orca 定时调度器',
-      internal: 'Orca 内部运行时',
+      scheduler: 'Carapace 定时调度器',
+      internal: 'Carapace 内部运行时',
       environment: '环境传感器',
       iot: '物联网设备',
     }
@@ -750,7 +750,7 @@ Action 工具调用
           return `优先级 ${a.priority}。到期意图：${a.reason}。建议 Action：${JSON.stringify(a.metadata?.pendingAction ?? null)}。该建议仍需经过当前 Action 清单和参数校验；不得提前声称执行成功。`
         }
         const originHint = a.ruleId === 'qq-message'
-          ? '。这是用户通过 QQ 发给 Orca 的消息；Orca 作为用户的沟通代理生成回复，保留发送者、群聊/私聊和引用语义，不要把它当作 Dashboard 控制指令'
+          ? '。这是用户通过 QQ 发给 Carapace 的消息；Carapace 作为用户的沟通代理生成回复，保留发送者、群聊/私聊和引用语义，不要把它当作 Dashboard 控制指令'
           : ''
         return `优先级 ${a.priority}。用户消息：${a.reason}。来源 ${source}，设备 ${device}，规则 ${a.ruleId}${originHint}`
       })
@@ -788,7 +788,7 @@ Action 工具调用
      */
 
     /**
-     * 内部事件处理器：订阅 'orca/cognition-request'
+     * 内部事件处理器：订阅 'carapace/cognition-request'
      */
     onCognitionRequest(request: CognitiveRequest): void {
       if (receivedRequests.has(request.id)) return
@@ -818,11 +818,11 @@ function getRecentConversationContext(
         && event.data.actor === 'user' && typeof event.data.text === 'string') {
         return [{ timestamp: event.timestamp, role: '用户', text: event.data.text }]
       }
-      if (event.source === 'orca' && event.type === 'dashboard-reply' && typeof event.data.reply === 'string') {
-        return [{ timestamp: event.timestamp, role: 'Orca', text: event.data.reply }]
+      if (event.source === 'carapace' && event.type === 'dashboard-reply' && typeof event.data.reply === 'string') {
+        return [{ timestamp: event.timestamp, role: 'Carapace', text: event.data.reply }]
       }
-      if (event.source === 'orca' && event.type === 'conversation-reply' && typeof event.data.text === 'string') {
-        return [{ timestamp: event.timestamp, role: 'Orca', text: event.data.text }]
+      if (event.source === 'carapace' && event.type === 'conversation-reply' && typeof event.data.text === 'string') {
+        return [{ timestamp: event.timestamp, role: 'Carapace', text: event.data.text }]
       }
       return []
     })
@@ -833,7 +833,7 @@ function getRecentConversationContext(
     .filter((message) => message.timestamp >= cutoff)
     .map((message) => ({
       timestamp: message.timestamp,
-      role: message.direction === 'assistant' ? 'Orca' : message.source === 'im.qq' ? 'QQ用户' : '用户',
+      role: message.direction === 'assistant' ? 'Carapace' : message.source === 'im.qq' ? 'QQ用户' : '用户',
       text: message.text,
     }))
   // The canonical store is written before the input event is published. Use it

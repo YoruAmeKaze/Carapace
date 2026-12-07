@@ -28,7 +28,7 @@ export function createCapabilityHandlers(ctx: CapabilityActionContext): ActionHa
 function createWorkspacePathHandler(ctx: CapabilityActionContext): ActionHandler {
   return {
     name: 'workspace.path', action: 'workspace.path',
-    llmDescription: '获取当前 Orca 工作区的绝对路径。参数为 {}；只返回配置的工作区根路径，不执行文件读取。',
+    llmDescription: '获取当前 Carapace 工作区的绝对路径。参数为 {}；只返回配置的工作区根路径，不执行文件读取。',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     async execute(decision) {
       return ok(decision, { workspaceRoot: resolve(ctx.workspaceRoot) })
@@ -67,7 +67,7 @@ function createTimeNowHandler(): ActionHandler {
 function createTimeZoneHandler(): ActionHandler {
   return {
     name: 'time.zone', action: 'time.zone',
-    llmDescription: '获取 Orca 主机当前系统时区及与 UTC 的偏移。参数为 {}；只读，不更改系统或应用时区。',
+    llmDescription: '获取 Carapace 主机当前系统时区及与 UTC 的偏移。参数为 {}；只读，不更改系统或应用时区。',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     async execute(decision) {
       const now = new Date()
@@ -120,7 +120,7 @@ export function createFilesystemEditHandler(ctx: CapabilityActionContext): Actio
         const diff = makeDiff(original, next, input.path)
         if (!ctx.approval) return fail(decision, 'EDIT_APPROVAL_UNAVAILABLE')
         if (!(await ctx.approval.request({ action: 'filesystem.edit', path: input.path, diff, reason: input.reason }))) return fail(decision, 'EDIT_REJECTED')
-        const tmp = `${path}.orca-tmp-${process.pid}-${Date.now()}`
+        const tmp = `${path}.carapace-tmp-${process.pid}-${Date.now()}`
         await mkdir(dirname(path), { recursive: true })
         await writeFile(tmp, next, 'utf8')
         await rename(tmp, path)
@@ -144,7 +144,7 @@ export function createWebSearchHandler(ctx: CapabilityActionContext): ActionHand
         const maxResults = Math.min(Math.max(input.maxResults ?? 5, 1), MAX_SEARCH_RESULTS)
         const url = new URL('https://www.bing.com/search')
         url.searchParams.set('q', input.domains?.length ? `${input.query} site:${input.domains.join(' OR site:')}` : input.query)
-        const response = await (ctx.fetchImpl ?? fetch)(url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Orca/1.0)' } })
+        const response = await (ctx.fetchImpl ?? fetch)(url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Carapace/1.0)' } })
         if (!response.ok) return fail(decision, `SEARCH_PROVIDER_HTTP_${response.status}`)
         const html = await response.text()
         const results = parseBing(html).slice(0, maxResults)

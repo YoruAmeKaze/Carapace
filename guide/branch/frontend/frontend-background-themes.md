@@ -1,7 +1,7 @@
-# Orca 前端背景主题组件描述
+# Carapace 前端背景主题组件描述
 
 > 页面与运行时：`app-cordis/src/plugins/dashboard.ts`
-> 主题组件：`app-cordis/dashboard/themes/`，分别为 `orca-prime/`、`underwater/`、`y2k/` 和共享渲染器 `shared/`
+> 主题组件：`app-cordis/dashboard/themes/`，分别为 `carapace-prime/`、`underwater/`、`y2k/` 和共享渲染器 `shared/`
 > Y2K 原型及参考资源：`app-cordis/dashboard/prototypes/y2k-demo/`
 > 渲染层：WebGL GLSL shader（Three.js）、Canvas 2D wave、CSS 覆盖层
 
@@ -20,13 +20,13 @@
 
 shader canvas 使用 `mix-blend-mode: screen`，在近黑背景下等效于直接叠加发光。
 
-Three.js 从 Dashboard 本机静态资源异步加载；加载失败时 `.mono-orbit-fallback` SVG 作为 Orca Prime 的降级显示。
+Three.js 从 Dashboard 本机静态资源异步加载；加载失败时 `.mono-orbit-fallback` SVG 作为 Carapace Prime 的降级显示。
 
 ---
 
-## 主题一：Orca Prime（黑白极简）
+## 主题一：Carapace Prime（黑白极简）
 
-**激活条件**：`body[data-theme="orca-prime"]` 或无 `data-theme` 属性（默认）
+**激活条件**：`body[data-theme="carapace-prime"]` 或无 `data-theme` 属性（默认）
 
 ### 视觉构成
 
@@ -92,7 +92,7 @@ shader 加载前，`<svg class="mono-orbit-fallback">` 显示 3 段弧线：
 
 ### 状态动画
 
-思考/空闲切换同 Orca Prime（使用相同 `uThinking`/`uThinkingElapsed` uniform），表现为结构环线旋转加速和焦散流动略微加快（通过 `thinkExtra` 控制环线亮度）。
+思考/空闲切换同 Carapace Prime（使用相同 `uThinking`/`uThinkingElapsed` uniform），表现为结构环线旋转加速和焦散流动略微加快（通过 `thinkExtra` 控制环线亮度）。
 
 ### 完成通知特效
 
@@ -150,7 +150,7 @@ Y2K Futurism + Abstract 3D + Sci-Fi Editorial Design 的融合体。核心意象
 
 | 用途 | 颜色值 | 说明 |
 |------|--------|------|
-| 页面底色 | `#0d1117` | 极深冷蓝黑，区别于 Orca Prime 冷纯黑 |
+| 页面底色 | `#0d1117` | 极深冷蓝黑，区别于 Carapace Prime 冷纯黑 |
 | 晶体铬银白（主高光） | `#dce8f0` | 冰冷银白，各片独立高光 |
 | 晶体冰蓝（折射） | `#7ec8e3` | 晶体内部折射与透射区域 |
 | 晶体深蓝（内部阴影） | `#1a3254` | 多片交叠处、背光面 |
@@ -158,7 +158,7 @@ Y2K Futurism + Abstract 3D + Sci-Fi Editorial Design 的融合体。核心意象
 | 排版元素 | `rgba(200,210,220,.08–.14)` | 极淡冷灰，所有编辑设计元素 |
 | 聊天文字 | `rgba(210,218,228,.88)` | 冷白，可读性优先 |
 | 用户气泡顶线 | `rgba(200,210,220,.2)` | 1px 顶部横线 |
-| Orca 消息前缀色 | `rgba(126,200,227,.5)` | 冰蓝，`//` 符号 |
+| Carapace 消息前缀色 | `rgba(126,200,227,.5)` | 冰蓝，`//` 符号 |
 
 ---
 
@@ -193,7 +193,7 @@ Y2K Futurism + Abstract 3D + Sci-Fi Editorial Design 的融合体。核心意象
 | 大号背景数字 | 左下 | `008` | 80px，极细等宽 | `.05` |
 | 类目标注 | 晶体右侧 | `DIMENSION ×` / `SRT SOURCE EEV-3` | 9px，全大写等宽 | `.1` |
 | 进度条线段 | 画面垂直中线附近 | 一条细线断为若干段，类数据加载条 | — | `.08` |
-| 底部状态行 | 底部右对齐 | `ORCA SYS / ACTIVE` | 10px，等宽 | `.12` |
+| 底部状态行 | 底部右对齐 | `CARAPACE SYS / ACTIVE` | 10px，等宽 | `.12` |
 
 所有文字颜色统一为 `rgba(200,210,220,α)`，不使用纯白，与铬银白保持微妙色温差异。
 
@@ -203,7 +203,7 @@ Y2K Futurism + Abstract 3D + Sci-Fi Editorial Design 的融合体。核心意象
 
 **消息气泡（无背景卡片设计）：**
 - **用户消息**：右对齐，顶部 1px 横线（`rgba(200,210,220,.2)`），背景加极微透明白 `rgba(255,255,255,.03)`
-- **Orca 消息**：左对齐，前置 `//` 符号（冰蓝 `rgba(126,200,227,.5)`），无背景色
+- **Carapace 消息**：左对齐，前置 `//` 符号（冰蓝 `rgba(126,200,227,.5)`），无背景色
 - 字体：`ui-monospace`，14px，行高 1.7，颜色 `rgba(210,218,228,.88)`
 - 消息间距 20px，无分隔线
 

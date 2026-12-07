@@ -228,7 +228,7 @@ export function createFilesystemActions(config: string | undefined, authorized: 
             if (action === 'fs.mkdir') await mkdir(target)
             else if (!previous) await writeFile(target, output, { flag: 'wx', mode: 0o600 })
             else {
-              const staged = join(parent, `.orca-${randomUUID()}.tmp`)
+              const staged = join(parent, `.carapace-${randomUUID()}.tmp`)
               await writeFile(staged, output, { flag: 'wx', mode: original.stat!.mode & 0o777 })
               temporary = staged
               await recheck()

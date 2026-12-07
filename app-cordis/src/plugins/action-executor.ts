@@ -1,5 +1,5 @@
 /**
- * Orca Action Executor Plugin — Cordis integration (Phase 4.B + Phase 4.C)
+ * Carapace Action Executor Plugin — Cordis integration (Phase 4.B + Phase 4.C)
  *
  * 职责：
  * - 创建 ActionExecutor 实例（含 ActionHandlerRegistry + DeferredActionStore）
@@ -26,16 +26,16 @@
  * 挂载时序：
  * - ActionExecutor 只依赖 EventBus 和注册的 ActionHandler
  * - remember handler 需要 infoStore；infoAgents plugin 已先挂（infoStore 已 provide）
- * - notify handler 需要 feishu + eventBus；index.ts 已先 provide feishu（line 45）+ orcaRuntime provide eventBus
+ * - notify handler 需要 feishu + eventBus；index.ts 已先 provide feishu（line 45）+ carapaceRuntime provide eventBus
  *
  * 配置：
- * - ORCA_ACTION_ENABLED 默认 false（用户决策：默认安全）
+ * - CARAPACE_ACTION_ENABLED 默认 false（用户决策：默认安全）
  * - 启用时挂载 plugin；不启用时跳过整个 executor
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { ActionExecutorService } from '../types/action.js'
 import { createCurrentLocationHandler, createLocationService } from '../services/location.js'
 import { createSkillCatalog } from '../services/skillCatalog.js'
@@ -72,7 +72,7 @@ export function isQQFileDownloadAuthorized(event: { source: string; type: string
 }
 
 function logActionResultDebug(ctx: Context, result: import('../types/action.js').ActionResult): void {
-  if (process.env.ORCA_COGNITION_DEBUG !== '1') return
+  if (process.env.CARAPACE_COGNITION_DEBUG !== '1') return
   ctx.logger.info(
     '[cognition-debug] action-result action=%s decisionId=%s success=%s\n%s',
     result.action,
@@ -89,7 +89,7 @@ function logActionResultDebug(ctx: Context, result: import('../types/action.js')
  * 门控确保插件激活时已处于正确的 runtime fiber。其他服务仍按需获取。
  * ActionExecution 由认知输出边界或 DeferredScheduler 直接提交，执行结果经 action-result 事件回流。
  */
-export function actionExecutor(ctx: Context, _config: OrcaConfig) {
+export function actionExecutor(ctx: Context, _config: CarapaceConfig) {
   // 1. 创建 ActionExecutor（含 registry + deferred store）
   let executor: ActionExecutorService
   const confirmation = createActionConfirmation({
@@ -116,7 +116,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
       const result = await sender?.sendReply(identity.sessionId, identity.qqReplyKey, text)
       return result?.status === 'sent'
     },
-    publish(result) { ctx.emit('orca/action-result', result) },
+    publish(result) { ctx.emit('carapace/action-result', result) },
     getStore() { return ctx.get('intentionStore') },
     onStoreError() { ctx.logger.error('[action-executor] confirmation intention update failed') },
     isRegistered(handler) { return executor.registry.get(handler.action) === handler },
@@ -157,7 +157,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
       ctx.logger.info('[action-executor] location.current 未启用；附近查询可使用显式坐标')
     }
   } else {
-    ctx.logger.info('[action-executor] location.current 未启用，设置 ORCA_LOCATION_ENABLED=1 并授予系统定位权限后可用')
+    ctx.logger.info('[action-executor] location.current 未启用，设置 CARAPACE_LOCATION_ENABLED=1 并授予系统定位权限后可用')
   }
 
   ctx.provide('actionDescriptions', () => [
@@ -196,7 +196,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
       feishu,
       eventBus,
       dryRun: _config.dryRun,
-      urgency2Enabled: process.env.ORCA_URGENCY2_ENABLED === '1',
+      urgency2Enabled: process.env.CARAPACE_URGENCY2_ENABLED === '1',
       logger: ctx.logger,
     }))
     ctx.logger.info(
@@ -224,13 +224,13 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
   }
 
   // 基础能力 Action：Skill 只描述能力，实际执行仍统一走 ActionHandlerRegistry。
-  const filesystemRoot = process.env.ORCA_WORKSPACE_ROOT || process.cwd()
+  const filesystemRoot = process.env.CARAPACE_WORKSPACE_ROOT || process.cwd()
   const capabilityHandlers = createCapabilityHandlers({
     workspaceRoot: filesystemRoot,
     logger: ctx.logger,
   })
   for (const handler of capabilityHandlers) executor.registry.register(handler)
-  if (process.env.ORCA_REMINDERS_ENABLED !== '0' && _config.runtime?.scheduler?.enabled === true && ctx.reminderStore && !_config.dryRun) {
+  if (process.env.CARAPACE_REMINDERS_ENABLED !== '0' && _config.runtime?.scheduler?.enabled === true && ctx.reminderStore && !_config.dryRun) {
     for (const handler of createReminderActions({ store: ctx.reminderStore, eventBus: ctx.eventBus, enabled: true })) executor.registry.register(handler)
     ctx.logger.info('[action-executor] reminder.create/list/cancel 已启用，需可信 Dashboard 或 Feishu 私聊')
   } else {
@@ -239,8 +239,8 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
 
   // Real act is opt-in and can only dispatch the explicitly allowlisted
   // capability handlers. No shell, eval, or dynamic plugin lookup is exposed.
-  if (process.env.ORCA_ACT_ENABLED === '1') {
-    const allowlist = new Set((process.env.ORCA_ACT_ALLOWLIST ?? '')
+  if (process.env.CARAPACE_ACT_ENABLED === '1') {
+    const allowlist = new Set((process.env.CARAPACE_ACT_ALLOWLIST ?? '')
       .split(',').map((value) => value.trim()).filter(Boolean))
     const capabilities = capabilityHandlers
       .filter((handler) => allowlist.has(handler.action))
@@ -256,7 +256,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
             reason: JSON.stringify(payload ?? {}),
             actionExecutionId: `act-capability-${Date.now()}`,
             arguments: payload && typeof payload === 'object' ? payload as Record<string, unknown> : {},
-            conversationId: 'orca-main',
+            conversationId: 'carapace-main',
             decidedAt: Date.now(),
           })
           if (!result.success) throw new Error(result.error ?? 'capability failed')
@@ -267,7 +267,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
       executor.registry.register(createActHandler({ capabilities, logger: ctx.logger }))
       ctx.logger.info('[action-executor] real act handler 已启用，allowlist=%s', [...allowlist].join(','))
     } else {
-      ctx.logger.warn('[action-executor] ORCA_ACT_ENABLED=1 但 ORCA_ACT_ALLOWLIST 为空；act-stub 保留')
+      ctx.logger.warn('[action-executor] CARAPACE_ACT_ENABLED=1 但 CARAPACE_ACT_ALLOWLIST 为空；act-stub 保留')
     }
   }
 
@@ -278,11 +278,11 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
   }
 
   // QQ file download is intentionally invisible to the model until explicitly enabled.
-  if (!_config.dryRun && process.env.ORCA_QQ_FILE_ACTION_ENABLED === '1') {
-    const downloadRoot = process.env.ORCA_QQ_FILE_DOWNLOAD_ROOT || `${_config.filesystem.readRoot}/data/qq-files`
+  if (!_config.dryRun && process.env.CARAPACE_QQ_FILE_ACTION_ENABLED === '1') {
+    const downloadRoot = process.env.CARAPACE_QQ_FILE_DOWNLOAD_ROOT || `${_config.filesystem.readRoot}/data/qq-files`
     executor.registry.register(createQQFileDownloadHandler({
       downloadRoot,
-      maxBytes: Number(process.env.ORCA_QQ_FILE_MAX_BYTES ?? 32 * 1024 * 1024),
+      maxBytes: Number(process.env.CARAPACE_QQ_FILE_MAX_BYTES ?? 32 * 1024 * 1024),
       authorize(sourceEventId, sessionId, url) {
         return isQQFileDownloadAuthorized(sourceEventId ? ctx.eventBus.get(sourceEventId) : undefined, sessionId, url)
       },
@@ -345,9 +345,9 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
       }
     | undefined
   const unsubscribeActionResult = actionResultBus
-      ? ctx.on('orca/action-result', (result: import('../types/action.js').ActionResult) => {
+      ? ctx.on('carapace/action-result', (result: import('../types/action.js').ActionResult) => {
         if (disposed) return
-        // no_action 是 Attention/Decision 的无副作用终点：保留 orca/action-result
+        // no_action 是 Attention/Decision 的无副作用终点：保留 carapace/action-result
         // 供执行审计观察，但不把它伪装成需要 Cognition 继续处理的工具结果。
         if (result.action === 'no_action') {
           ctx.logger.debug(
@@ -357,7 +357,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
           return
         }
         // 工具结果作为内部事件进入 EventBus；Attention → Scheduler → CognitionCore
-        // 负责把结果转成 Orca 回复。这里不直接把函数结果展示到 Dashboard/Feishu。
+        // 负责把结果转成 Carapace 回复。这里不直接把函数结果展示到 Dashboard/Feishu。
         const sourceEvent = result.sourceEventId ? actionResultBus.get(result.sourceEventId) : undefined
         const sourceEventFallback = sourceEvent ?? (result.channelSessionId
           ? actionResultBus.recent(200).find(event =>
@@ -370,7 +370,7 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
         if (sessionId) {
           let args: Record<string, unknown> = {}
           try { args = JSON.parse(result.metadata?.argumentsJson as string ?? '{}') as Record<string, unknown> } catch { /* metadata is optional */ }
-          const taskState = continuation?.getActive('orca-main')
+          const taskState = continuation?.getActive('carapace-main')
           const recorded = taskState ? continuation.recordAction(taskState.taskId, result.action, args, result.success, result.message ?? result.error) : undefined
           if (result.success && result.data) {
             for (const [name, value] of Object.entries(result.data.values)) {

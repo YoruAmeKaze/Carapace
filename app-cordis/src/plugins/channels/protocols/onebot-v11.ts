@@ -37,7 +37,7 @@ function extractAttachments(message: OneBotSegment[]): Array<{ kind: string; ref
   })).filter(item => item.ref.length > 0)
 }
 
-/** Build a reusable OneBot v11 protocol for the selected Orca platform source. */
+/** Build a reusable OneBot v11 protocol for the selected Carapace platform source. */
 export function createOneBotV11Protocol(platform = 'im.qq'): ChannelProtocol {
   return {
     name: 'onebot-v11',

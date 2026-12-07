@@ -1,7 +1,7 @@
 import { createDeferredActionStore } from '../dist/services/action.js'
 import { executeTick } from '../dist/plugins/deferred-scheduler.js'
 
-const execution = (action = 'defer') => ({ actionExecutionId: 'ax-deferred', action, arguments: {}, reason: 'later', conversationId: 'orca-main', decisionId: 'ax-deferred', attentionId: 'att', ruleId: 'smoke', priority: 'normal', decidedAt: Date.now() })
+const execution = (action = 'defer') => ({ actionExecutionId: 'ax-deferred', action, arguments: {}, reason: 'later', conversationId: 'carapace-main', decisionId: 'ax-deferred', attentionId: 'att', ruleId: 'smoke', priority: 'normal', decidedAt: Date.now() })
 const store = createDeferredActionStore()
 const pendingId = store.enqueue(execution())
 const emitted = []

@@ -1,14 +1,14 @@
-# app-cordis — Project Orca Cordis 版（当前主线）
+# app-cordis — Project Carapace Cordis 版（当前主线）
 
-Project Orca 的 Cordis(TypeScript) 版，**唯一主线**（Python 版已删除，2026-08-27）。
-信息获取框架设计见 `guide/branch/info-agent/orca-info-agent-framework.md`（v0.2）。
+Project Carapace 的 Cordis(TypeScript) 版，**唯一主线**（Python 版已删除，2026-08-27）。
+信息获取框架设计见 `guide/branch/info-agent/carapace-info-agent-framework.md`（v0.2）。
 
 ## 新增运行时能力
 
 - IntentionStore 支持意图持久化、定时唤醒和动作结果关联；需确认的操作在可信确认链路完善前不会执行。
 - 工作记忆按通道维护版本，在输入或任务变化时丢弃过期认知结果。
 - CognitiveScheduler 按会话合并短时消息，按紧急度和类别排序，使用等待时间老化避免饥饿；普通补充不主动中断，过期输入有限次数重排队。显式抢占仅供内部调用，尚未接入外部取消指令。
-- SnowLuma/NapCat QQ 支持内置适配器或独立 Bridge，二者应选择其一；当前不自动回复 QQ。`ORCA_IM_QQ_SELF_ID` 必须是 SnowLuma 登录账号。
+- SnowLuma/NapCat QQ 支持内置适配器或独立 Bridge，二者应选择其一；当前不自动回复 QQ。`CARAPACE_IM_QQ_SELF_ID` 必须是 SnowLuma 登录账号。
 - QQ 信封已支持短期记忆文本提取；独立 Bridge 的入站会话持久化仍有缺口。
 
 ## 已完成
@@ -29,7 +29,7 @@ Project Orca 的 Cordis(TypeScript) 版，**唯一主线**（Python 版已删除
 - [x] `src/plugins/info-agents.ts` 装配 + `src/plugins/info-receiver.ts` 外部上报通道（POST /info/records，Bearer 鉴权 + namespace 白名单）
 - [x] Agent CEO 集成：饮食类问题 R0 查档案（命中即复用，零视觉调用）+ urgency=1 待汇报队列（下条消息自然带一句）
 - [x] 飞书图片闭环（D-AGENT-13 通道① + D-AGENT-15 工位路由）：feishu-channel image 消息（带 chat_id）→ `src/plugins/image-router.ts` 按 chat_id → agent 绑定表派发 → `src/plugins/food-image.ts` → Qwen 识别 → 写 food-log 档案 → 回复确认
-- [x] 会话绑定路由（D-AGENT-15）：一个 bot 多个群 = 工位，`ORCA_CHAT_BINDINGS` 绑定 chat_id → agent，事件只到绑定 agent（不广播），未绑定 → 默认 Orca 主管线；feishu-channel 放开 chat_type（支持群聊）
+- [x] 会话绑定路由（D-AGENT-15）：一个 bot 多个群 = 工位，`CARAPACE_CHAT_BINDINGS` 绑定 chat_id → agent，事件只到绑定 agent（不广播），未绑定 → 默认 Carapace 主管线；feishu-channel 放开 chat_type（支持群聊）
 - [x] 合规修复：控制台 exporter `levels.default: 2`（放行 WARN，fork 语义 level ≤ 阈值才导出）、downloadImage 10s 超时、store 信封校验
 - [ ] urgency=2 紧急推送（按落地安排后置）
 
@@ -46,7 +46,7 @@ npm run build && node scripts/smoke-info-agent.mjs
 node scripts/recognize-food.mjs <图片路径> [备注]
 
 # 本地调试（AI 回复只写日志，不真正发飞书）
-ORCA_DRY_RUN=1 npm run dev
+CARAPACE_DRY_RUN=1 npm run dev
 
 # 正常启动（复用仓库根 .env 的 DEEPSEEK_*/FEISHU_*/QWEN_* 配置）
 npm run dev
@@ -66,22 +66,22 @@ npm run dev
 | 键 | 默认 | 说明 |
 |----|------|------|
 | `CORDIS_PORT` | 8100 | 飞书通道端口 |
-| `ORCA_DRY_RUN` | — | 1 = AI 回复只写日志，不发飞书 |
-| `ORCA_FEISHU_ENABLED` | 1 | 0 = 关闭飞书 webhook；本地 Dashboard/QQ 入口仍可用 |
-| `ORCA_COGNITION_DEBUG` | — | 1 = 在日志中记录 CognitionCore 发给 LLM 的完整 prompt 和模型返回内容（包含用户上下文，调试后应关闭） |
-| `ORCA_PERSONA_FILE` | 空 | 可选人格文件；未配置时使用白板模式，配置后只额外注入该文件内容 |
-| `ORCA_HISTORY_TURNS` | 10 | 每会话保留轮数 |
+| `CARAPACE_DRY_RUN` | — | 1 = AI 回复只写日志，不发飞书 |
+| `CARAPACE_FEISHU_ENABLED` | 1 | 0 = 关闭飞书 webhook；本地 Dashboard/QQ 入口仍可用 |
+| `CARAPACE_COGNITION_DEBUG` | — | 1 = 在日志中记录 CognitionCore 发给 LLM 的完整 prompt 和模型返回内容（包含用户上下文，调试后应关闭） |
+| `CARAPACE_PERSONA_FILE` | 空 | 可选人格文件；未配置时使用白板模式，配置后只额外注入该文件内容 |
+| `CARAPACE_HISTORY_TURNS` | 10 | 每会话保留轮数 |
 | `INFO_RECORDS_DIR` | `data/records` | 档案室 JSONL 目录（每 namespace 一文件） |
 | `IMAGES_DIR` | `data/images` | 飞书图片落盘目录（food-image 用） |
 | `INFO_RECEIVER_PORT` | 8101 | 外部 Push 通道端口 |
 | `INFO_RECEIVER_TOKENS` | 空 | JSON `{"<token>":["<namespace>"]}`，每 App 独立 token + namespace 白名单 |
-| `ORCA_CHAT_BINDINGS` | 空 | JSON `{"<chat_id>":"<agent>"}` 会话绑定路由（D-AGENT-15）；未绑定会话 → 默认 Orca 主管线 |
-| `ORCA_VISION_BACKEND` | `dashscope` | 视觉后端：`ollama`（本地 Ollama，免 key，用 `OLLAMA_HOST`+`OLLAMA_VL_MODEL`）或 `dashscope`（云端，用 `QWEN_API_*`） |
+| `CARAPACE_CHAT_BINDINGS` | 空 | JSON `{"<chat_id>":"<agent>"}` 会话绑定路由（D-AGENT-15）；未绑定会话 → 默认 Carapace 主管线 |
+| `CARAPACE_VISION_BACKEND` | `dashscope` | 视觉后端：`ollama`（本地 Ollama，免 key，用 `OLLAMA_HOST`+`OLLAMA_VL_MODEL`）或 `dashscope`（云端，用 `QWEN_API_*`） |
 | `OLLAMA_VL_MODEL` | `qwen2.5vl:3b` | 本地视觉模型（推荐 `qwen3-vl:4b`；纯文本模型不能识图） |
 
 ### 本地通道模式
 
-当前仓库根 `.env` 关闭飞书 webhook，Dashboard 与 QQ HTTP bridge 走本地入口。文本 LLM 可以继续使用云端配置；视觉后端和 LLM 后端分别由 `ORCA_VISION_BACKEND`、`ORCA_LLM_BACKEND` 决定。点餐 MCP 与高德逆地理已开启，由本机直接访问公网 endpoint；外部 Push 仍关闭。
+当前仓库根 `.env` 关闭飞书 webhook，Dashboard 与 QQ HTTP bridge 走本地入口。文本 LLM 可以继续使用云端配置；视觉后端和 LLM 后端分别由 `CARAPACE_VISION_BACKEND`、`CARAPACE_LLM_BACKEND` 决定。点餐 MCP 与高德逆地理已开启，由本机直接访问公网 endpoint；外部 Push 仍关闭。
 
 ## 目录结构
 
@@ -89,7 +89,7 @@ npm run dev
 src/
 ├── index.ts                 # 入口：loadEnv → Context → 服务注册 → 插件装配
 ├── config.ts                # env 加载与配置组装（含 qwen / infoReceiver / infoRecordsDir / chatBindings）
-├── persona.ts               # Orca 人设 system prompt
+├── persona.ts               # Carapace 人设 system prompt
 ├── context.ts               # Cordis Context 类型增强（feishu/llm/vision/sessions/info*）
 ├── services/sessionStore.ts # Legacy Agent 兼容会话存储
 ├── services/

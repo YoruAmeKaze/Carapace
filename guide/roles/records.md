@@ -22,7 +22,7 @@
    - 否 → 在归档里明确写“本次无需同步 AGENT.md”。
 4. **配置面**：新增 / 变更的配置键是否同时改了 `.env.example`（含默认值、必填项、重启步骤）与 `AGENT.md` §6？
 5. **待办**：`TODO.md` 里对应条目是否勾掉 / 移到已完成？新增的遗留项是否入表？
-6. **阶段状态**：若本次推进了主线 Phase，`guide/mainline/orca-phases.md` 对应状态是否更新？
+6. **阶段状态**：若本次推进了主线 Phase，`guide/mainline/carapace-phases.md` 对应状态是否更新？
 7. **导航表**：新增文档是否按 `guide/README.md` 的分类落位并更新该导航表？
 8. **敏感文件**：有没有把 `.env` / `api.txt` / `*.pem` / `*.key` 带入暂存区？`TODO.md`、`dev-log.md` 仍是本地不入库状态？
 

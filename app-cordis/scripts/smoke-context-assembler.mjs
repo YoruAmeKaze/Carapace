@@ -77,7 +77,7 @@ const DEFAULT_CONFIG = {
 
 // ── CA1: 基本 assembly ───────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-ca-ca1-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-ca-ca1-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -109,7 +109,7 @@ const DEFAULT_CONFIG = {
 
 // ── CA2: infoRecords 格式化 ───────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-ca-ca2-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-ca-ca2-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -133,7 +133,7 @@ const DEFAULT_CONFIG = {
 
 // ── CA3: memory budget 500 字符限制 ───────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-ca-ca3-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-ca-ca3-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -166,7 +166,7 @@ const DEFAULT_CONFIG = {
 
 // ── CA4: per-fact 80 字符截断 ─────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-ca-ca4-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-ca-ca4-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -208,7 +208,7 @@ const DEFAULT_CONFIG = {
 
 // ── CA5: Top-K=10 限制 ────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-ca-ca5-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-ca-ca5-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -233,7 +233,7 @@ const DEFAULT_CONFIG = {
 
 // ── CA6: 空 memory 不报错 ──────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-ca-ca6-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-ca-ca6-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -255,7 +255,7 @@ const DEFAULT_CONFIG = {
 
 // ── CA7: 空 infoRecords 不报错 ─────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-ca-ca7-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-ca-ca7-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -277,7 +277,7 @@ const DEFAULT_CONFIG = {
 
 // ── CA8: subject 精确匹配 ─────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-ca-ca8-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-ca-ca8-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -304,7 +304,7 @@ const DEFAULT_CONFIG = {
 
 // ── CA9: type 过滤 ────────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-ca-ca9-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-ca-ca9-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -331,7 +331,7 @@ const DEFAULT_CONFIG = {
 
 // ── CA10: memoryBudgetHit flag ─────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-ca-ca10-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-ca-ca10-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -360,7 +360,7 @@ const DEFAULT_CONFIG = {
 
 // ── CA11: disabled 模式 ────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-ca-ca11-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-ca-ca11-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -388,7 +388,7 @@ const DEFAULT_CONFIG = {
 
 // ── CA12: confidence + updatedAt 排序 ────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-ca-ca12-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-ca-ca12-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,

@@ -1,4 +1,4 @@
-# Orca Dashboard 前端 AGENT.md
+# Carapace Dashboard 前端 AGENT.md
 
 > 前端开发的启动上下文。Runtime、记忆、Action 等后端内容见仓库根目录 `AGENT.md`，本文只覆盖 `app-cordis/dashboard/` 与 `app-cordis/src/plugins/dashboard*.ts`。
 > 依据源码阅读整理，未在浏览器中验证渲染效果。与代码冲突时以代码为准。
@@ -16,17 +16,17 @@
 
 | 路径 | 职责 |
 |------|------|
-| `src/plugins/dashboard.ts` | HTTP 路由、页面 HTML、基础/Orca Prime/Underwater/V2 CSS、主脚本（主题切换、状态刷新、聊天、SSE、翻页） |
+| `src/plugins/dashboard.ts` | HTTP 路由、页面 HTML、基础/Carapace Prime/Underwater/V2 CSS、主脚本（主题切换、状态刷新、聊天、SSE、翻页） |
 | `src/plugins/dashboard-assets.ts` | 静态资源白名单与 MIME |
 | `src/types/runtime-presentation.ts` | 前端数据契约（只读投影） |
-| `themes/orca-prime/` | 默认主题：`theme.css`（灰度变量）、`shader.js`（GLSL 片段）、`effects.js`（Canvas 2D 白线涟漪） |
+| `themes/carapace-prime/` | 默认主题：`theme.css`（灰度变量）、`shader.js`（GLSL 片段）、`effects.js`（Canvas 2D 白线涟漪） |
 | `themes/underwater/` | 水下主题：`theme.css`（色板）、`shader.js`（GLSL 片段） |
 | `themes/shared/renderer.js` | `createDashboardThemeRenderer`：Three.js 全屏着色器，拼接两个主题的 GLSL，暴露 `setUnderwaterTheme / setUnderwaterThinking / setCognitionCoreReady / triggerUnderwaterPulse` |
 | `themes/y2k/` | Y2K 主题：`theme.css`、`index.js`（DOM 注入与输入联动）、`crystal-burst.js`（Three.js 晶体） |
 | `themes/y2k/spatial.js` `spatial.css` | 轨道式模块浏览器，**当前未接入**，见第 8 节 |
 | `prototypes/` | 设计原型与参考图（`y2k-demo`、`spatial-design`），不进入线上页面 |
 
-白名单当前登记：三个主题的 `theme.css`、`orca-prime/effects.js`、两个 `shader.js`、`shared/renderer.js`、`y2k/index.js`、`y2k/crystal-burst.js`、`three.module.js`。
+白名单当前登记：三个主题的 `theme.css`、`carapace-prime/effects.js`、两个 `shader.js`、`shared/renderer.js`、`y2k/index.js`、`y2k/crystal-burst.js`、`three.module.js`。
 
 ## 3. 设计新前端的功能逻辑
 
@@ -34,10 +34,10 @@
 
 ### 3.1 前端的职责
 
-Orca 是持续运行的助手，用户大部分时间不在操作它，只是看它在做什么。前端有两件事：
+Carapace 是持续运行的助手，用户大部分时间不在操作它，只是看它在做什么。前端有两件事：
 
-1. 与 Orca 对话：输入、看回复、处理写操作确认。
-2. 观察 Orca 的运行状态：它在想什么、有哪些信息源和技能、记住了什么、刚发生了什么。
+1. 与 Carapace 对话：输入、看回复、处理写操作确认。
+2. 观察 Carapace 的运行状态：它在想什么、有哪些信息源和技能、记住了什么、刚发生了什么。
 
 对话是主动操作，观察是被动阅读。前端不做配置、不改记忆、不直接执行 Action。写操作只能通过对话加确认完成。
 
@@ -71,7 +71,7 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 
 **总览状态（单面板，外加一条读数）**
 
-- 单面板必含：Orca 标识、`mode`（idle / attention / cognition / acting / waiting 五值，视觉上必须能区分）、`cognitionCoreReady`。
+- 单面板必含：Carapace 标识、`mode`（idle / attention / cognition / acting / waiting 五值，视觉上必须能区分）、`cognitionCoreReady`。
 - 读数条，最多四项：信息源数（`agents.length`）、待处理数（`tasks.pendingAttention`）、执行中数（`tasks.active`）、记忆总数（`memory.total`）。可以少放，不要编造第五项。
 - 可选：当前焦点一句话（`focus.label`）。
 - 按钮：进入对话、进入运行详情。输入框在总览页也要有。
@@ -79,8 +79,8 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 
 **对话区（条）**
 
-- 一条 = 一条消息，时间升序，最新在底部。用户消息和 Orca 回复必须能区分。每条必含文本，时间可选。
-- 发送后立即出现一条 `pending` 占位条。它在三种情况下消失：收到同 `correlationId` 的 `message.completed`；收到 `message.silent`；收到 `cognition.failed` 或 `cognition.completed`。Orca 可以合法地不回复（`no_action`），占位不能一直转圈。
+- 一条 = 一条消息，时间升序，最新在底部。用户消息和 Carapace 回复必须能区分。每条必含文本，时间可选。
+- 发送后立即出现一条 `pending` 占位条。它在三种情况下消失：收到同 `correlationId` 的 `message.completed`；收到 `message.silent`；收到 `cognition.failed` 或 `cognition.completed`。Carapace 可以合法地不回复（`no_action`），占位不能一直转圈。
 - `message.completed` 的 `next` 为 `continue` 或 `wait` 时还有后续消息，保持"思考中"。
 - 发送请求失败：该条消息标为"未发送"，带"重试"按钮。
 - 空态：没有消息时显示一句引导文字。
@@ -131,7 +131,7 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 
 ### 3.5 记忆海
 
-记忆海是 Orca 长期记忆的入口。它有多个库，库之间并列且数量固定，所以顶层用"组"。
+记忆海是 Carapace 长期记忆的入口。它有多个库，库之间并列且数量固定，所以顶层用"组"。
 
 **第一层：四个库（组，固定四个，并列）**
 
@@ -177,7 +177,7 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 
 ### 3.6 技能库
 
-技能库回答"Orca 会做什么"。它与记忆海的组织方式不同：库不固定，分类只列出实际有技能的。
+技能库回答"Carapace 会做什么"。它与记忆海的组织方式不同：库不固定，分类只列出实际有技能的。
 
 **结构**：组（领域 → 子领域）→ 卡片集合（技能）。
 
@@ -209,7 +209,7 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 |------|------|------|
 | 本机模式 | 页面由服务端注入 `localAuth` 标志，发送消息前用 `{}` 自动换取会话，用户无需操作 | 无 |
 | 令牌模式 | 需要输入令牌，成功后返回 `csrf` | 解锁 |
-| 已解锁 | 后续请求带 `x-orca-csrf` 头 | 无 |
+| 已解锁 | 后续请求带 `x-carapace-csrf` 头 | 无 |
 | 会话失效 | 轮询返回 403，会话有效期 8 小时 | 重新解锁 |
 | 未解锁 | 不轮询确认，写操作无法确认 | 解锁（令牌模式） |
 
@@ -247,7 +247,7 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 **无论怎么组织都必须成立**
 
 1. **确认卡不能藏进页签或折叠里。** 服务端取走提示后不会再发第二次（见 3.7），用户看不到就等于漏掉一次确认。它必须能在任何视图上打断显示。
-2. **对话的 `pending` 占位和"未发送，重试"始终可见。** 用户要能分清是 Orca 没回复，还是消息没发出去。
+2. **对话的 `pending` 占位和"未发送，重试"始终可见。** 用户要能分清是 Carapace 没回复，还是消息没发出去。
 3. **连接状态始终可见。** 包括 Runtime 是否可达、事件流是否连着。页面保留旧数据时，用户要能看出数据已过期。
 4. **记忆海内部仍是四个并列的库。** 合进别的框时也不能压成一个汇总数字，四个库的条数和最近更新时间都要看得到。
 5. **技能的风险等级在折叠状态下也看得到。** 至少能看出有没有 `write` 或 `external_side_effect` 类的技能。
@@ -265,7 +265,7 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 
 | 页面 | 根节点 | 内容 |
 |------|--------|------|
-| 1 总览 | `.hero` | `ORCA` 标题、核心圆环 `.core-wrap`、`.strip` 三项读数（Agents / Core / Last seen）、命令输入 `#cmdIn` |
+| 1 总览 | `.hero` | `CARAPACE` 标题、核心圆环 `.core-wrap`、`.strip` 三项读数（Agents / Core / Last seen）、命令输入 `#cmdIn` |
 | 2 对话 | `#conversationPage` | `.conversation-shell`：`#chatThread` 消息列表、`#conversationCmdIn` 输入、`#chatClose` 关闭。未配置本机认证时显示 `.dashboard-auth-bar` |
 | 3 运行详情 | `.runtime-dashboard` | 左 `.source-panel` 信息源，中 `.focus-panel` 当前焦点，右 `.memory-panel` 记忆库/技能库，下 `.stream-panel` 事件流 |
 
@@ -276,20 +276,20 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 | 组件 | 关键节点 / 函数 | 说明 |
 |------|-----------------|------|
 | 命令输入 | `.cmd` `.cmd-field` `.cmd-input` | 总览页和对话页各一个。对话页输入通过派发 Enter 事件转给总览页输入框再发送，改发送逻辑要看两处 |
-| 聊天消息 | `.chat-msg.user / .orca / .pending`、`appendChatMessage`、`updateChatMessage` | `pending` 气泡在收到同 `correlationId` 的回复或 silent/failed 事件后移除 |
-| 当前焦点 | `renderFocus(runtime)` | 写入 `#focus-status` `#focus-state` `#focus-description` `#focus-trigger` `#focus-rule` `#focus-tasks` 和 `#focus-timeline`。每次调用都会派发 `orca:runtime-state` |
+| 聊天消息 | `.chat-msg.user / .carapace / .pending`、`appendChatMessage`、`updateChatMessage` | `pending` 气泡在收到同 `correlationId` 的回复或 silent/failed 事件后移除 |
+| 当前焦点 | `renderFocus(runtime)` | 写入 `#focus-status` `#focus-state` `#focus-description` `#focus-trigger` `#focus-rule` `#focus-tasks` 和 `#focus-timeline`。每次调用都会派发 `carapace:runtime-state` |
 | 信息源列表 | `renderAgentList(agents)` | 渲染 `.agent-item`，`status === 'online'` 用 `.agent-dot.on` |
 | 记忆库/技能库 | `renderLibrary(memory)`、`[data-library-tab]` | 记忆库按四层（projects / preferences / knowledge / experiences）展示数量；技能库当前是占位文案，未接 `/api/runtime/skills` |
 | 事件流 | `refreshActivity()`、`#actFeed` | 取 `/api/runtime/events?limit=20`，渲染前 15 条 |
-| 状态栏 | `refreshStatus()` | 取 `/api/runtime/state`，更新 hero 读数、状态点、信息源、焦点，并派发 `orca:state-latency` |
-| 主题选择器 | `applyTheme(theme, save)` | 设置 `body[data-theme]`，写入 `localStorage['orca-theme']`，白名单仅 `orca-prime` / `underwater` / `y2k` |
+| 状态栏 | `refreshStatus()` | 取 `/api/runtime/state`，更新 hero 读数、状态点、信息源、焦点，并派发 `carapace:state-latency` |
+| 主题选择器 | `applyTheme(theme, save)` | 设置 `body[data-theme]`，写入 `localStorage['carapace-theme']`，白名单仅 `carapace-prime` / `underwater` / `y2k` |
 | 页面翻页 | `enterChatMode` `closeConversation` `goToY2KPage` `syncY2KPage` | 设置 `body.chat-mode` 与 `body[data-dashboard-page]`（`overview` / `conversation` / `runtime`）。对话 5 分钟无操作自动关闭 |
 
 ## 5. 视觉重点
 
-三个主题共用同一份 DOM，靠 `body[data-theme]` 切换。没有 `data-theme` 时按 Orca Prime 处理（CSS 里写成 `body[data-theme="orca-prime"], body:not([data-theme])`）。
+三个主题共用同一份 DOM，靠 `body[data-theme]` 切换。没有 `data-theme` 时按 Carapace Prime 处理（CSS 里写成 `body[data-theme="carapace-prime"], body:not([data-theme])`）。
 
-### 5.1 Orca Prime（默认，黑白灰）
+### 5.1 Carapace Prime（默认，黑白灰）
 
 - 色板：背景 `#050505`，文字 `#f2f2f2`，强调色纯白，不使用彩色。`--cyan / --green / --amber` 都被映射为灰。
 - 视觉重点是页面左上角 (28, 28) 处的三段旋转白弧，加两条淡斜线，由全屏着色器绘制。认知核心就绪后慢转，认知运行时加速并变亮。居中的 `.core-wrap` 圆环在该主题下 `visibility: hidden`，不是视觉重点。WebGL 不可用时退回 `.mono-orbit-fallback` 的 SVG 三段弧。
@@ -299,15 +299,15 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 
 ### 5.2 Underwater
 
-- 在 Orca Prime 结构上换色：背景 `#0b0f1a`（body 实际 `#060910`），强调 `#7dd3fc`，青 `#22d3ee`，绿 `#4ade80`，琥珀 `#f59e0b`。
+- 在 Carapace Prime 结构上换色：背景 `#0b0f1a`（body 实际 `#060910`），强调 `#7dd3fc`，青 `#22d3ee`，绿 `#4ade80`，琥珀 `#f59e0b`。
 - 视觉重点是着色器的水下光束和回复完成后的脉冲（`triggerUnderwaterPulse`，主题内最短间隔 5s）。
-- `uTheme` uniform 在单色和水下两套 GLSL 输出之间混合，两个 `shader.js` 以字符串数组形式挂在 `window.orcaPrimeShader` / `window.orcaUnderwaterShader`，由 `renderer.js` 拼接。改 GLSL 要保证两个数组拼出的 `main()` 合法。
+- `uTheme` uniform 在单色和水下两套 GLSL 输出之间混合，两个 `shader.js` 以字符串数组形式挂在 `window.carapacePrimeShader` / `window.carapaceUnderwaterShader`，由 `renderer.js` 拼接。改 GLSL 要保证两个数组拼出的 `main()` 合法。
 
 ### 5.3 Y2K / Crystal Array（最完整的一套）
 
 - 风格：浅色纸面 + 光学玻璃 + 套准油墨。`color-scheme: light`，纸白 `#f8fafc`，墨蓝 `#102039`，主色 `#174cad`，冰蓝 `#8fd4ec`，点缀绿 `#87d535`，橙 `#c04d1e`。
 - 视觉重点一：右侧的 3D 晶体阵列。`crystal-burst.js` 用 `MeshPhysicalMaterial` 做折射晶体簇，`mountCrystal(canvas, input)` 返回 dispose 函数。晶体随输入框状态变化：聚焦时前景晶体沿自身方向回缩并增亮（`input.focus`），悬停未聚焦时整体略微外扩（`input.hover`），输入时前景晶体短促抖动（`input.lastInput`）。输入内容不会传给渲染层，只传这三个状态。
-- 视觉重点二：左侧的 `ORCA` SVG 字标、蓝色斜纹下划线、`运行快照` 读数面板（信息源 / 执行中 / 记忆条目 + 当前焦点）、右上角旋转的 `COGNITION CORE` 扫描盘。
+- 视觉重点二：左侧的 `CARAPACE` SVG 字标、蓝色斜纹下划线、`运行快照` 读数面板（信息源 / 执行中 / 记忆条目 + 当前焦点）、右上角旋转的 `COGNITION CORE` 扫描盘。
 - 视觉重点三：顶部固定导航 `.y2k-mast`（总览 / 对话 / 运行详情）、底部 `SYS /` 状态栏、`02 / COMMAND INPUT` 深蓝端口条。
 - 几何语言：直角、1px 细线、斜切角（`clip-path`）、等宽小字编号（`01` `FIG. A`）、点阵和 -55° 斜纹。圆角几乎不用，只有 `.y2k-sight` 和扫描盘是圆。
 - 降级：WebGL 或 `crystal-burst.js` 加载失败时保留 `.y2k-crystal-field` 的 CSS 切片晶体（`body.y2k-webgl-ready` 控制二选一）。`prefers-reduced-motion` 下动画时长压到近零，晶体取静态构图。
@@ -323,7 +323,7 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 | `GET /api/runtime/state` | 返回 `{ state }`，`RuntimePresentationState`：`mode`（idle / attention / cognition / acting / waiting）、`focus`、`cognition.active`、`cognitionCoreReady`、`tasks`、`agents`、`memory.layers`、`recentEvents` |
 | `GET /api/runtime/events?limit=N` | 返回 `{ events }`，`RuntimePresentationEvent[]` |
 | `GET /api/runtime/stream` | SSE，事件名 `runtime-state` 与 `runtime-event`。断线 5 秒后重连 |
-| `POST /api/runtime/commands` | 发送消息，body `{ text, id, sessionId, device }`。需要 `x-orca-csrf` 头（本机认证模式下） |
+| `POST /api/runtime/commands` | 发送消息，body `{ text, id, sessionId, device }`。需要 `x-carapace-csrf` 头（本机认证模式下） |
 | `POST /api/dashboard/auth`、`POST /api/dashboard/confirmation` | 认证令牌与写操作确认，使用 HttpOnly Cookie + CSRF |
 | `GET /api/dashboard/reminders` | 已认证 Dashboard session 的私有提醒消费端点；需同源 Cookie + CSRF，不进入公共 Runtime SSE |
 
@@ -333,10 +333,10 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 
 - `cognition.active` → `setUnderwaterThinking`，着色器加速。
 - `cognitionCoreReady` → `setCognitionCoreReady`，着色器开始旋转，`body[data-core-ready]` 控制回退 SVG 动画。
-- `runtime-event` 的 `cognition.started` → 进入思考态；`message.completed` → 追加回复、结束思考态，并触发脉冲（水下）或白线涟漪（Orca Prime）；`message.silent` / `cognition.completed` / `cognition.failed` → 结束思考态并清掉对应 `pending` 气泡。
+- `runtime-event` 的 `cognition.started` → 进入思考态；`message.completed` → 追加回复、结束思考态，并触发脉冲（水下）或白线涟漪（Carapace Prime）；`message.silent` / `cognition.completed` / `cognition.failed` → 结束思考态并清掉对应 `pending` 气泡。
 - `next` 为 `continue` 或 `wait` 的 `message.completed` 不算最终回复，思考态保持。
 
-主题之间的解耦点是两个 DOM 事件：`orca:runtime-state`（detail 为 state）和 `orca:state-latency`（detail 为毫秒数或 null）。Y2K 的读数面板只监听这两个事件，新主题也应这样接入，不要直接改 `renderFocus`。
+主题之间的解耦点是两个 DOM 事件：`carapace:runtime-state`（detail 为 state）和 `carapace:state-latency`（detail 为毫秒数或 null）。Y2K 的读数面板只监听这两个事件，新主题也应这样接入，不要直接改 `renderFocus`。
 
 ## 7. 开发约定与已知缺口
 
@@ -357,23 +357,23 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 - `#focus-budget`、"Cognitive Budget: Not configured"、信息源的 "calls today —" 都是静态占位。
 - 信息源列表里 `renderAgentList` 定义了变量 `on` 但没有使用。
 - `hero-core` 在状态请求成功后固定写 "Online"，不反映 `cognitionCoreReady`。
-- `effects.js` 的白线涟漪只在 `orca-prime` 主题生效，其他主题下函数在入口处直接返回。
+- `effects.js` 的白线涟漪只在 `carapace-prime` 主题生效，其他主题下函数在入口处直接返回。
 
 ## 8. 未接入的 spatial 模块
 
 `themes/y2k/spatial.js` 与 `spatial.css` 实现了一个"轨道式空间导航"：六个站点（SYSTEM / OPERATIONS / MEMORY / MODULES / ENVIRONMENT / RUNTIME）绕晶体环排列，左侧读数面板显示当前站点的指标，支持滚轮、方向键、上一个/下一个按钮，并向 `crystal-burst.js` 提供 `optics.orbit` 投影接口。
 
-读取时的状态：`dashboard-assets.ts` 没有登记这两个文件，`dashboard.ts`、`y2k/index.js` 里也没有任何引用（`spatial`、`OrcaSpatial` 全仓搜索无命中）。`crystal-burst.js` 里有对应的 `orbit` 分支，仅在传入的 `input.orbit` 存在时启用，而 `y2k/index.js` 传入的 `input` 只有 `hover / focus / lastInput`，所以该分支不会运行。它是半成品或被撤下的功能，接入前需要：
+读取时的状态：`dashboard-assets.ts` 没有登记这两个文件，`dashboard.ts`、`y2k/index.js` 里也没有任何引用（`spatial`、`CarapaceSpatial` 全仓搜索无命中）。`crystal-burst.js` 里有对应的 `orbit` 分支，仅在传入的 `input.orbit` 存在时启用，而 `y2k/index.js` 传入的 `input` 只有 `hover / focus / lastInput`，所以该分支不会运行。它是半成品或被撤下的功能，接入前需要：
 
 1. 在 `dashboard-assets.ts` 登记两个文件并在页面加载。
-2. 在 `y2k/index.js` 调用 `window.OrcaSpatial.mount(stage, optics, { enabled, showRuntime })`，并把 `optics` 同步给 `mountCrystal`。
+2. 在 `y2k/index.js` 调用 `window.CarapaceSpatial.mount(stage, optics, { enabled, showRuntime })`，并把 `optics` 同步给 `mountCrystal`。
 3. 给它提供 `state`、`services`、`latency`、`events` 数据。`services` 与 `plugins` 字段在当前 `RuntimePresentationState` 里没有，需要后端扩展契约或删掉对应读数。
 
 设计稿在 `prototypes/spatial-design/SPATIAL_DESIGN_CONCEPTS.md`。
 
 ## 9. 修改后的检查清单
 
-- 三个主题各切换一次，刷新后 `localStorage['orca-theme']` 能恢复。
+- 三个主题各切换一次，刷新后 `localStorage['carapace-theme']` 能恢复。
 - 总览、对话、运行详情三页都能到达，对话页 `×` 和 5 分钟空闲都能关闭。
 - 发送一条消息：`pending` 气泡出现，收到回复后消失，事件流和聊天记录各多一条。
 - 开启系统"减少动态效果"，页面没有持续动画，晶体或着色器取静态构图。

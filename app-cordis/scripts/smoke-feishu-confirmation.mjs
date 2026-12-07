@@ -23,7 +23,7 @@ const ctx = new Context()
 ctx.logger.exporter({ colors: 0, levels: { default: 0 }, export() {} })
 const bus = new EventBus()
 ctx.provide('eventBus', bus)
-const store = createIntentionStore({ dataDir: await mkdtemp(join(tmpdir(), 'orca-feishu-confirm-')) })
+const store = createIntentionStore({ dataDir: await mkdtemp(join(tmpdir(), 'carapace-feishu-confirm-')) })
 ctx.provide('intentionStore', store)
 let prompt = ''
 ctx.provide('feishu', { sendToChat: async (chat, text) => { assert.equal(chat, 'chat'); prompt = text; return 'sent-1' } })
@@ -57,7 +57,7 @@ try {
   const original = makeRequest(payload('event-1', 'owner', '执行写操作'))
   assert.equal((await send(original)).status, 200)
   await pause()
-  const input = { action: 'test.write', actionExecutionId: 'ax', arguments: { value: 5 }, reason: '', conversationId: 'orca-main', channelSessionId: 'feishu:chat', sourceEventId: 'event-1', decisionId: 'd', attentionId: 'i', ruleId: 'test', priority: 'normal', decidedAt: Date.now() }
+  const input = { action: 'test.write', actionExecutionId: 'ax', arguments: { value: 5 }, reason: '', conversationId: 'carapace-main', channelSessionId: 'feishu:chat', sourceEventId: 'event-1', decisionId: 'd', attentionId: 'i', ruleId: 'test', priority: 'normal', decidedAt: Date.now() }
   assert.equal((await ctx.actionExecutor.executeAction(input)).error, 'CONFIRMATION_PENDING')
   const confirmation = prompt.match(/确认 ([a-f0-9]{24})$/)?.[1]
   assert.ok(confirmation)

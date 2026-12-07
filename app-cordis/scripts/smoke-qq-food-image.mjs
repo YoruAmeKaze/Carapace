@@ -31,7 +31,7 @@ const actualHandler = createQQFoodImageHandler({ chatBindings: { 'qq:123': 'food
   const downloaded = await downloadQQImage(ref, async () => new Response(png))
   await processFoodImage(downloaded.bytes, {
     imageExtension: downloaded.extension,
-    imagesDir: await mkdtemp(join(tmpdir(), 'orca-qq-image-')),
+    imagesDir: await mkdtemp(join(tmpdir(), 'carapace-qq-image-')),
     vision: { describe: async ({ dataUrl }) => { assert.match(dataUrl, /^data:image\/png;base64,/); return '{"food":"米饭","kcal":200,"confidence":0.8}' } },
     store: { append: async record => { records.push(record) } },
     logger: { info() {}, warn() {} },

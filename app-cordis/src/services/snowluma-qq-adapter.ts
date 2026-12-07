@@ -2,7 +2,7 @@
  * SnowLuma OneBot WebSocket adapter.
  *
  * SnowLuma exposes a OneBot WebSocket server. This adapter keeps the
- * transport outside ORCA's core and publishes only normalized envelopes.
+ * transport outside CARAPACE's core and publishes only normalized envelopes.
  * It also supports allowlisted plain-text replies over the same socket.
  */
 import { randomUUID } from 'node:crypto'
@@ -201,7 +201,7 @@ export function createSnowLumaQQAdapter(
       socket = null
       routes.clear()
       clearPending()
-      active?.close(1000, 'ORCA adapter stopped')
+      active?.close(1000, 'CARAPACE adapter stopped')
       logger.info('[snowluma-qq] Adapter 已停止')
     },
   }

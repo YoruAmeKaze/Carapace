@@ -1,15 +1,15 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import { createOrderActionHandlers, createOrderMcpService } from '../services/orderMcp.js'
 import type { ActionExecutorService } from '../types/action.js'
 import type { LocationService } from '../services/location.js'
 
 /** 默认装配只读 ActionHandler；订单取消需按供应商显式启用。 */
-export function orderMcpActions(ctx: Context, config: OrcaConfig) {
+export function orderMcpActions(ctx: Context, config: CarapaceConfig) {
   const location = ctx.get('location') as LocationService | undefined
   const service = createOrderMcpService(config.orderMcp, ctx.logger, location)
-  const allowLuckinCancel = !config.dryRun && process.env.ORCA_LUCKIN_CANCEL_ENABLED === '1'
-  const allowMcdCancel = !config.dryRun && process.env.ORCA_MCD_CANCEL_ENABLED === '1'
+  const allowLuckinCancel = !config.dryRun && process.env.CARAPACE_LUCKIN_CANCEL_ENABLED === '1'
+  const allowMcdCancel = !config.dryRun && process.env.CARAPACE_MCD_CANCEL_ENABLED === '1'
   ctx.provide('orderMcp', service)
   let disposed = false
 

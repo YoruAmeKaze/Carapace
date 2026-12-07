@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { trustChannelMessage } from '../services/channelIdentity.js'
 import { createConnection } from 'node:net'
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type {
   RuntimePresentationEvent,
   RuntimePresentationMode,
@@ -15,19 +15,19 @@ import type {
 const DASHBOARD_PORT = Number(process.env.DASHBOARD_PORT ?? 8200)
 
 /**
- * Orca 仪表盘插件：
- * - 启动独立 HTTP 服务器（端口 8200），随 Orca 一起运行
+ * Carapace 仪表盘插件：
+ * - 启动独立 HTTP 服务器（端口 8200），随 Carapace 一起运行
  * - 追踪飞书事件到达时间（最近文本/图片）
  * - 追踪 InfoAgents 注册状态
  * - 提供 /dashboard 页面（HTML，带自动刷新）和 /api/status JSON 接口
- * - 检测 Orca 主服务 (8100) 和 Info-Receiver (8101) 端口可达性
+ * - 检测 Carapace 主服务 (8100) 和 Info-Receiver (8101) 端口可达性
  *
  * 访问：http://localhost:8200/dashboard
  */
-export function dashboard(ctx: Context, config: OrcaConfig) {
+export function dashboard(ctx: Context, config: CarapaceConfig) {
   const state = {
     feishu: { lastMessageAt: null as number | null, lastImageAt: null as number | null },
-    orcaPort: config.port,
+    carapacePort: config.port,
     receiverPort: config.infoReceiver.port,
   }
 
@@ -40,7 +40,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     timeline: [] as Array<{ at: number; label: string; detail: string }>,
   }
   const dashboardSessions = new Map<string, { id: string; expiresAt: number; csrf: string; pending?: string; pendingUntil?: number }>()
-  const dashboardSecret = process.env.ORCA_DASHBOARD_AUTH_TOKEN?.trim() ?? ''
+  const dashboardSecret = process.env.CARAPACE_DASHBOARD_AUTH_TOKEN?.trim() ?? ''
   const localAuth = dashboardSecret === ''
 
   function localBrowser(req: IncomingMessage): boolean {
@@ -57,7 +57,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
   function dashboardSession(req: IncomingMessage): { token: string; id: string; csrf: string; pending?: string; expiresAt: number } | undefined {
     if (localAuth && !localBrowser(req)) return undefined
     const raw = typeof req.headers.cookie === 'string' ? req.headers.cookie : ''
-    const token = raw.split(';').map(part => part.trim()).find(part => part.startsWith('orca_dashboard_session='))?.slice('orca_dashboard_session='.length)
+    const token = raw.split(';').map(part => part.trim()).find(part => part.startsWith('carapace_dashboard_session='))?.slice('carapace_dashboard_session='.length)
     if (!token || !/^[a-f0-9]{64}$/.test(token)) return undefined
     const session = dashboardSessions.get(token)
     if (!session || session.expiresAt <= Date.now()) { dashboardSessions.delete(token); return undefined }
@@ -84,7 +84,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
   const unsubscribers = [
     ctx.on('feishu/message', () => { state.feishu.lastMessageAt = Date.now() }),
     ctx.on('feishu/image', () => { state.feishu.lastImageAt = Date.now() }),
-    ctx.on('orca/attention', (item: { source?: string; ruleId?: string; reason?: string }) => {
+    ctx.on('carapace/attention', (item: { source?: string; ruleId?: string; reason?: string }) => {
       runtimeFocus.status = 'Waiting'
       runtimeFocus.triggerSource = item.source ?? 'runtime'
       runtimeFocus.attentionRule = item.ruleId ?? '—'
@@ -94,13 +94,13 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     ctx.on('cognition/started', () => {
       cognitionCoreFaulted = false
       runtimeFocus.status = 'Thinking'
-      runtimeFocus.description = 'Orca is evaluating the current attention signal.'
+      runtimeFocus.description = 'Carapace is evaluating the current attention signal.'
       pushFocusEvent('Cognition started', runtimeFocus.attentionRule)
     }),
     ctx.on('cognition/completed', () => {
       cognitionCoreFaulted = false
       runtimeFocus.status = 'Idle'
-      runtimeFocus.description = 'The last cognition completed; Orca is monitoring for the next signal.'
+      runtimeFocus.description = 'The last cognition completed; Carapace is monitoring for the next signal.'
       pushFocusEvent('Cognition completed', runtimeFocus.attentionRule)
     }),
     ctx.on('cognition/failed', () => {
@@ -109,9 +109,9 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
       runtimeFocus.description = 'The last cognition ended without a result.'
       pushFocusEvent('Cognition failed', runtimeFocus.attentionRule)
     }),
-    ctx.on('orca/action-result', (result: { action?: string; success?: boolean }) => {
+    ctx.on('carapace/action-result', (result: { action?: string; success?: boolean }) => {
       runtimeFocus.status = 'Acting'
-      runtimeFocus.description = result.success === false ? 'The latest action needs attention.' : 'Orca is applying the selected action.'
+      runtimeFocus.description = result.success === false ? 'The latest action needs attention.' : 'Carapace is applying the selected action.'
       pushFocusEvent('Action completed', result.action ?? 'runtime action')
       setTimeout(() => { if (runtimeFocus.status === 'Acting') runtimeFocus.status = 'Idle' }, 1200)
     }),
@@ -202,12 +202,12 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     // Dashboard and Runtime share this process. A separate 8100 listener is
     // optional, so probing it made a healthy local Runtime appear offline.
     const receiverOk = await probePort(state.receiverPort)
-    const orcaOk = true
+    const carapaceOk = true
     const agents = getInfoAgents()
     const scheduler = ctx.get('cognitiveScheduler') as { getPendingCount(): number; isCognitionRunning(): boolean } | undefined
     sendJson(res, 200, {
       ok: true, ts: Date.now(),
-      services: { orca: { port: state.orcaPort, reachable: orcaOk }, infoReceiver: { port: state.receiverPort, reachable: receiverOk } },
+      services: { carapace: { port: state.carapacePort, reachable: carapaceOk }, infoReceiver: { port: state.receiverPort, reachable: receiverOk } },
       feishu: { lastMessageAt: state.feishu.lastMessageAt, lastImageAt: state.feishu.lastImageAt, lastMessageRel: relTime(state.feishu.lastMessageAt), lastImageRel: relTime(state.feishu.lastImageAt) },
       infoAgents: agents,
       runtime: {
@@ -364,10 +364,10 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
         message: { direction: 'incoming', text },
       }
     }
-    if (source === 'orca' && event.type === 'dashboard-reply') {
+    if (source === 'carapace' && event.type === 'dashboard-reply') {
       const text = typeof event.data?.reply === 'string' ? event.data.reply : ''
       return {
-        id, type: 'message.completed', at, source: 'orca', summary: 'Response ready',
+        id, type: 'message.completed', at, source: 'carapace', summary: 'Response ready',
         correlationId: typeof event.data?.correlationId === 'string'
           ? event.data.correlationId
           : (typeof event.data?.id === 'string' ? event.data.id : undefined),
@@ -422,28 +422,28 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     writeState()
     const unsubscribers = [
       bus.subscribe({ minPriority: 0 }, (event) => { write(projectRuntimeEvent(event as Parameters<typeof projectRuntimeEvent>[0])); writeState() }),
-      ctx.on('orca/attention', (item: { id: string; source?: string }) => {
+      ctx.on('carapace/attention', (item: { id: string; source?: string }) => {
         write({ id: item.id, type: 'attention.created', at: Date.now(), source: item.source ?? null, summary: 'New attention requires review' }); writeState()
       }),
       ctx.on('cognition/started', (sessionId: string, requestId?: string) => {
-        write({ id: sessionId, type: 'cognition.started', at: Date.now(), source: 'orca', summary: 'Cognition started', correlationId: requestId }); writeState()
+        write({ id: sessionId, type: 'cognition.started', at: Date.now(), source: 'carapace', summary: 'Cognition started', correlationId: requestId }); writeState()
       }),
       ctx.on('cognition/completed', (sessionId: string, result?: { requestId?: string }) => {
-        write({ id: sessionId, type: 'cognition.completed', at: Date.now(), source: 'orca', summary: 'Cognition completed', correlationId: result?.requestId }); writeState()
+        write({ id: sessionId, type: 'cognition.completed', at: Date.now(), source: 'carapace', summary: 'Cognition completed', correlationId: result?.requestId }); writeState()
       }),
       ctx.on('cognition/failed', (sessionId: string, detail?: unknown) => {
         const requestId = detail && typeof detail === 'object' && 'requestId' in detail
           ? String((detail as { requestId: unknown }).requestId)
           : undefined
-        write({ id: sessionId, type: 'cognition.failed', at: Date.now(), source: 'orca', summary: 'Cognition did not complete', correlationId: requestId }); writeState()
+        write({ id: sessionId, type: 'cognition.failed', at: Date.now(), source: 'carapace', summary: 'Cognition did not complete', correlationId: requestId }); writeState()
       }),
-      ctx.on('orca/cognition-output', (output: { actionIntent?: { action?: string }; dashboardMessageId?: string }) => {
+      ctx.on('carapace/cognition-output', (output: { actionIntent?: { action?: string }; dashboardMessageId?: string }) => {
         if (output.actionIntent?.action !== 'silent' || !output.dashboardMessageId) return
         write({
           id: `silent-${output.dashboardMessageId}-${Date.now()}`,
           type: 'message.silent',
           at: Date.now(),
-          source: 'orca',
+          source: 'carapace',
           summary: 'No response required',
           correlationId: output.dashboardMessageId,
         })
@@ -454,8 +454,8 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
   }
 
   /**
-   * Orca Runtime EventStream 端点（Phase 0+1）：
-   * - 返回 EventBus 滑动窗口中最近的 OrcaEvent 列表
+   * Carapace Runtime EventStream 端点（Phase 0+1）：
+   * - 返回 EventBus 滑动窗口中最近的 CarapaceEvent 列表
    * - query 参数：?limit=N（默认 50，上限 500）&source=feishu（可选过滤）
    * - EventBus 未注入时返回 503
    */
@@ -464,7 +464,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
       | { recent(n: number, filter?: { source?: string }): unknown[]; size(): number }
       | undefined
     if (!bus) {
-      sendJson(res, 503, { ok: false, error: 'EventBus 未启用，设置 ORCA_RUNTIME_ENABLED=1 启用 Persistent Context Runtime' })
+      sendJson(res, 503, { ok: false, error: 'EventBus 未启用，设置 CARAPACE_RUNTIME_ENABLED=1 启用 Persistent Context Runtime' })
       return
     }
     const url2 = new URL(_req.url ?? '/', `http://localhost:${DASHBOARD_PORT}`)
@@ -482,16 +482,16 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
   }
 
   /**
-   * Orca Runtime WorldState 端点（Phase 2.A）：
+   * Carapace Runtime WorldState 端点（Phase 2.A）：
    * - 返回当前 WorldState 快照（WorldStateUpdater 提供 getState()）
-   * - WorldState 未注入时返回 503（Orca Runtime 未启用 / WorldState 单独关闭）
+   * - WorldState 未注入时返回 503（Carapace Runtime 未启用 / WorldState 单独关闭）
    */
   async function handleWorldState(_req: IncomingMessage, res: ServerResponse): Promise<void> {
     const ws = ctx.get('worldState') as
       | { getState(): unknown }
       | undefined
     if (!ws) {
-      sendJson(res, 503, { ok: false, error: 'WorldState 未启用，设置 ORCA_RUNTIME_ENABLED=1 启用 Persistent Context Runtime，且 ORCA_WORLD_STATE_ENABLED 不为 0' })
+      sendJson(res, 503, { ok: false, error: 'WorldState 未启用，设置 CARAPACE_RUNTIME_ENABLED=1 启用 Persistent Context Runtime，且 CARAPACE_WORLD_STATE_ENABLED 不为 0' })
       return
     }
     const state = ws.getState()
@@ -514,7 +514,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
       | { ruleCount(): number; evaluate(input: unknown): unknown[] }
       | undefined
     if (!att) {
-      sendJson(res, 503, { ok: false, error: 'Attention Engine 未启用，设置 ORCA_RUNTIME_ENABLED=1 启用 Persistent Context Runtime，且 ORCA_ATTENTION_ENABLED 不为 0' })
+      sendJson(res, 503, { ok: false, error: 'Attention Engine 未启用，设置 CARAPACE_RUNTIME_ENABLED=1 启用 Persistent Context Runtime，且 CARAPACE_ATTENTION_ENABLED 不为 0' })
       return
     }
 
@@ -701,14 +701,14 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     const token = randomBytes(32).toString('hex')
     const csrf = randomBytes(32).toString('hex')
     dashboardSessions.set(token, { id: `auth-${randomUUID()}`, csrf, expiresAt: Date.now() + 8 * 60 * 60_000 })
-    res.setHeader('Set-Cookie', `orca_dashboard_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`)
+    res.setHeader('Set-Cookie', `carapace_dashboard_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`)
     sendJson(res, 200, { ok: true, csrf })
   }
 
   async function handleDashboardConfirmation(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.setHeader('Cache-Control', 'no-store')
     const session = dashboardSession(req)
-    if (!sameOrigin(req) || !session || req.headers['x-orca-csrf'] !== session.csrf) { sendJson(res, 403, { ok: false }); return }
+    if (!sameOrigin(req) || !session || req.headers['x-carapace-csrf'] !== session.csrf) { sendJson(res, 403, { ok: false }); return }
     const live = dashboardSessions.get(session.token)!
     const body = await readDashboardBody(req)
     if (body?.approval !== undefined) {
@@ -727,7 +727,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
   function handleDashboardReminders(req: IncomingMessage, res: ServerResponse): void {
     res.setHeader('Cache-Control', 'no-store')
     const session = dashboardSession(req)
-    if (!sameOrigin(req) || !session || req.headers['x-orca-csrf'] !== session.csrf) { sendJson(res, 403, { ok: false }); return }
+    if (!sameOrigin(req) || !session || req.headers['x-carapace-csrf'] !== session.csrf) { sendJson(res, 403, { ok: false }); return }
     const store = ctx.get('reminderStore') as import('../services/reminderStore.js').ReminderStore | undefined
     const reminders = store?.takeDashboardDeliveries(session.id, `dashboard:${session.id}`) ?? []
     const payload = reminders.map(item => {
@@ -742,7 +742,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
    * 命令发送端点：POST /api/chat
    * Body: { text: string }
    * 行为：发射 dashboard/message；Runtime 启用时由 dashboard-adapter 发布到 EventBus。
-   * 前端通过 SSE /api/stream 接收 orca/dashboard-reply 事件。
+   * 前端通过 SSE /api/stream 接收 carapace/dashboard-reply 事件。
    */
   async function handleChat(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method !== 'POST') { sendJson(res, 405, { ok: false, error: 'method not allowed' }); return }
@@ -770,7 +770,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
       ? body.device
       : 'unknown'
     const session = dashboardSession(req)
-    const authenticated = session && sameOrigin(req) && req.headers['x-orca-csrf'] === session.csrf
+    const authenticated = session && sameOrigin(req) && req.headers['x-carapace-csrf'] === session.csrf
     const message = { text, id, sessionId: authenticated ? session.id : clientSession, device }
     if (authenticated) trustChannelMessage(message, { senderId: session.id, sessionId: `dashboard:${session.id}`, messageId: id, text, receivedAt: Date.now(), expiresAt: session.expiresAt })
     ctx.emit('dashboard/message', message)
@@ -780,9 +780,9 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
   }
 
   /**
-   * Local external-adapter ingress. The copied ORCA QQ bridge uses this endpoint
+   * Local external-adapter ingress. The copied CARAPACE QQ bridge uses this endpoint
    * so its transport process can remain independent from DSH and still publish
-   * the same normalized envelope into ORCA's EventBus.
+   * the same normalized envelope into CARAPACE's EventBus.
    */
   async function handleRuntimeIngest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const bus = ctx.get('eventBus') as { publish(input: Record<string, unknown>): void } | undefined
@@ -808,7 +808,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
 
   /**
    * SSE 实时事件流：GET /api/stream
-   * 前端 EventSource 连接此端点，接收 Orca 内部事件推送。
+   * 前端 EventSource 连接此端点，接收 Carapace 内部事件推送。
    * 用于：命令回复实时显示、事件监听。
    * eventBus 未注入时返回 503。
    */
@@ -834,11 +834,11 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
       res.write(': ping\n\n')
     }, 15_000)
 
-    // 订阅 orca 内部事件（source=orca 的事件，包括 dashboard-reply）
+    // 订阅 carapace 内部事件（source=carapace 的事件，包括 dashboard-reply）
     const unsubscribe = bus.subscribe({ minPriority: 1 }, (event: unknown) => {
       const ev = event as { source?: string; type?: string; data?: Record<string, unknown> }
-      if (ev.source === 'orca') {
-        res.write(`event: orca\ndata: ${JSON.stringify(ev)}\n\n`)
+      if (ev.source === 'carapace') {
+        res.write(`event: carapace\ndata: ${JSON.stringify(ev)}\n\n`)
       }
     })
 
@@ -860,7 +860,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
       | { publish: (input: { source: string; type: string; data?: Record<string, unknown>; priority?: number }) => void }
       | undefined
     if (!bus) {
-      sendJson(res, 503, { ok: false, error: 'EventBus 未启用，设置 ORCA_RUNTIME_ENABLED=1 启用 Persistent Context Runtime' })
+      sendJson(res, 503, { ok: false, error: 'EventBus 未启用，设置 CARAPACE_RUNTIME_ENABLED=1 启用 Persistent Context Runtime' })
       return
     }
     // 读取 body（限制 8KB；调试用不需要大 payload）
@@ -902,14 +902,14 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
 
   async function handleDashboard(_req: IncomingMessage, res: ServerResponse): Promise<void> {
     const receiverOk = await probePort(state.receiverPort)
-    const orcaOk = true
+    const carapaceOk = true
     const agents = getInfoAgents()
 
     const html = `<!DOCTYPE html>
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<title>Orca — Personal Intelligence System</title>
+<title>Carapace — Personal Intelligence System</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1011,7 +1011,7 @@ body::before {
   );
 }
 
-/* Theme entry remains available for future visual packs. Orca Prime is the
+/* Theme entry remains available for future visual packs. Carapace Prime is the
    only currently installed theme. */
 .tpicker { position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; align-items: flex-end; }
 .tbtn { width: 40px; height: 40px; border-radius: 50%; background: rgba(0,0,0,.72); border: 1px solid rgba(255,255,255,.14); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 17px; color: var(--muted); transition: all .25s ease; box-shadow: 0 2px 20px rgba(0,0,0,.5); }
@@ -1787,9 +1787,9 @@ body.chat-mode .dashboard-auth-bar { opacity: 1; transform: translateY(0); }
 .dashboard-auth-bar button:hover { border-color: rgba(125,211,252,.5); background: rgba(125,211,252,.15); }
 .dashboard-auth-bar span { flex: none; color: var(--dim); font-size: 9px; }
 
-body[data-theme="orca-prime"] .conversation-shell,
+body[data-theme="carapace-prime"] .conversation-shell,
 body:not([data-theme]) .conversation-shell { border: 0; background: transparent; box-shadow: none; }
-body[data-theme="orca-prime"] .conversation-shell::before,
+body[data-theme="carapace-prime"] .conversation-shell::before,
 body:not([data-theme]) .conversation-shell::before {
   content: '';
   position: absolute;
@@ -1806,11 +1806,11 @@ body:not([data-theme]) .conversation-shell::before {
     linear-gradient(rgba(255,255,255,.62), rgba(255,255,255,.62)) right bottom / 28px 1px no-repeat,
     linear-gradient(rgba(255,255,255,.62), rgba(255,255,255,.62)) right bottom / 1px 28px no-repeat;
 }
-body[data-theme="orca-prime"] .conversation-shell > :not(.chat-close),
+body[data-theme="carapace-prime"] .conversation-shell > :not(.chat-close),
 body:not([data-theme]) .conversation-shell > :not(.chat-close) { position: relative; z-index: 1; }
-body[data-theme="orca-prime"] .conversation-shell .chat-close,
+body[data-theme="carapace-prime"] .conversation-shell .chat-close,
 body:not([data-theme]) .conversation-shell .chat-close { z-index: 2; }
-body[data-theme="orca-prime"] .conversation-shell .cmd-field,
+body[data-theme="carapace-prime"] .conversation-shell .cmd-field,
 body:not([data-theme]) .conversation-shell .cmd-field {
   border: 0;
   border-radius: 0;
@@ -1826,64 +1826,64 @@ body:not([data-theme]) .conversation-shell .cmd-field {
   background-repeat: no-repeat;
   box-shadow: none;
 }
-body[data-theme="orca-prime"] .conversation-shell .cmd-field:focus-within,
+body[data-theme="carapace-prime"] .conversation-shell .cmd-field:focus-within,
 body:not([data-theme]) .conversation-shell .cmd-field:focus-within { background-color: rgba(255,255,255,.025); filter: brightness(1.25); box-shadow: none; }
 
-/* ---- Orca Prime: strip all blue tints to pure grayscale ---- */
-body[data-theme="orca-prime"] .cmd-field:focus-within,
+/* ---- Carapace Prime: strip all blue tints to pure grayscale ---- */
+body[data-theme="carapace-prime"] .cmd-field:focus-within,
 body:not([data-theme]) .cmd-field:focus-within {
   border-color: rgba(255,255,255,.18);
   background: rgba(255,255,255,.022);
   box-shadow: none;
 }
-body[data-theme="orca-prime"] .conversation-shell .chat-thread,
+body[data-theme="carapace-prime"] .conversation-shell .chat-thread,
 body:not([data-theme]) .conversation-shell .chat-thread {
   scrollbar-color: rgba(255,255,255,.18) transparent;
 }
-body[data-theme="orca-prime"] .conversation-shell .chat-thread::-webkit-scrollbar-thumb,
+body[data-theme="carapace-prime"] .conversation-shell .chat-thread::-webkit-scrollbar-thumb,
 body:not([data-theme]) .conversation-shell .chat-thread::-webkit-scrollbar-thumb {
   background: rgba(255,255,255,.14);
   border-radius: 0;
 }
-body[data-theme="orca-prime"] .conversation-shell .chat-thread::-webkit-scrollbar-track,
+body[data-theme="carapace-prime"] .conversation-shell .chat-thread::-webkit-scrollbar-track,
 body:not([data-theme]) .conversation-shell .chat-thread::-webkit-scrollbar-track {
   background: transparent;
 }
-body[data-theme="orca-prime"] .conversation-collapse,
+body[data-theme="carapace-prime"] .conversation-collapse,
 body:not([data-theme]) .conversation-collapse {
   border-color: rgba(255,255,255,.16);
   background: transparent;
   color: var(--muted);
 }
-body[data-theme="orca-prime"] .conversation-collapse:hover,
+body[data-theme="carapace-prime"] .conversation-collapse:hover,
 body:not([data-theme]) .conversation-collapse:hover {
   border-color: rgba(255,255,255,.38);
   color: var(--text);
   background: rgba(255,255,255,.04);
 }
-body[data-theme="orca-prime"] .focus-panel,
+body[data-theme="carapace-prime"] .focus-panel,
 body:not([data-theme]) .focus-panel {
   border: 1px solid rgba(255,255,255,.1);
   background: transparent;
   box-shadow: none;
 }
-body[data-theme="orca-prime"] .focus-state,
+body[data-theme="carapace-prime"] .focus-state,
 body:not([data-theme]) .focus-state {
   border-color: rgba(255,255,255,.16);
   color: var(--text);
 }
-body[data-theme="orca-prime"] .focus-state.thinking,
+body[data-theme="carapace-prime"] .focus-state.thinking,
 body:not([data-theme]) .focus-state.thinking,
-body[data-theme="orca-prime"] .focus-state.cognition,
+body[data-theme="carapace-prime"] .focus-state.cognition,
 body:not([data-theme]) .focus-state.cognition,
-body[data-theme="orca-prime"] .focus-state.acting,
+body[data-theme="carapace-prime"] .focus-state.acting,
 body:not([data-theme]) .focus-state.acting,
-body[data-theme="orca-prime"] .focus-state.waiting,
+body[data-theme="carapace-prime"] .focus-state.waiting,
 body:not([data-theme]) .focus-state.waiting {
   border-color: rgba(255,255,255,.28);
   color: var(--text);
 }
-body[data-theme="orca-prime"] .budget-ring,
+body[data-theme="carapace-prime"] .budget-ring,
 body:not([data-theme]) .budget-ring {
   border-color: rgba(255,255,255,.14);
   border-right-color: var(--text);
@@ -1891,45 +1891,45 @@ body:not([data-theme]) .budget-ring {
 }
 
 /* ══════════════════════════════════════════════
-   Orca Prime — comprehensive monochrome polish
-   All rules scoped to [data-theme="orca-prime"]
+   Carapace Prime — comprehensive monochrome polish
+   All rules scoped to [data-theme="carapace-prime"]
    or body:not([data-theme]) to avoid bleeding
    into Underwater or future themes.
    ══════════════════════════════════════════════ */
 
 /* Core orb — white sonar rings, white dot, no cyan glow */
-body[data-theme="orca-prime"] .cdot,
+body[data-theme="carapace-prime"] .cdot,
 body:not([data-theme]) .cdot {
   box-shadow: 0 0 22px rgba(255,255,255,.55), 0 0 56px rgba(255,255,255,.12);
 }
-body[data-theme="orca-prime"] .cring,
+body[data-theme="carapace-prime"] .cring,
 body:not([data-theme]) .cring { stroke: rgba(255,255,255,.7); }
-body[data-theme="orca-prime"] .orb-line,
+body[data-theme="carapace-prime"] .orb-line,
 body:not([data-theme]) .orb-line {
   background: linear-gradient(to bottom, rgba(255,255,255,.14), transparent);
 }
-body[data-theme="orca-prime"] .orb-dot,
+body[data-theme="carapace-prime"] .orb-dot,
 body:not([data-theme]) .orb-dot {
   background: rgba(255,255,255,.5);
   box-shadow: none;
 }
 
 /* Pill cards — no gradient fill, no cyan shimmer */
-body[data-theme="orca-prime"] .pill,
+body[data-theme="carapace-prime"] .pill,
 body:not([data-theme]) .pill {
   background: transparent;
   border-color: rgba(255,255,255,.09);
   box-shadow: none;
   backdrop-filter: none;
 }
-body[data-theme="orca-prime"] .pill::before,
+body[data-theme="carapace-prime"] .pill::before,
 body:not([data-theme]) .pill::before { display: none; }
-body[data-theme="orca-prime"] .pill:hover,
+body[data-theme="carapace-prime"] .pill:hover,
 body:not([data-theme]) .pill:hover {
   border-color: rgba(255,255,255,.2);
   box-shadow: none;
 }
-body[data-theme="orca-prime"] .pill-badge,
+body[data-theme="carapace-prime"] .pill-badge,
 body:not([data-theme]) .pill-badge {
   background: transparent;
   border: 1px solid rgba(255,255,255,.14);
@@ -1937,7 +1937,7 @@ body:not([data-theme]) .pill-badge {
 }
 
 /* Strip stat bar — transparent, no blur */
-body[data-theme="orca-prime"] .strip,
+body[data-theme="carapace-prime"] .strip,
 body:not([data-theme]) .strip {
   background: transparent;
   box-shadow: none;
@@ -1946,14 +1946,14 @@ body:not([data-theme]) .strip {
 }
 
 /* Cmd field — dark fill, white border, no cyan on focus */
-body[data-theme="orca-prime"] .cmd-field,
+body[data-theme="carapace-prime"] .cmd-field,
 body:not([data-theme]) .cmd-field {
   background: rgba(0,0,0,.38);
   border-color: rgba(255,255,255,.1);
   box-shadow: none;
   border-radius: 0;
 }
-body[data-theme="orca-prime"] .cmd-field:focus-within,
+body[data-theme="carapace-prime"] .cmd-field:focus-within,
 body:not([data-theme]) .cmd-field:focus-within {
   border-color: rgba(255,255,255,.26);
   background: rgba(255,255,255,.018);
@@ -1961,39 +1961,39 @@ body:not([data-theme]) .cmd-field:focus-within {
   filter: none;
 }
 
-/* Chat messages — user bubble white/faint, orca transparent */
-body[data-theme="orca-prime"] .chat-msg.user,
+/* Chat messages — user bubble white/faint, carapace transparent */
+body[data-theme="carapace-prime"] .chat-msg.user,
 body:not([data-theme]) .chat-msg.user {
   background: rgba(255,255,255,.08);
   border-color: rgba(255,255,255,.18);
 }
-body[data-theme="orca-prime"] .chat-msg.orca,
-body:not([data-theme]) .chat-msg.orca {
+body[data-theme="carapace-prime"] .chat-msg.carapace,
+body:not([data-theme]) .chat-msg.carapace {
   background: transparent;
   border-color: rgba(255,255,255,.07);
 }
 
 /* Chat scroll */
-body[data-theme="orca-prime"] body.chat-mode .chat-thread,
+body[data-theme="carapace-prime"] body.chat-mode .chat-thread,
 body:not([data-theme]) body.chat-mode .chat-thread {
   scrollbar-color: rgba(255,255,255,.14) transparent;
 }
 
 /* Agent dots — white pulse instead of green/amber */
-body[data-theme="orca-prime"] .agent-dot.on,
+body[data-theme="carapace-prime"] .agent-dot.on,
 body:not([data-theme]) .agent-dot.on {
   background: rgba(255,255,255,.88);
   box-shadow: 0 0 7px rgba(255,255,255,.5);
   animation: monoAgentPulse 2.5s ease-in-out infinite;
 }
-body[data-theme="orca-prime"] .agent-dot.idle,
+body[data-theme="carapace-prime"] .agent-dot.idle,
 body:not([data-theme]) .agent-dot.idle {
   background: rgba(255,255,255,.32);
   box-shadow: none;
 }
-body[data-theme="orca-prime"] .agent-slabel.on,
+body[data-theme="carapace-prime"] .agent-slabel.on,
 body:not([data-theme]) .agent-slabel.on { color: var(--text); }
-body[data-theme="orca-prime"] .agent-slabel.idle,
+body[data-theme="carapace-prime"] .agent-slabel.idle,
 body:not([data-theme]) .agent-slabel.idle { color: var(--muted); }
 
 @keyframes monoAgentPulse {
@@ -2002,10 +2002,10 @@ body:not([data-theme]) .agent-slabel.idle { color: var(--muted); }
 }
 
 /* Activity avatars — no colored bg */
-body[data-theme="orca-prime"] .act-av-g,
-body[data-theme="orca-prime"] .act-av-c,
-body[data-theme="orca-prime"] .act-av-a,
-body[data-theme="orca-prime"] .act-av-ac,
+body[data-theme="carapace-prime"] .act-av-g,
+body[data-theme="carapace-prime"] .act-av-c,
+body[data-theme="carapace-prime"] .act-av-a,
+body[data-theme="carapace-prime"] .act-av-ac,
 body:not([data-theme]) .act-av-g,
 body:not([data-theme]) .act-av-c,
 body:not([data-theme]) .act-av-a,
@@ -2014,21 +2014,21 @@ body:not([data-theme]) .act-av-ac {
 }
 
 /* Memory ocean — white/grey paths and nodes */
-body[data-theme="orca-prime"] .mp-1,
-body[data-theme="orca-prime"] .mp-2,
-body[data-theme="orca-prime"] .mp-3,
-body[data-theme="orca-prime"] .mp-4,
+body[data-theme="carapace-prime"] .mp-1,
+body[data-theme="carapace-prime"] .mp-2,
+body[data-theme="carapace-prime"] .mp-3,
+body[data-theme="carapace-prime"] .mp-4,
 body:not([data-theme]) .mp-1,
 body:not([data-theme]) .mp-2,
 body:not([data-theme]) .mp-3,
 body:not([data-theme]) .mp-4 { stroke: rgba(255,255,255,.28); }
-body[data-theme="orca-prime"] .mp-x,
+body[data-theme="carapace-prime"] .mp-x,
 body:not([data-theme]) .mp-x  { stroke: rgba(255,255,255,.05); }
 
-body[data-theme="orca-prime"] .mn-1,
-body[data-theme="orca-prime"] .mn-2,
-body[data-theme="orca-prime"] .mn-3,
-body[data-theme="orca-prime"] .mn-4,
+body[data-theme="carapace-prime"] .mn-1,
+body[data-theme="carapace-prime"] .mn-2,
+body[data-theme="carapace-prime"] .mn-3,
+body[data-theme="carapace-prime"] .mn-4,
 body:not([data-theme]) .mn-1,
 body:not([data-theme]) .mn-2,
 body:not([data-theme]) .mn-3,
@@ -2036,14 +2036,14 @@ body:not([data-theme]) .mn-4 {
   background: rgba(255,255,255,.72);
   box-shadow: 0 0 10px rgba(255,255,255,.28);
 }
-body[data-theme="orca-prime"] .mem-ctr,
+body[data-theme="carapace-prime"] .mem-ctr,
 body:not([data-theme]) .mem-ctr {
   background: rgba(255,255,255,.88);
   box-shadow: 0 0 16px rgba(255,255,255,.32);
 }
 
 /* Status bar — fully transparent */
-body[data-theme="orca-prime"] .sbar,
+body[data-theme="carapace-prime"] .sbar,
 body:not([data-theme]) .sbar {
   background: transparent;
   backdrop-filter: none;
@@ -2080,7 +2080,7 @@ body:not([data-theme]) .sbar {
 }
 
 .chat-msg.user { align-self: flex-end; background: rgba(125,211,252,.13); border-color: rgba(125,211,252,.25); }
-.chat-msg.orca { align-self: flex-start; background: rgba(255,255,255,.045); }
+.chat-msg.carapace { align-self: flex-start; background: rgba(255,255,255,.045); }
 .chat-msg.pending { color: var(--muted); font-family: var(--mono); font-size: 11px; }
 @keyframes chatIn { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
 
@@ -2352,7 +2352,7 @@ body[data-theme="underwater"] .ambient::after {
 .act-loading { padding: 8px 0; color: var(--dim); font-size: 11px; }
 
 .sbar { top: auto; bottom: 0; padding: 14px 32px; border-top: 1px solid rgba(255,255,255,.08); border-bottom: 0; background: rgba(8,13,24,.78); }
-.sbar::before { content: 'ORCA'; margin-right: 26px; color: var(--text); font-family: var(--mono); font-size: 12px; letter-spacing: .18em; }
+.sbar::before { content: 'CARAPACE'; margin-right: 26px; color: var(--text); font-family: var(--mono); font-size: 12px; letter-spacing: .18em; }
 .sbar-l { gap: 18px; }
 .sbar-i { font-family: var(--mono); font-size: 10px; }
 
@@ -2380,7 +2380,7 @@ body[data-theme="underwater"] .ambient::after {
   .sbar-i:nth-child(2), .sbar-i:nth-child(3), .sbar-r { display: none; }
 }
 </style>
-<link rel="stylesheet" href="/dashboard/assets/themes/orca-prime/theme.css">
+<link rel="stylesheet" href="/dashboard/assets/themes/carapace-prime/theme.css">
 <link rel="stylesheet" href="/dashboard/assets/themes/underwater/theme.css">
 <link rel="stylesheet" href="/dashboard/assets/themes/y2k/theme.css">
 </head>
@@ -2396,13 +2396,13 @@ body[data-theme="underwater"] .ambient::after {
 <div class="scanlines"></div>
 
 <div class="snap-viewport">
-  <!-- PAGE 1: ORCA main interface -->
+  <!-- PAGE 1: CARAPACE main interface -->
   <div class="page">
     <div class="wrap">
       <section class="hero">
         <div class="hero-identity">
           <div class="hero-eyebrow">Personal Intelligence System</div>
-          <h1 class="hero-title"><span class="hero-word">ORCA</span></h1>
+          <h1 class="hero-title"><span class="hero-word">CARAPACE</span></h1>
           <p class="hero-sub">Autonomous Workspace</p>
           <div class="hero-lower">
             <div class="core-wrap">
@@ -2419,14 +2419,14 @@ body[data-theme="underwater"] .ambient::after {
           <div class="strip">
             <div class="strip-item"><div class="strip-n" id="hero-agents">${agents.length}</div><div class="strip-l">Agents</div></div>
             <div class="strip-sep"></div>
-            <div class="strip-item"><div class="strip-n" id="hero-core">${orcaOk ? 'Online' : 'Offline'}</div><div class="strip-l">Core</div></div>
+            <div class="strip-item"><div class="strip-n" id="hero-core">${carapaceOk ? 'Online' : 'Offline'}</div><div class="strip-l">Core</div></div>
             <div class="strip-sep"></div>
             <div class="strip-item"><div class="strip-n" id="hero-lastseen">${state.feishu.lastMessageAt ? relTime(state.feishu.lastMessageAt) : '—'}</div><div class="strip-l">Last seen</div></div>
           </div>
         </div>
         <div class="hero-chat" id="heroChat">
           <div class="cmd">
-            <div class="cmd-field" id="cmdFld"><div class="cmd-icon">⬡</div><input type="text" class="cmd-input" placeholder="Ask Orca anything…" id="cmdIn" autocomplete="off" spellcheck="false"></div>
+            <div class="cmd-field" id="cmdFld"><div class="cmd-icon">⬡</div><input type="text" class="cmd-input" placeholder="Ask Carapace anything…" id="cmdIn" autocomplete="off" spellcheck="false"></div>
             <div class="cmd-hints"><span class="cmd-h"><kbd>↵</kbd> Send</span><span class="cmd-h"><kbd>Ctrl K</kbd> Focus</span><span class="cmd-h"><kbd>Esc</kbd> Clear</span></div>
           </div>
         </div>
@@ -2443,11 +2443,11 @@ body[data-theme="underwater"] .ambient::after {
         <span id="dashboardAuthStatus" role="status"></span>
       </div>`}
       <section class="conversation-shell" aria-label="Conversation">
-        <div class="conversation-label"><strong>ORCA / CONVERSATION</strong><div class="conversation-actions"><span id="conversation-state">READY</span></div></div>
+        <div class="conversation-label"><strong>CARAPACE / CONVERSATION</strong><div class="conversation-actions"><span id="conversation-state">READY</span></div></div>
         <div class="chat-thread" id="chatThread" aria-live="polite"></div>
         <button class="chat-close" id="chatClose" type="button" title="Close conversation" aria-label="Close conversation">×</button>
         <div class="cmd">
-          <div class="cmd-field"><div class="cmd-icon">⬡</div><input type="text" class="cmd-input" placeholder="Ask Orca anything…" id="conversationCmdIn" autocomplete="off" spellcheck="false"></div>
+          <div class="cmd-field"><div class="cmd-icon">⬡</div><input type="text" class="cmd-input" placeholder="Ask Carapace anything…" id="conversationCmdIn" autocomplete="off" spellcheck="false"></div>
         </div>
       </section>
     </div>
@@ -2508,8 +2508,8 @@ body[data-theme="underwater"] .ambient::after {
 <div class="tpicker">
   <button class="tbtn" id="tBtn" title="Switch theme" aria-label="Switch theme">◈</button>
   <div class="tmenu" id="tMenu">
-    <div class="titem active" data-theme="orca-prime"><div class="tdot"></div>Orca Prime / Mono</div>
-    <div class="titem" data-theme="underwater"><div class="tdot" style="background:#7dd3fc;box-shadow:0 0 6px #7dd3fc"></div>Orca Underwater</div>
+    <div class="titem active" data-theme="carapace-prime"><div class="tdot"></div>Carapace Prime / Mono</div>
+    <div class="titem" data-theme="underwater"><div class="tdot" style="background:#7dd3fc;box-shadow:0 0 6px #7dd3fc"></div>Carapace Underwater</div>
     <div class="titem" data-theme="y2k"><div class="tdot" style="background:#214c87"></div>Y2K / Crystal Array</div>
   </div>
 </div>
@@ -2518,8 +2518,8 @@ body[data-theme="underwater"] .ambient::after {
 <div class="sbar">
   <div class="sbar-l">
     <div class="sbar-i">
-      <div class="sbar-pip" id="sb-pip-orca"></div>
-      <span id="sb-txt-orca">Orca ${orcaOk ? 'active' : 'inactive'}</span>
+      <div class="sbar-pip" id="sb-pip-carapace"></div>
+      <span id="sb-txt-carapace">Carapace ${carapaceOk ? 'active' : 'inactive'}</span>
     </div>
     <div class="sbar-i">
       <div class="sbar-pip" id="sb-pip-receiver"></div>
@@ -2535,16 +2535,16 @@ body[data-theme="underwater"] .ambient::after {
 
 <script type="module" src="/dashboard/assets/themes/y2k/index.js"></script>
 
-<script src="/dashboard/assets/themes/orca-prime/shader.js"></script>
+<script src="/dashboard/assets/themes/carapace-prime/shader.js"></script>
 <script src="/dashboard/assets/themes/underwater/shader.js"></script>
 <script src="/dashboard/assets/themes/shared/renderer.js"></script>
-<script src="/dashboard/assets/themes/orca-prime/effects.js"></script>
+<script src="/dashboard/assets/themes/carapace-prime/effects.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
   /* ─── Helpers ─── */
   var $ = function(id) { return document.getElementById(id) }
   var themeRenderer = window.createDashboardThemeRenderer(${dashboardSecret.length < 32})
-  var primeEffects = window.createOrcaPrimeEffects()
+  var primeEffects = window.createCarapacePrimeEffects()
 
   function relTime(ts) {
     if (!ts) return '—'
@@ -2563,8 +2563,8 @@ document.addEventListener('DOMContentLoaded', function() {
   /* ─── Theme picker ─── */
   var tBtn = $('tBtn')
   var tMenu = $('tMenu')
-  var savedTheme = localStorage.getItem('orca-theme')
-  if (savedTheme === 'orca-prime' || savedTheme === 'underwater' || savedTheme === 'y2k') applyTheme(savedTheme, false)
+  var savedTheme = localStorage.getItem('carapace-theme')
+  if (savedTheme === 'carapace-prime' || savedTheme === 'underwater' || savedTheme === 'y2k') applyTheme(savedTheme, false)
   tBtn && tBtn.addEventListener('click', function(e) {
     e.stopPropagation()
     tMenu && tMenu.classList.toggle('open')
@@ -2573,14 +2573,14 @@ document.addEventListener('DOMContentLoaded', function() {
   tMenu && tMenu.querySelectorAll('.titem').forEach(function(item) {
     item.addEventListener('click', function(e) {
       e.stopPropagation()
-      applyTheme(item.dataset.theme || 'orca-prime', true)
+      applyTheme(item.dataset.theme || 'carapace-prime', true)
       tMenu && tMenu.classList.remove('open')
     })
   })
   function applyTheme(theme, save) {
-    if (theme !== 'orca-prime' && theme !== 'underwater' && theme !== 'y2k') return
+    if (theme !== 'carapace-prime' && theme !== 'underwater' && theme !== 'y2k') return
     document.body.setAttribute('data-theme', theme)
-    if (save) localStorage.setItem('orca-theme', theme)
+    if (save) localStorage.setItem('carapace-theme', theme)
     tMenu && tMenu.querySelectorAll('.titem').forEach(function(it) { it.classList.toggle('active', it.dataset.theme === theme) })
     themeRenderer.setUnderwaterTheme(theme === 'underwater')
     if (snapViewport) alignY2KPage()
@@ -2603,15 +2603,15 @@ document.addEventListener('DOMContentLoaded', function() {
       if (heroCore) heroCore.textContent = 'Online'
       if (heroLastseen) heroLastseen.textContent = runtime.mode || 'idle'
 
-      var orcaPip = $('sb-pip-orca')
-      var orcaTxt = $('sb-txt-orca')
+      var carapacePip = $('sb-pip-carapace')
+      var carapaceTxt = $('sb-txt-carapace')
       var recvPip = $('sb-pip-receiver')
       var recvTxt = $('sb-txt-receiver')
       var feishuPip = $('sb-pip-feishu')
       var feishuTxt = $('sb-txt-feishu')
 
-      if (orcaPip) orcaPip.className = 'sbar-pip l'
-      if (orcaTxt) orcaTxt.textContent = 'Runtime active'
+      if (carapacePip) carapacePip.className = 'sbar-pip l'
+      if (carapaceTxt) carapaceTxt.textContent = 'Runtime active'
       if (recvPip) recvPip.className = 'sbar-pip l'
       if (recvTxt) recvTxt.textContent = 'Event stream ready'
       if (feishuPip) feishuPip.className = 'sbar-pip ' + (runtime.cognition && runtime.cognition.active ? 'l' : 'n')
@@ -2622,8 +2622,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
       renderAgentList(agents)
       renderFocus(runtime)
-      document.dispatchEvent(new CustomEvent('orca:state-latency', { detail: Math.round(performance.now() - started) }))
-    } catch (_) { document.dispatchEvent(new CustomEvent('orca:state-latency', { detail: null })) }
+      document.dispatchEvent(new CustomEvent('carapace:state-latency', { detail: Math.round(performance.now() - started) }))
+    } catch (_) { document.dispatchEvent(new CustomEvent('carapace:state-latency', { detail: null })) }
   }
 
   function renderAgentList(agents) {
@@ -2644,7 +2644,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function renderFocus(runtime) {
     var status = runtime.mode || 'idle'
-    document.dispatchEvent(new CustomEvent('orca:runtime-state', { detail: runtime }))
+    document.dispatchEvent(new CustomEvent('carapace:runtime-state', { detail: runtime }))
     var statusEl = $('focus-status')
     var badge = $('focus-state')
     var description = $('focus-description')
@@ -2844,12 +2844,12 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!dashboardCsrf || confirmationPolling) return
     confirmationPolling = true
     try {
-      var response = await fetch('/api/dashboard/confirmation', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orca-csrf': dashboardCsrf }, body: '{}' })
+      var response = await fetch('/api/dashboard/confirmation', { method: 'POST', headers: { 'content-type': 'application/json', 'x-carapace-csrf': dashboardCsrf }, body: '{}' })
       if (!response.ok) { dashboardCsrf = ''; if (authStatus) authStatus.textContent = 'Session expired'; return }
       var result = await response.json()
       if (result.prompt && window.confirm(result.prompt)) {
         var approval = result.prompt.match(/确认 [a-f0-9]{24}$/)
-        if (approval) await fetch('/api/dashboard/confirmation', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orca-csrf': dashboardCsrf }, body: JSON.stringify({ approval: approval[0] }) })
+        if (approval) await fetch('/api/dashboard/confirmation', { method: 'POST', headers: { 'content-type': 'application/json', 'x-carapace-csrf': dashboardCsrf }, body: JSON.stringify({ approval: approval[0] }) })
       }
     } catch (_) {} finally { confirmationPolling = false }
   }, 1500)
@@ -2859,13 +2859,13 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!dashboardCsrf || reminderPolling) return
     reminderPolling = true
     try {
-      var response = await fetch('/api/dashboard/reminders', { method: 'GET', headers: { 'x-orca-csrf': dashboardCsrf } })
+      var response = await fetch('/api/dashboard/reminders', { method: 'GET', headers: { 'x-carapace-csrf': dashboardCsrf } })
       if (!response.ok) { if (response.status === 403) { dashboardCsrf = ''; if (authStatus) authStatus.textContent = 'Session expired' } return }
       var result = await response.json()
       ;(result.reminders || []).forEach(function(reminder) {
         if (!reminder || !reminder.id || deliveredReminderIds[reminder.id]) return
         deliveredReminderIds[reminder.id] = true
-        appendChatMessage('reminder-' + reminder.id, 'orca reminder', 'Reminder: ' + reminder.text)
+        appendChatMessage('reminder-' + reminder.id, 'carapace reminder', 'Reminder: ' + reminder.text)
         appendActivity('◷', 'act-av-g', esc(reminder.text), 'scheduled reminder', reminder.id)
       })
     } catch (_) {} finally { reminderPolling = false }
@@ -2879,10 +2879,10 @@ document.addEventListener('DOMContentLoaded', function() {
     var dashboardSessionId = ''
     var dashboardDevice = 'unknown'
     try {
-      dashboardSessionId = sessionStorage.getItem('orca-session-id') || ''
+      dashboardSessionId = sessionStorage.getItem('carapace-session-id') || ''
       if (!dashboardSessionId) {
         dashboardSessionId = 'client-' + Math.random().toString(36).slice(2)
-        sessionStorage.setItem('orca-session-id', dashboardSessionId)
+        sessionStorage.setItem('carapace-session-id', dashboardSessionId)
       }
     } catch (_) {}
     try {
@@ -2894,20 +2894,20 @@ document.addEventListener('DOMContentLoaded', function() {
     } catch (_) {}
     enterChatMode(true)
     appendChatMessage(id + '-user', 'user', text)
-    appendChatMessage(id, 'orca pending', 'Orca is thinking…')
+    appendChatMessage(id, 'carapace pending', 'Carapace is thinking…')
     appendActivity('◉', 'act-av-g', esc(text), 'sending…', id)
 
     try {
       await ensureLocalDashboardSession()
       var r = await fetch('/api/runtime/commands', {
         method: 'POST',
-        headers: dashboardCsrf ? { 'content-type': 'application/json', 'x-orca-csrf': dashboardCsrf } : { 'content-type': 'application/json' },
+        headers: dashboardCsrf ? { 'content-type': 'application/json', 'x-carapace-csrf': dashboardCsrf } : { 'content-type': 'application/json' },
         body: JSON.stringify({ text: text, id: id, sessionId: dashboardSessionId || undefined, device: dashboardDevice }),
       })
       if (!r.ok) throw new Error('chat failed')
     } catch (_) {
       updateActivity(id, '◌', 'act-av-a', esc(text), 'send failed')
-      updateChatMessage(id, 'orca', 'Message could not be sent. Please try again.')
+      updateChatMessage(id, 'carapace', 'Message could not be sent. Please try again.')
     }
   })
 
@@ -3021,7 +3021,7 @@ document.addEventListener('DOMContentLoaded', function() {
       '</div>'
   }
 
-  /* ─── SSE — real-time Orca replies ─── */
+  /* ─── SSE — real-time Carapace replies ─── */
   var evtSrc = null
   function connectSSE() {
     if (evtSrc) evtSrc.close()
@@ -3047,7 +3047,7 @@ document.addEventListener('DOMContentLoaded', function() {
           if (ev.correlationId) updateActivity(ev.correlationId, '◉', 'act-av-g', esc(reply), new Date(ev.at).toLocaleTimeString('zh-CN', { hour12: false }))
           var pendingBubble = ev.correlationId && $('chat-' + ev.correlationId)
           if (pendingBubble && pendingBubble.classList.contains('pending') && pendingBubble.parentNode) pendingBubble.parentNode.removeChild(pendingBubble)
-          if (reply) appendChatMessage(ev.messageId || ev.correlationId, 'orca', reply)
+          if (reply) appendChatMessage(ev.messageId || ev.correlationId, 'carapace', reply)
           if (replyFinished) {
             themeRenderer.setUnderwaterThinking(false)
             themeRenderer.triggerUnderwaterPulse()

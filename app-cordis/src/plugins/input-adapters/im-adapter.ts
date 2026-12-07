@@ -21,9 +21,9 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../../config.js'
+import type { CarapaceConfig } from '../../config.js'
 import type { EventBus } from '../../services/eventBus.js'
-import type { OrcaIMConfig } from '../../config.js'
+import type { CarapaceIMConfig } from '../../config.js'
 import { createMockIMAdapter } from '../../services/mock-im-adapter.js'
 import { createQQAdapter } from '../../services/qq-adapter.js'
 import { createSnowLumaQQAdapter } from '../../services/snowluma-qq-adapter.js'
@@ -31,7 +31,7 @@ import { markTrustedQQEnvelope } from '../qq-food-image.js'
 import { trustQQEnvelope } from '../../services/channelIdentity.js'
 import type { RuntimeAdapter } from '../../types/runtime-adapter.js'
 import type { MessageEnvelope } from '../../types/im.js'
-import type { ConversationStore } from '../../types/orca-domain.js'
+import type { ConversationStore } from '../../types/carapace-domain.js'
 import { onebotV11Protocol } from '../channels/protocols/onebot-v11.js'
 
 /**
@@ -47,7 +47,7 @@ function trustedQQTransport(wsUrl: string, token?: string): boolean {
 
 function createIMRuntimeAdapter(
   bus: EventBus,
-  config: OrcaIMConfig,
+  config: CarapaceIMConfig,
   logger: Context['logger'],
   conversationStore?: ConversationStore,
 ): RuntimeAdapter {
@@ -84,7 +84,7 @@ function createIMRuntimeAdapter(
         reconnectMinMs: config.qq.reconnectMinMs,
         reconnectMaxMs: config.qq.reconnectMaxMs,
         reconnectMaxAttempts: config.qq.reconnectMaxAttempts,
-        replyTargets: new Set((process.env.ORCA_QQ_REPLY_TARGETS ?? '').split(',').map(value => value.trim()).filter(Boolean)),
+        replyTargets: new Set((process.env.CARAPACE_QQ_REPLY_TARGETS ?? '').split(',').map(value => value.trim()).filter(Boolean)),
       },
       logger,
     )
@@ -92,7 +92,7 @@ function createIMRuntimeAdapter(
 
   if (mode === 'http') {
     if (!config.qq) {
-      logger.warn('[im-adapter] mode=http 但未配置 qq，请检查 ORCA_IM_QQ_PORT')
+      logger.warn('[im-adapter] mode=http 但未配置 qq，请检查 CARAPACE_IM_QQ_PORT')
       return { start() {}, stop() {} }
     }
     return createQQAdapter(
@@ -129,7 +129,7 @@ function createIMRuntimeAdapter(
 function appendConversationMessage(store: ConversationStore | undefined, envelope: MessageEnvelope): void {
   store?.append({
     messageId: envelope.messageId,
-    conversationId: 'orca-main',
+    conversationId: 'carapace-main',
     channelSessionId: `qq:${envelope.conversationId}`,
     direction: envelope.direction === 'in' ? 'user' : 'assistant',
     text: envelope.content,
@@ -145,11 +145,11 @@ function appendConversationMessage(store: ConversationStore | undefined, envelop
  * IM Adapter Cordis Plugin
  *
  * @param ctx Cordis Context
- * @param config OrcaConfig
+ * @param config CarapaceConfig
  * @returns RuntimeAdapter
  */
-export function imAdapter(ctx: Context, config: OrcaConfig): (() => void) | undefined {
-  const imConfig: OrcaIMConfig = {
+export function imAdapter(ctx: Context, config: CarapaceConfig): (() => void) | undefined {
+  const imConfig: CarapaceIMConfig = {
     enabled: config.runtime.im?.enabled ?? false,
     platform: config.runtime.im?.platform ?? 'im.qq',
     mode: config.runtime.im?.mode ?? 'snowluma',
@@ -160,12 +160,12 @@ export function imAdapter(ctx: Context, config: OrcaConfig): (() => void) | unde
   const bus = ctx.eventBus
   const conversationStore = ctx.get('conversationStore') as ConversationStore | undefined
   if (!bus) {
-    ctx.logger.warn('[im-adapter] eventBus 未注入，跳过（Orca Runtime 未启用？）')
+    ctx.logger.warn('[im-adapter] eventBus 未注入，跳过（Carapace Runtime 未启用？）')
     return undefined
   }
 
   if (!imConfig.enabled) {
-    ctx.logger.info('[im-adapter] 未启用，ORCA_IM_ENABLED=0 或未配置')
+    ctx.logger.info('[im-adapter] 未启用，CARAPACE_IM_ENABLED=0 或未配置')
     return undefined
   }
 
@@ -198,5 +198,5 @@ export function imAdapter(ctx: Context, config: OrcaConfig): (() => void) | unde
   }
 }
 
-// orcaRuntime 先提供 eventBus，Cordis 再激活本插件，避免直接调用时序竞态。
+// carapaceRuntime 先提供 eventBus，Cordis 再激活本插件，避免直接调用时序竞态。
 imAdapter.inject = ['eventBus', 'conversationStore']

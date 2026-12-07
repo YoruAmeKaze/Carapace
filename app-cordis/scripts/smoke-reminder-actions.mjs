@@ -7,7 +7,7 @@ import { createReminderActions } from '../dist/services/reminderActions.js'
 import { EventBus } from '../dist/services/eventBus.js'
 import { trustChannelMessage } from '../dist/services/channelIdentity.js'
 import { deliverDueReminders } from '../dist/plugins/scheduled-rule-registry.js'
-const dir = await mkdtemp(join(tmpdir(), 'orca-reminders-'))
+const dir = await mkdtemp(join(tmpdir(), 'carapace-reminders-'))
 try {
   let now = Date.now()
   const store = createReminderStore(dir)
@@ -17,7 +17,7 @@ try {
   bus.publish({ id: 'source-dashboard', source: 'dashboard', type: 'message', sessionId: 'dashboard:auth-a', data: source })
   const actions = createReminderActions({ store, eventBus: bus, enabled: true })
   const byName = (name) => actions.find(item => item.action === name)
-  const input = (action, arguments_) => ({ action, arguments: arguments_, reason: JSON.stringify(arguments_), sourceEventId: 'source-dashboard', eventId: 'source-dashboard', conversationId: 'orca-main', channelSessionId: 'dashboard:auth-a', actionExecutionId: action, decisionId: action, attentionId: 'i', ruleId: 'test', priority: 'normal', decidedAt: now })
+  const input = (action, arguments_) => ({ action, arguments: arguments_, reason: JSON.stringify(arguments_), sourceEventId: 'source-dashboard', eventId: 'source-dashboard', conversationId: 'carapace-main', channelSessionId: 'dashboard:auth-a', actionExecutionId: action, decisionId: action, attentionId: 'i', ruleId: 'test', priority: 'normal', decidedAt: now })
 
   const invalid = await byName('reminder.create').execute(input('reminder.create', { text: 'bad', dueAt: new Date(now + 60_000).toISOString().slice(0, 16) }))
   assert.equal(invalid.error, 'INVALID_REMINDER_TIME')

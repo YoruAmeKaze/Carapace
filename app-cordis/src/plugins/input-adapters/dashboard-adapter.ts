@@ -1,10 +1,10 @@
-/** Dashboard Input Adapter —— 前端消息 → OrcaEvent 翻译层 */
+/** Dashboard Input Adapter —— 前端消息 → CarapaceEvent 翻译层 */
 
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../../config.js'
+import type { CarapaceConfig } from '../../config.js'
 import { channelIdentity, trustChannelMessage } from '../../services/channelIdentity.js'
-import type { ConversationStore } from '../../types/orca-domain.js'
+import type { ConversationStore } from '../../types/carapace-domain.js'
 
 export interface DashboardMessageEvent {
   id: string
@@ -19,10 +19,10 @@ export interface DashboardMessageEvent {
  * Dashboard 只发 Cordis 输入事件；由此 adapter 统一进入 Runtime EventBus。
  * 与 feishu-adapter 相同：不参与回复、不修改 WorldState。
  */
-export function dashboardAdapter(ctx: Context, _config: OrcaConfig) {
+export function dashboardAdapter(ctx: Context, _config: CarapaceConfig) {
   const bus = ctx.eventBus
   if (!bus) {
-    ctx.logger.warn('[dashboard-adapter] eventBus 未注入，跳过（Orca Runtime 未启用？）')
+    ctx.logger.warn('[dashboard-adapter] eventBus 未注入，跳过（Carapace Runtime 未启用？）')
     return
   }
 
@@ -31,7 +31,7 @@ export function dashboardAdapter(ctx: Context, _config: OrcaConfig) {
       const identity = channelIdentity(msg)
       const sessionId = identity?.sessionId ?? `dashboard:${msg.sessionId?.startsWith('auth-') ? 'default' : msg.sessionId || 'default'}`
       const store = ctx.get('conversationStore') as ConversationStore | undefined
-      store?.append({ messageId: msg.id, conversationId: 'orca-main', channelSessionId: sessionId, direction: 'user', text: msg.text, source: 'dashboard', visibility: 'channel', deliveryStatus: 'received', timestamp: Date.now() })
+      store?.append({ messageId: msg.id, conversationId: 'carapace-main', channelSessionId: sessionId, direction: 'user', text: msg.text, source: 'dashboard', visibility: 'channel', deliveryStatus: 'received', timestamp: Date.now() })
       ctx.logger.info('[dashboard-adapter] input received channel=dashboard sessionId=%s requestId=%s', sessionId, msg.id)
       const data = {
         id: msg.id,

@@ -93,7 +93,7 @@ function buildCeoSystemPrompt(personaText, archiveContext, memoryContext) {
 
 // ── CE1: assemble() → memoryFacts 格式化正确 ────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e2e-ce1-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e2e-ce1-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -122,7 +122,7 @@ function buildCeoSystemPrompt(personaText, archiveContext, memoryContext) {
 
 // ── CE2: 无 memory facts → memoryContext 为空字符串 ─────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e2e-ce2-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e2e-ce2-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -141,7 +141,7 @@ function buildCeoSystemPrompt(personaText, archiveContext, memoryContext) {
 
 // ── CE3: contextAssembler disabled → memoryContext 为空 ──────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e2e-ce3-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e2e-ce3-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -162,7 +162,7 @@ function buildCeoSystemPrompt(personaText, archiveContext, memoryContext) {
 
 // ── CE4: memory disabled → assemble() 返回 empty context ─────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e2e-ce4-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e2e-ce4-'))
   // MemoryStore enabled but contextAssembler disabled
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
@@ -186,7 +186,7 @@ function buildCeoSystemPrompt(personaText, archiveContext, memoryContext) {
 
 // ── CE5: infoRecords 仍在 R2 注入（向后兼容）────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e2e-ce5-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e2e-ce5-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -209,7 +209,7 @@ function buildCeoSystemPrompt(personaText, archiveContext, memoryContext) {
 
 // ── CE6: summary 包含 WorldState + InfoRecords + Memory 分层 ───────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e2e-ce6-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e2e-ce6-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -237,7 +237,7 @@ function buildCeoSystemPrompt(personaText, archiveContext, memoryContext) {
 
 // ── CE7: CEO prompt 格式：persona + archive + memoryContext ──────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e2e-ce7-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e2e-ce7-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -249,12 +249,12 @@ function buildCeoSystemPrompt(personaText, archiveContext, memoryContext) {
   const infoStore = makeMockInfoStore([])
   const assembler = createContextAssembler(store, infoStore, DEFAULT_CONFIG)
 
-  const PERSONA = '你叫 Orca。'
+  const PERSONA = '你叫 Carapace。'
   const ARCHIVE = '【档案室 R0 命中】饮食记录：午餐。'
   const mc = await buildMemoryContext(assembler, makeWorldState(), 'hello')
   const systemPrompt = buildCeoSystemPrompt(PERSONA, ARCHIVE, mc)
 
-  check('CE7.1: prompt 包含 persona', systemPrompt.includes('你叫 Orca'))
+  check('CE7.1: prompt 包含 persona', systemPrompt.includes('你叫 Carapace'))
   check('CE7.2: prompt 包含 archive', systemPrompt.includes('【档案室 R0 命中】'))
   check('CE7.3: prompt 包含 【长期记忆】', systemPrompt.includes('【长期记忆】'))
   check('CE7.4: prompt 包含 memory formatted', systemPrompt.includes('[Memory:'))
@@ -267,7 +267,7 @@ function buildCeoSystemPrompt(personaText, archiveContext, memoryContext) {
 
 // ── CE8: 多个 facts 按 confidence 降序排列 ──────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e2e-ce8-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e2e-ce8-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,
@@ -292,7 +292,7 @@ function buildCeoSystemPrompt(personaText, archiveContext, memoryContext) {
 
 // ── CE9: worldState snapshot 透传到 assemble ─────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-e2e-ce9-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-e2e-ce9-'))
   const store = createMemoryStore({
     enabled: true, dataDir: dir, fingerprintSalt: STABLE_SALT,
     maxActiveFacts: 100, promoteThreshold: 0.7,

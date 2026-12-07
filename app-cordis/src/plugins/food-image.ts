@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import { foodLogAgent } from '../agents/builtins/food-log.js'
 import type { AgentDeps } from '../agents/types.js'
 import type { VisionClient } from '../services/vision.js'
@@ -48,7 +48,7 @@ export async function processFoodImage(
  */
 export async function handleFoodImage(
   ctx: Context,
-  config: OrcaConfig,
+  config: CarapaceConfig,
   img: FeishuImageEvent,
 ): Promise<void> {
   let feishu: FeishuClient | undefined

@@ -1,5 +1,5 @@
 /**
- * Orca EventBus —— 内存事件总线，按事件类型分级保留。
+ * Carapace EventBus —— 内存事件总线，按事件类型分级保留。
  * 内存窗口不持久化；发布同步返回，匹配的订阅者异步派发。
  */
 
@@ -7,8 +7,8 @@ import { randomUUID } from 'node:crypto'
 import type {
   EventFilter,
   EventHandler,
-  OrcaEvent,
-  OrcaEventPriority,
+  CarapaceEvent,
+  CarapaceEventPriority,
   PublishEventInput,
 } from '../types/event.js'
 
@@ -38,7 +38,7 @@ interface Subscription {
 }
 
 const DEFAULT_WINDOW_SIZE = 200
-const DEFAULT_PRIORITY: OrcaEventPriority = 1
+const DEFAULT_PRIORITY: CarapaceEventPriority = 1
 const DEFAULT_RETENTION_MS: Record<EventRetentionTier, number> = {
   1: 24 * 60 * 60_000,
   2: 6 * 60 * 60_000,
@@ -56,7 +56,7 @@ const DEFAULT_TYPE_TIERS: Record<string, EventRetentionTier> = {
   sensor: 3,
 }
 
-function tierFor(event: OrcaEvent, typeTiers: Record<string, EventRetentionTier>): EventRetentionTier {
+function tierFor(event: CarapaceEvent, typeTiers: Record<string, EventRetentionTier>): EventRetentionTier {
   return typeTiers[event.type] ?? 2
 }
 
@@ -66,7 +66,7 @@ function retentionMs(tier: EventRetentionTier, policy: EventRetentionPolicy): nu
 }
 
 export class EventBus {
-  private readonly buffer: OrcaEvent[] = []
+  private readonly buffer: CarapaceEvent[] = []
   private readonly subscriptions = new Set<Subscription>()
   private readonly windowSize: number
   private readonly logger: EventBusLogger | undefined
@@ -93,7 +93,7 @@ export class EventBus {
       return
     }
 
-    const event: OrcaEvent = {
+    const event: CarapaceEvent = {
       id: input.id ?? randomUUID(),
       source: input.source,
       type: input.type,
@@ -135,21 +135,21 @@ export class EventBus {
   }
 
   /** 最近 N 个事件，按时间倒序（最新在前）。 */
-  recent(n: number, filter?: EventFilter): OrcaEvent[] {
+  recent(n: number, filter?: EventFilter): CarapaceEvent[] {
     this.pruneExpired(Date.now())
     const slice = n <= 0 ? [] : this.buffer.slice(-n).reverse()
     return filter ? slice.filter((event) => this.matchesFilter(event, filter)) : slice
   }
 
   /** 时间范围内事件 [from, to]，按时间正序。 */
-  range(from: number, to: number, filter?: EventFilter): OrcaEvent[] {
+  range(from: number, to: number, filter?: EventFilter): CarapaceEvent[] {
     this.pruneExpired(Date.now())
     return this.buffer.filter((event) => event.timestamp >= from && event.timestamp <= to
       && (!filter || this.matchesFilter(event, filter)))
   }
 
   /** 按 id 查找保留窗口中的事件。 */
-  get(id: string): OrcaEvent | undefined {
+  get(id: string): CarapaceEvent | undefined {
     this.pruneExpired(Date.now())
     return this.buffer.find((event) => event.id === id)
   }
@@ -181,7 +181,7 @@ export class EventBus {
     }
   }
 
-  private dispatch(event: OrcaEvent): void {
+  private dispatch(event: CarapaceEvent): void {
     for (const sub of this.subscriptions) {
       if (!this.matchesFilter(event, sub.filter)) continue
       Promise.resolve()
@@ -193,7 +193,7 @@ export class EventBus {
     }
   }
 
-  private matchesFilter(event: OrcaEvent, filter: EventFilter): boolean {
+  private matchesFilter(event: CarapaceEvent, filter: EventFilter): boolean {
     if (filter.source !== undefined && event.source !== filter.source) return false
     if (filter.type !== undefined && event.type !== filter.type) return false
     if (filter.minPriority !== undefined && event.priority < filter.minPriority) return false

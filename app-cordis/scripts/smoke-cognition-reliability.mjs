@@ -39,9 +39,9 @@ for (const channel of ['feishu:抢占-feishu', 'dashboard:抢占-dashboard']) {
     if (calls === 1) return new Promise((resolve) => { releaseOld = () => resolve(message('旧消息')) })
     return message('新消息')
   } })
-  ctx.on('orca/cognition-output', (output) => outputs.push(output))
+  ctx.on('carapace/cognition-output', (output) => outputs.push(output))
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', (req) => core.onCognitionRequest(req))
+  ctx.on('carapace/cognition-request', (req) => core.onCognitionRequest(req))
   core.onCognitionRequest(request(`old-${channel}`, channel))
   await wait(5)
   if (channel.startsWith('feishu:')) ctx.emit('feishu/message', { chatId: channel.slice(7), sessionId: 'open-id', text: '新用户消息' })
@@ -68,7 +68,7 @@ for (const channel of ['feishu:抢占-feishu', 'dashboard:抢占-dashboard']) {
   } })
   await ctx.plugin(cognitionOutputPlugin, { runtime: { enabled: true } })
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', (req) => core.onCognitionRequest(req))
+  ctx.on('carapace/cognition-request', (req) => core.onCognitionRequest(req))
   core.onCognitionRequest(request('dashboard-context', 'dashboard:ctx', 'dashboard-original'))
   await wait(80)
   check('Dashboard 首条发布后触发续发', calls === 2)
@@ -84,7 +84,7 @@ for (const channel of ['feishu:抢占-feishu', 'dashboard:抢占-dashboard']) {
   ctx.provide('llm', { chat: async () => message('初始') })
   const scheduler = createCognitiveScheduler(ctx)
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', (req) => core.onCognitionRequest(req))
+  ctx.on('carapace/cognition-request', (req) => core.onCognitionRequest(req))
   core.onCognitionRequest(request('initial-expiry', 'dashboard:expiry'))
   await wait(10)
   now += 31 * 60 * 1000
@@ -104,8 +104,8 @@ for (const channel of ['feishu:抢占-feishu', 'dashboard:抢占-dashboard']) {
   ctx.provide('feishu', { sendToChat: async () => { sends++; await wait(20); return 'feishu-message-1' } })
   await ctx.plugin(cognitionOutputPlugin, { runtime: { enabled: true } })
   const output = { cognitionId: 'c', requestId: 'r', output: '一次', outputType: 'text/reply', conversationTurnId: 't', sequence: 1, messageId: 'm', idempotencyKey: 'same-key', continuation: 'done', attentionIds: [], chatId: 'chat' }
-  ctx.emit('orca/cognition-output', output)
-  ctx.emit('orca/cognition-output', output)
+  ctx.emit('carapace/cognition-output', output)
+  ctx.emit('carapace/cognition-output', output)
   await wait(40)
   check('同一 idempotencyKey 并发只发送一次', sends === 1)
 }
@@ -117,7 +117,7 @@ for (const mode of ['unknown', 'failed', 'sent']) {
   ctx.provide('eventBus', bus)
   let calls = 0
   let replies = 0
-  bus.subscribe({ source: 'orca', type: 'conversation-reply' }, () => { replies++ })
+  bus.subscribe({ source: 'carapace', type: 'conversation-reply' }, () => { replies++ })
   ctx.provide('llm', { chat: async () => { calls++; return message('第一条', calls === 1 ? 'continue' : 'done') } })
   ctx.provide('feishu', { sendToChat: async () => {
     if (mode === 'sent') return 'remote-id'
@@ -125,7 +125,7 @@ for (const mode of ['unknown', 'failed', 'sent']) {
   } })
   await ctx.plugin(cognitionOutputPlugin, { runtime: { enabled: true } })
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', (req) => core.onCognitionRequest(req))
+  ctx.on('carapace/cognition-request', (req) => core.onCognitionRequest(req))
   core.onCognitionRequest(request(`send-${mode}`, 'feishu:send-status', undefined, undefined, undefined))
   await wait(60)
   if (mode === 'sent') check('明确 sent 后记录 conversation-reply 并续发', replies === 2 && calls === 2)
@@ -147,7 +147,7 @@ for (const status of ['sent', 'unknown']) {
   ctx.provide('llm', { chat: async () => { calls++; return message('QQ reply', calls === 1 ? 'continue' : 'done') } })
   await ctx.plugin(cognitionOutputPlugin, { runtime: { enabled: true } })
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', req => core.onCognitionRequest(req))
+  ctx.on('carapace/cognition-request', req => core.onCognitionRequest(req))
   const req = request(`qq-${status}`, 'qq:123', 'original')
   req.attentions[0].qqReplyKey = 'route-key'
   core.onCognitionRequest(req)
@@ -165,7 +165,7 @@ for (const status of ['sent', 'unknown']) {
   ctx.provide('llm', { chat: async () => { calls++; return message(`第${calls}条`, 'continue') } })
   await ctx.plugin(cognitionOutputPlugin, { runtime: { enabled: true } })
   const core = createCognitionCore(ctx)
-  ctx.on('orca/cognition-request', (req) => core.onCognitionRequest(req))
+  ctx.on('carapace/cognition-request', (req) => core.onCognitionRequest(req))
   core.onCognitionRequest(request('max-messages', 'dashboard:max', 'dashboard-max'))
   await wait(140)
   check('达到最大消息数后停止', calls === 3)

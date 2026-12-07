@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { platform } from 'node:os'
 import type { ActionHandler, ActionResult } from '../types/action.js'
 import type { ActionExecution } from '../types/action.js'
-import type { OrcaLocationConfig } from '../config.js'
+import type { CarapaceLocationConfig } from '../config.js'
 
 export interface LocationFix {
   latitude: number
@@ -156,7 +156,7 @@ function wgs84ToGcj02(latitude: number, longitude: number): { latitude: number; 
 }
 
 export function createLocationService(
-  config: OrcaLocationConfig,
+  config: CarapaceLocationConfig,
   options: { read?: LocationReader; now?: () => number; reverseGeocode?: (snapshot: LocationSnapshot) => Promise<ReverseGeocodeResult | undefined> } = {},
 ): LocationService {
   const read = options.read ?? readWindowsLocation
@@ -188,7 +188,7 @@ export function createLocationService(
     try {
       const response = await fetch(url, {
         signal: controller.signal,
-        headers: { accept: 'application/json', 'user-agent': 'Project-ORCA/0.7 reverse-geocoder' },
+        headers: { accept: 'application/json', 'user-agent': 'Project-CARAPACE/0.7 reverse-geocoder' },
       })
       if (!response.ok) return undefined
       const payload = await response.json() as {

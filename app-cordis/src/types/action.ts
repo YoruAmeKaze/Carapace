@@ -1,5 +1,5 @@
 /**
- * Orca Action Executor —— 执行层类型（Phase 4.B）
+ * Carapace Action Executor —— 执行层类型（Phase 4.B）
  *
  * 设计动机：
  * - Decision 已决定"应该采取什么策略"（Phase 4.A 纯翻译）
@@ -23,7 +23,7 @@
  *                                              ↓
  *                                          ActionResult
  *                                              ↓
- *                                          emit('orca/action-result')
+ *                                          emit('carapace/action-result')
  * ```
  */
 

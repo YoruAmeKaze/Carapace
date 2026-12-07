@@ -38,7 +38,7 @@ function harness() {
   const failed = []
   ctx.provide('shortTermMemory', memory)
   ctx.provide('llm', { chat: () => new Promise((resolve, reject) => calls.push({ resolve, reject })) })
-  ctx.on('orca/cognition-output', (output) => outputs.push(output))
+  ctx.on('carapace/cognition-output', (output) => outputs.push(output))
   ctx.on('cognition/completed', (id, result) => completed.push(result))
   ctx.on('cognition/failed', (id, error) => failed.push(error))
   const core = createCognitionCore(ctx)
@@ -144,7 +144,7 @@ await run('scheduler attention invalidates current snapshot', async () => {
 await run('task replacement invalidates current snapshot', async () => {
   const h = harness()
   await until(() => h.calls.length === 1, 'initial LLM call')
-  h.tasks.create('orca-main', 'new task')
+  h.tasks.create('carapace-main', 'new task')
   h.calls[0].resolve(message)
   await until(() => h.core.getActiveSession() === null, 'cognition termination')
   assert.equal(h.outputs.length, 0)
@@ -155,12 +155,12 @@ await run('task replacement invalidates current snapshot', async () => {
 await run('late send cannot start a stale continuation', async () => {
   const h = harness()
   const requests = []
-  h.ctx.on('orca/cognition-request', request => requests.push(request))
+  h.ctx.on('carapace/cognition-request', request => requests.push(request))
   await until(() => h.calls.length === 1, 'initial LLM call')
   h.calls[0].resolve(JSON.stringify({ type: 'message', text: 'part one', next: 'continue' }))
   await until(() => h.outputs.length === 1, 'output')
   h.ingest(channel)
-  h.ctx.emit('orca/cognition-sent', h.outputs[0], { ok: true, status: 'sent' })
+  h.ctx.emit('carapace/cognition-sent', h.outputs[0], { ok: true, status: 'sent' })
   await tick()
   assert.equal(requests.length, 0)
   h.memory.destroy()

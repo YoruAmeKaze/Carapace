@@ -16,11 +16,11 @@ $manifest = Join-Path $moduleRoot 'Package.appxmanifest'
 $asset = Join-Path $moduleRoot 'Assets\Logo.png'
 $publish = Join-Path $moduleRoot "bin\$Configuration\net8.0-windows10.0.17763.0\win-x64\publish"
 $packageRoot = Join-Path $moduleRoot 'bin\package'
-$package = Join-Path $moduleRoot 'bin\ORCA.NotifBridge.msix'
-$certificate = Join-Path $moduleRoot 'bin\ORCA.NotifBridge.pfx'
-$certificatePublic = Join-Path $moduleRoot 'bin\ORCA.NotifBridge.cer'
-$subject = 'CN=ORCA Development'
-$password = ConvertTo-SecureString -String 'orca-local-dev' -AsPlainText -Force
+$package = Join-Path $moduleRoot 'bin\CARAPACE.NotifBridge.msix'
+$certificate = Join-Path $moduleRoot 'bin\CARAPACE.NotifBridge.pfx'
+$certificatePublic = Join-Path $moduleRoot 'bin\CARAPACE.NotifBridge.cer'
+$subject = 'CN=CARAPACE Development'
+$password = ConvertTo-SecureString -String 'carapace-local-dev' -AsPlainText -Force
 
 function Find-WindowsSdkTool([string] $name) {
   $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
@@ -38,12 +38,12 @@ function Invoke-Checked([string] $file, [string[]] $arguments) {
 }
 
 if ($Action -eq 'Uninstall') {
-  $installed = Get-AppxPackage -Name 'ORCA.NotifBridge' -ErrorAction SilentlyContinue
+  $installed = Get-AppxPackage -Name 'CARAPACE.NotifBridge' -ErrorAction SilentlyContinue
   if ($installed) {
     Remove-AppxPackage -Package $installed.PackageFullName
     Write-Host "Removed $($installed.PackageFullName)"
   } else {
-    Write-Host 'ORCA.NotifBridge is not installed for the current user.'
+    Write-Host 'CARAPACE.NotifBridge is not installed for the current user.'
   }
   exit 0
 }
@@ -75,7 +75,7 @@ Copy-Item $manifest (Join-Path $packageRoot 'AppxManifest.xml') -Force
 
 $existingCert = Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq $subject | Select-Object -First 1
 if (-not $existingCert) {
-  $existingCert = New-SelfSignedCertificate -Type Custom -Subject $subject -CertStoreLocation 'Cert:\CurrentUser\My' -FriendlyName 'ORCA NotifBridge Development' -HashAlgorithm SHA256 -KeyAlgorithm RSA -KeyLength 2048 -NotAfter (Get-Date).AddYears(3) -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3')
+  $existingCert = New-SelfSignedCertificate -Type Custom -Subject $subject -CertStoreLocation 'Cert:\CurrentUser\My' -FriendlyName 'CARAPACE NotifBridge Development' -HashAlgorithm SHA256 -KeyAlgorithm RSA -KeyLength 2048 -NotAfter (Get-Date).AddYears(3) -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3')
 }
 Export-PfxCertificate -Cert $existingCert -FilePath $certificate -Password $password | Out-Null
 Export-Certificate -Cert $existingCert -FilePath $certificatePublic -Type CERT | Out-Null
@@ -92,10 +92,10 @@ if ($LASTEXITCODE -ne 0) { throw "Failed to trust certificate in CurrentUser\Tru
 
 Remove-Item $package -Force -ErrorAction SilentlyContinue
 Invoke-Checked $makeAppx @('pack', '/d', $packageRoot, '/p', $package, '/o')
-Invoke-Checked $signtool @('sign', '/fd', 'SHA256', '/a', '/f', $certificate, '/p', 'orca-local-dev', $package)
+Invoke-Checked $signtool @('sign', '/fd', 'SHA256', '/a', '/f', $certificate, '/p', 'carapace-local-dev', $package)
 Add-AppxPackage -Path $package
 
-Write-Host 'Installed ORCA.NotifBridge for the current user.'
+Write-Host 'Installed CARAPACE.NotifBridge for the current user.'
 Write-Host "Package: $package"
 Write-Host "Bridge executable: $bridgeExe"
-Write-Host 'Grant notification access in Windows Settings if prompted, then set ORCA_WINNOTIF_ENABLED=1 and restart Orca.'
+Write-Host 'Grant notification access in Windows Settings if prompted, then set CARAPACE_WINNOTIF_ENABLED=1 and restart Carapace.'

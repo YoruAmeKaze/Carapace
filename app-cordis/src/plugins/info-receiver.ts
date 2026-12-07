@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { InfoRecord, Urgency } from '../agents/types.js'
 import type { VisionClient } from '../services/vision.js'
 import type { JsonlInfoRecordStore } from '../agents/store.js'
@@ -29,7 +29,7 @@ interface RecordPayload {
 
 /**
  * 外部 App Push 通道处理器（§7/§13）：POST /info/records（Bearer 鉴权）写档案。
- * 食物识别 App / 其他 InfoAgent 软件无需内嵌 Cordis，只要"上报通道 + 鉴权密钥"即可汇入 Orca 档案室。
+ * 食物识别 App / 其他 InfoAgent 软件无需内嵌 Cordis，只要"上报通道 + 鉴权密钥"即可汇入 Carapace 档案室。
  */
 export function createReceiverHandler(opts: ReceiverOptions, onRecord: (record: InfoRecord) => void) {
   return async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -93,7 +93,7 @@ export function createReceiverHandler(opts: ReceiverOptions, onRecord: (record: 
 
 /**
  * 直连图片上传通道（D-AGENT-16 草案，2026-08-25 用户要求先实现试用）：POST /info/images（Bearer 鉴权）。
- * 手机快捷指令（Base64 编码 → 获取 URL 内容 POST）跳过飞书直连 Orca → food 管线识别 → 写 food-log 档案 → 同步返回结果。
+ * 手机快捷指令（Base64 编码 → 获取 URL 内容 POST）跳过飞书直连 Carapace → food 管线识别 → 写 food-log 档案 → 同步返回结果。
  * token 白名单须含 food-agent（图片识别管线当前唯一绑定）。
  */
 const MAX_IMAGE_BODY = 16_000_000 // base64 图片上限 ~12MB 原图
@@ -190,7 +190,7 @@ export function createImageUploadHandler(opts: ReceiverOptions, deps: ImageUploa
  * 路由：POST /info/records（结构化记录）/ POST /info/images（直连图片上传）。
  * 未配置 INFO_RECEIVER_TOKENS 时不启动，推送通道是可选项。
  */
-export function infoReceiver(ctx: Context, config: OrcaConfig) {
+export function infoReceiver(ctx: Context, config: CarapaceConfig) {
   const { tokens, port } = config.infoReceiver
   if (!Object.keys(tokens).length) {
     ctx.logger.info('[info-receiver] 未配置 INFO_RECEIVER_TOKENS，外部 Push 通道未启用，留空即关闭')

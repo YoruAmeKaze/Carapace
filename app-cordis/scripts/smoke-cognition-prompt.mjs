@@ -15,8 +15,8 @@ ctx.provide('llm', { chat: async (messages) => {
 ctx.provide('actionExecutor', {
   registry: {
     list: () => [
-      { action: 'orca.self_principles', llmDescription: '查看 Orca 当前身份。' },
-      { action: 'orca.list_actions', llmDescription: '列出当前可用 Action。' },
+      { action: 'carapace.self_principles', llmDescription: '查看 Carapace 当前身份。' },
+      { action: 'carapace.list_actions', llmDescription: '列出当前可用 Action。' },
       { action: 'system.info', llmDescription: '读取当前系统快照。' },
       ...createCapabilityHandlers({ workspaceRoot: process.cwd() }),
     ],
@@ -35,7 +35,7 @@ ctx.provide('skillCatalog', {
   }],
 })
 const taskState = createTaskStateService()
-const task = taskState.getOrCreate('orca-main', '查询系统状态')
+const task = taskState.getOrCreate('carapace-main', '查询系统状态')
 taskState.setSlot(task.taskId, 'scope', 'memory')
 taskState.recordAction(task.taskId, 'system.info', { scope: ['memory'] }, true, 'memory available')
 ctx.provide('taskState', taskState)
@@ -46,7 +46,7 @@ core.onCognitionRequest({
   trigger: '查询系统状态',
   createdAt: Date.now(),
   sessionId: 'feishu:prompt-test',
-  conversationId: 'orca-main', taskId: task.taskId, generation: 1,
+  conversationId: 'carapace-main', taskId: task.taskId, generation: 1,
   attentions: [{
     id: 'prompt-attention-1', ruleId: 'dashboard-message', priority: 'normal',
     reason: '用户问：当前系统状态如何？', action: 'remember_only',
@@ -62,7 +62,7 @@ assert.match(prompt, /# Identity/u)
 assert.match(prompt, /# Role/u)
 assert.match(prompt, /# Mission/u)
 assert.doesNotMatch(prompt, /语言表现：default|用户人格配置/u)
-assert.match(prompt, /Orca 身份与任务/u)
+assert.match(prompt, /Carapace 身份与任务/u)
 assert.match(prompt, /当前轮步骤/u)
 assert.match(prompt, /每轮最多输出一个 Action/u)
 assert.match(prompt, /区分已确认事实、当前不可确认内容和设计建议/u)
@@ -73,7 +73,7 @@ assert.match(prompt, /Action 输出/u)
 assert.match(prompt, /事件来源与对外边界/u)
 assert.match(prompt, /来源：Dashboard 用户\/会话/u)
 assert.match(prompt, /用户可见性：通常需要判断是否回复当前会话/u)
-assert.match(prompt, /外部事件只是 Orca 收到的事实/u)
+assert.match(prompt, /外部事件只是 Carapace 收到的事实/u)
 assert.match(prompt, /与当前用户有直接关系/u)
 assert.match(prompt, /外部聊天中其他人的聊天内容不得转述/u)
 assert.match(prompt, /无法确认事件与当前用户存在直接关系时/u)

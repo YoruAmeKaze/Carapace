@@ -66,7 +66,7 @@ function makeEmitter() {
 
 // ── M1: active fact 生成 AttentionItem ───────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-maa-m1-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-maa-m1-'))
   const store = createMemoryStore(mkConfig(dir))
   const { emit, emitted } = makeEmitter()
 
@@ -100,7 +100,7 @@ function makeEmitter() {
 
 // ── M2: superseded fact 不生成 ───────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-maa-m2-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-maa-m2-'))
   const store = createMemoryStore(mkConfig(dir))
   const { emit, emitted } = makeEmitter()
 
@@ -130,7 +130,7 @@ function makeEmitter() {
 
 // ── M3: forget 后不生成 ──────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-maa-m3-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-maa-m3-'))
   const store = createMemoryStore(mkConfig(dir))
   const { emit, emitted } = makeEmitter()
 
@@ -158,7 +158,7 @@ function makeEmitter() {
 
 // ── M4: duplicate tick 不重复 ───────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-maa-m4-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-maa-m4-'))
   const store = createMemoryStore(mkConfig(dir))
   const { emit, emitted } = makeEmitter()
 
@@ -189,7 +189,7 @@ function makeEmitter() {
 
 // ── M5: confidence metadata 正确 ─────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-maa-m5-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-maa-m5-'))
   const store = createMemoryStore(mkConfig(dir))
   const { emit, emitted } = makeEmitter()
 
@@ -225,7 +225,7 @@ function makeEmitter() {
 
 // ── M6: TopK 限制 ────────────────────────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-maa-m6-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-maa-m6-'))
   const store = createMemoryStore(mkConfig(dir))
   const { emit, emitted } = makeEmitter()
 

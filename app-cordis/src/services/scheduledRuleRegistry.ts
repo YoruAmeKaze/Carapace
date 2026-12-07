@@ -22,7 +22,7 @@
  */
 
 import type { EventBus } from './eventBus.js'
-import type { OrcaEvent, OrcaEventPriority } from '../types/event.js'
+import type { CarapaceEvent, CarapaceEventPriority } from '../types/event.js'
 import type {
   ScheduledRule,
   ScheduledRuleContext,
@@ -61,7 +61,7 @@ export function createScheduledRuleRegistry(
    * @param tick 当前 scheduler:tick 事件
    * @returns 触发的 rule 数量
    */
-  function evaluate(tick: OrcaEvent): number {
+  function evaluate(tick: CarapaceEvent): number {
     let triggered = 0
     for (const [ruleId, rule] of rules) {
       const ctx: ScheduledRuleContext = {
@@ -77,7 +77,7 @@ export function createScheduledRuleRegistry(
             source: rule.businessEvent.source,
             type: rule.businessEvent.type,
             data: rule.businessEvent.data ?? {},
-            priority: (rule.businessEvent.priority ?? 1) as OrcaEventPriority,
+            priority: (rule.businessEvent.priority ?? 1) as CarapaceEventPriority,
           })
           triggered++
           logger?.info(
@@ -126,7 +126,7 @@ export function createScheduledRuleRegistry(
     },
 
     // 内部方法，供 plugin 调用（暴露在 ScheduledRuleRegistryService 接口中）
-    _evaluate(tick: OrcaEvent): number {
+    _evaluate(tick: CarapaceEvent): number {
       return evaluate(tick)
     },
   }
@@ -137,5 +137,5 @@ export function createScheduledRuleRegistry(
  */
 export interface ScheduledRuleRegistryService extends ScheduledRuleRegistry {
   /** 评估所有规则（内部方法） */
-  _evaluate(tick: OrcaEvent): number
+  _evaluate(tick: CarapaceEvent): number
 }

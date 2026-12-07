@@ -15,4 +15,4 @@ description: 在用户明确需要当前位置、附近或距离排序时读取�
 
 ## 运行配置
 
-通过本机私密配置显式启用：`ORCA_LOCATION_ENABLED=1`。Windows 隐私设置必须允许桌面应用访问定位。
+通过本机私密配置显式启用：`CARAPACE_LOCATION_ENABLED=1`。Windows 隐私设置必须允许桌面应用访问定位。

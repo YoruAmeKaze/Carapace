@@ -1,5 +1,5 @@
 /**
- * Orca Attention Engine —— 注意力系统类型（Phase 3）
+ * Carapace Attention Engine —— 注意力系统类型（Phase 3）
  *
  * 设计动机：
  * - WorldState 持续接收外部信号 → 用户当前状态被持续推导
@@ -10,19 +10,19 @@
  * Phase 4 才会真正发飞书消息 / 调 agent / 写 infoStore。
  *
  * 与 EventBus / WorldState 的关系：
- * - EventBus → 持续事件流（OrcaEvent）
+ * - EventBus → 持续事件流（CarapaceEvent）
  * - WorldState → 持续状态（user/device/time）
  * - **Attention** = Event × State → AttentionItem[]
  * - Decision = AttentionItem[] → 具体 action（Phase 4）
  * - LLM 增强在 Phase 5（评审 AttentionItem，非替代）
  */
 
-import type { OrcaEvent } from './event.js'
+import type { CarapaceEvent } from './event.js'
 import type { WorldState } from './worldState.js'
 import type { ActionPlan } from './action.js'
 
 /** 建议采取的行为方向（Phase 4 Decision 实际执行；当前仅 emit 不执行） */
-export const ORCA_ATTENTION_ACTIONS = [
+export const CARAPACE_ATTENTION_ACTIONS = [
   'notify_immediately',   // 立即推送（飞书消息 / Bark 推送）
   'wait_until_available',  // 等待用户可用时合并通知（不在 busy / sleeping 时打扰）
   'remember_only',        // 只入档案（infoStore），不打扰用户
@@ -30,22 +30,22 @@ export const ORCA_ATTENTION_ACTIONS = [
   'act',                   // 需要调用 InfoAgent / agent plugin 做点什么（Phase 4 扩展）
 ] as const
 
-export type AttentionAction = (typeof ORCA_ATTENTION_ACTIONS)[number] | (string & {})
+export type AttentionAction = (typeof CARAPACE_ATTENTION_ACTIONS)[number] | (string & {})
 
 /** 紧急度（Phase 4 排序用；high > normal > low） */
-export const ORCA_ATTENTION_PRIORITIES = [
+export const CARAPACE_ATTENTION_PRIORITIES = [
   'urgent',
   'high',
   'normal',
   'low',
 ] as const
 
-export type AttentionPriority = (typeof ORCA_ATTENTION_PRIORITIES)[number] | (string & {})
+export type AttentionPriority = (typeof CARAPACE_ATTENTION_PRIORITIES)[number] | (string & {})
 
 /**
  * 评估时的输入。
  *
- * - event: 触发的具体事件（state-only 触发如 `orca/state_changed` 监听器调用 → event=null）
+ * - event: 触发的具体事件（state-only 触发如 `carapace/state_changed` 监听器调用 → event=null）
  * - state: 当前 WorldState 快照
  * - prevState: event 处理前的 WorldState 快照（state-only 触发 → undefined）
  *
@@ -53,7 +53,7 @@ export type AttentionPriority = (typeof ORCA_ATTENTION_PRIORITIES)[number] | (st
  *   prevState.user.status !== 'busy' && state.user.status === 'busy'  → "用户刚进入 busy"
  */
 export interface AttentionInput {
-  event: OrcaEvent | null
+  event: CarapaceEvent | null
   state: WorldState
   prevState?: WorldState
 }
@@ -66,7 +66,7 @@ export interface AttentionInput {
  * - priority / action / reason: 规则的语义产出
  * - eventId: 触发的具体事件（state-only 触发为 undefined）
  * - source: 触发的 source（feishu / pc / calendar / phone / 'state' 等）；Phase 3.B.throttle 用作 source cooldown 决策
- *   - 'state' 表示 state-only 触发（orca/state_changed），Throttle 不应用 source cooldown（避免 state_changed 被任意 source cooldown 限制）
+ *   - 'state' 表示 state-only 触发（carapace/state_changed），Throttle 不应用 source cooldown（避免 state_changed 被任意 source cooldown 限制）
  *   - undefined 表示 evaluate 时无法识别 source（极少；Throttle 不应用 source cooldown）
  * - stateSnapshot: 评估时的 WorldState 快照（用于追溯，**深拷贝避免外部 mutation**）
  * - evaluatedAt: 评估时间戳
@@ -149,7 +149,7 @@ export interface AttentionEngineService {
  *
  * key 设计：`${ruleId}:${eventId ?? '__state__'}`
  * - 同 ruleId + 同 eventId 在窗口期内 → 第二次 drop
- * - state-only 触发（eventId=undefined，如 orca/state_changed）→ 用 '__state__' 兜底
+ * - state-only 触发（eventId=undefined，如 carapace/state_changed）→ 用 '__state__' 兜底
  *   （否则多个 state_changed 触发会因 key 全部相同而被 dedup，丢失信息）
  */
 export interface AttentionDedupService {

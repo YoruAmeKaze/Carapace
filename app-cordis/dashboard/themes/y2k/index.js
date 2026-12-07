@@ -16,7 +16,7 @@ document.querySelector('.hero-title').insertAdjacentHTML('beforeend', `<svg clas
 const field = document.getElementById('y2kCrystalField')
 const canvas = document.getElementById('y2kCanvas')
 const insert = (selector, where, html) => document.querySelector(selector).insertAdjacentHTML(where, html)
-insert('.snap-viewport', 'beforebegin', `<header class="y2k-only y2k-mast"><div class="y2k-imprint"><i aria-hidden="true"></i> ORCA <span>/ INTERFACE LAB</span></div><nav class="y2k-nav" aria-label="仪表盘页面">${[['overview','总览'],['conversation','对话'],['runtime','运行详情']].map(([view,label], i) => `<button type="button" data-y2k-view="${view}"><small>0${i+1}</small>${label}</button>`).join('')}</nav></header>`)
+insert('.snap-viewport', 'beforebegin', `<header class="y2k-only y2k-mast"><div class="y2k-imprint"><i aria-hidden="true"></i> CARAPACE <span>/ INTERFACE LAB</span></div><nav class="y2k-nav" aria-label="仪表盘页面">${[['overview','总览'],['conversation','对话'],['runtime','运行详情']].map(([view,label], i) => `<button type="button" data-y2k-view="${view}"><small>0${i+1}</small>${label}</button>`).join('')}</nav></header>`)
 insert('.hero-identity', 'afterbegin', `<div class="y2k-only y2k-edition"><b>RUNTIME API</b><span data-read="version">—</span></div>`)
 insert('.hero-sub', 'afterend', `<div class="y2k-only y2k-caption"><span>晶体阵列</span><i></i> CRYSTAL ARRAY</div>
 <section class="y2k-only y2k-readout" aria-label="运行快照"><header><span>运行快照</span><small>RUNTIME SNAPSHOT</small><b data-read="mode">—</b></header><dl><div><dt>信息源</dt><dd data-read="agents">—</dd></div><div><dt>执行中</dt><dd data-read="tasks">—</dd></div><div><dt>记忆条目</dt><dd data-read="memory">—</dd></div></dl><p data-read="focus">等待读取运行状态…</p></section>`)
@@ -27,11 +27,11 @@ insert('.sbar-l','afterend',`<div class="y2k-only y2k-footer"><span>待处理 <b
 insert('.hero','beforeend', `<aside class="y2k-only y2k-monitor" aria-label="认知核心状态"><i aria-hidden="true"></i><div><small>COGNITION CORE</small><strong data-read="core">等待读取</strong></div></aside>`)
 const readouts = Object.fromEntries([...document.querySelectorAll('[data-read]')].map(el => [el.dataset.read, el]))
 const time = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false})
-document.addEventListener('orca:state-latency', ({ detail }) => {
+document.addEventListener('carapace:state-latency', ({ detail }) => {
   readouts.latency.textContent = detail == null ? '不可用' : `${detail} ms`
   if (detail == null) readouts.mode.textContent = '上次快照'
 })
-document.addEventListener('orca:runtime-state', ({ detail: state }) => {
+document.addEventListener('carapace:runtime-state', ({ detail: state }) => {
   const values = {version: state.version == null ? null : `V${state.version}`, mode: state.mode?.toUpperCase(), agents: state.agents?.length, tasks: state.tasks?.active, memory: state.memory?.total,
     core: state.cognition?.active ? '思考中' : state.cognitionCoreReady ? '已就绪' : '未就绪',
     focus: state.focus?.label, queue: state.tasks?.pendingAttention, sample: Number.isFinite(state.updatedAt) ? time.format(state.updatedAt) : null}
@@ -87,7 +87,7 @@ async function activate() {
   try {
     const {mountCrystal} = await import('./crystal-burst.js')
     if (!active()) { rendererAttempted = false; return }
-    window.__orcaY2KDispose = mountCrystal(canvas, input)
+    window.__carapaceY2KDispose = mountCrystal(canvas, input)
     body.classList.add('y2k-webgl-ready')
   } catch (error) { console.warn('Y2K: using CSS crystal field.', error) }
 }

@@ -56,7 +56,7 @@ function mkCandidate(overrides = {}) {
 
 // ── C1: queryCandidates(state/type/subject/limit) ────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c1-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c1-'))
   const store = createMemoryStore(mkConfig(dir))
 
   // 写入 5 个 candidate，2 个 promoted，1 个 rejected，2 个 pending
@@ -109,7 +109,7 @@ function mkCandidate(overrides = {}) {
 
 // ── C2: subject-level suppression ─────────────────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c2-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c2-'))
   const store = createMemoryStore(mkConfig(dir))
 
   // 为 subject='alice' 创建 ForgetMarker（type=preference）
@@ -140,7 +140,7 @@ function mkCandidate(overrides = {}) {
 
 // ── C3: forget subject A → candidate type B → promote 被拒绝 ────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c3-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c3-'))
   const store = createMemoryStore(mkConfig(dir))
 
   // 1. forget subject='dan' type=preference
@@ -176,7 +176,7 @@ function mkCandidate(overrides = {}) {
 
 // ── C4: user-explicit fact → reflection candidate → promote 被拒绝 ────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c4-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c4-'))
   const store = createMemoryStore(mkConfig(dir))
 
   // 1. user-explicit 写入
@@ -232,7 +232,7 @@ function mkCandidate(overrides = {}) {
 
 // ── C5: 即使 ReflectionEngine 没有提前做 explicit guard，MemoryStore 仍拒绝 ──
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c5-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c5-'))
   const store = createMemoryStore(mkConfig(dir))
 
   // 1. user-explicit fact
@@ -277,7 +277,7 @@ function mkCandidate(overrides = {}) {
 
 // ── C6: 普通 reflection fact 仍可正常 promote ────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c6-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c6-'))
   const store = createMemoryStore(mkConfig(dir))
 
   // 无 user-explicit fact，无 ForgetMarker
@@ -301,7 +301,7 @@ function mkCandidate(overrides = {}) {
 
 // ── C7: restart 后 suppression 和 explicit protection 仍有效 ──────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c7-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c7-'))
   const config = mkConfig(dir)
 
   // 写入 user-explicit fact + ForgetMarker
@@ -370,7 +370,7 @@ function mkCandidate(overrides = {}) {
 
 // ── C8: 现有 contract 零回归（快速 API smoke） ──────────────────────────
 {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-c8-'))
+  const dir = mkdtempSync(join(tmpdir(), 'carapace-c8-'))
   const store = createMemoryStore(mkConfig(dir))
 
   // CRUD 基本

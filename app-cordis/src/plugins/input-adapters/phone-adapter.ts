@@ -27,7 +27,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../../config.js'
+import type { CarapaceConfig } from '../../config.js'
 import type { EventBus } from '../../services/eventBus.js'
 import type { RuntimeAdapter } from '../../types/runtime-adapter.js'
 
@@ -100,12 +100,12 @@ export function createPhoneAdapter(
  *
  * Phase 7.1A 重构：
  * - 返回 RuntimeAdapter 统一接口
- * - 适配现有 OrcaConfig 配置
+ * - 适配现有 CarapaceConfig 配置
  */
-export function phoneAdapter(ctx: Context, config: OrcaConfig): RuntimeAdapter {
+export function phoneAdapter(ctx: Context, config: CarapaceConfig): RuntimeAdapter {
   const bus = ctx.eventBus
   if (!bus) {
-    ctx.logger.warn('[phone-adapter] eventBus 未注入，跳过（Orca Runtime 未启用？）')
+    ctx.logger.warn('[phone-adapter] eventBus 未注入，跳过（Carapace Runtime 未启用？）')
     return {
       start() {},
       stop() {},

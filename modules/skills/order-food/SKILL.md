@@ -1,9 +1,9 @@
 ---
 name: order-food
-description: 在 Orca 中查询瑞幸与麦当劳中国门店、菜单、商品、订单状态和只读价格预览；下单等写操作仅在确认闭环完成后开放。
+description: 在 Carapace 中查询瑞幸与麦当劳中国门店、菜单、商品、订单状态和只读价格预览；下单等写操作仅在确认闭环完成后开放。
 ---
 
-# 瑞幸 / 麦当劳中国 MCP 接入 Skill（ORCA）
+# 瑞幸 / 麦当劳中国 MCP 接入 Skill（CARAPACE）
 
 > 当前状态：门店、菜单、商品、价格预览和订单状态查询已接入 Cordis 现有 `ActionExecutor → ActionHandler → ActionResult`。瑞幸和麦当劳点餐订单取消可分别启用，默认关闭并需逐次确认；真实取消尚未验收。建单及其他写操作仍关闭。瑞幸附近门店查询依赖独立的 `location.current` Action。
 
@@ -20,7 +20,7 @@ description: 在 Orca 中查询瑞幸与麦当劳中国门店、菜单、商品�
 
 运行时通过固定 Action 名映射到供应商工具；以下工具名来自 2026-10-08 官方 `tools/list` 实查快照。每次 handler 调用前都会重新取清单，并对照已核验的 schema；官方变更时 fail closed。参数仍以当次实时 schema 为准。
 
-| ORCA Action | 服务 | 当前官方工具 | 范围 |
+| CARAPACE Action | 服务 | 当前官方工具 | 范围 |
 |---|---|---|---|
 | `order.luckin.stores` | 瑞幸 | `queryShopList` | 只读门店查询；位置只从 `location.current` 的短期内存缓存读取 |
 | `order.luckin.products` | 瑞幸 | `searchProductForMcp` | 只读商品搜索 |
@@ -34,7 +34,7 @@ description: 在 Orca 中查询瑞幸与麦当劳中国门店、菜单、商品�
 | `order.mcd.store_coupons` | 麦当劳 | `query-store-coupons` | 只读门店优惠，不领取 |
 | `order.mcd.server_time` | 麦当劳 | `now-time-info` | 只读服务端时间 |
 
-具体输入结构在启动时从 `tools/list` 发现并在调用时验证。模型只选择上表中的固定 ORCA Action，不接触 MCP server/tool 字符串。
+具体输入结构在启动时从 `tools/list` 发现并在调用时验证。模型只选择上表中的固定 CARAPACE Action，不接触 MCP server/tool 字符串。
 
 ## 操作分级
 
@@ -42,14 +42,14 @@ description: 在 Orca 中查询瑞幸与麦当劳中国门店、菜单、商品�
 |---|---|---|
 | 查门店、菜单、商品详情、营业状态、订单状态 | 只读 ActionHandler | 目标范围 |
 | 试算价格、查看可用优惠 | 只读预览 ActionHandler；绝不自动领取/兑换 | 目标范围（仅服务实际支持时） |
-| 瑞幸取消订单 | 在通过认证的本机 Dashboard 或绑定用户的 QQ 中发送 `取消瑞幸订单 <完整订单号>`，同一身份须在 60 秒内确认。显式设置 `ORCA_LUCKIN_CANCEL_ENABLED=1` 才注册 | 默认禁用，真实取消未验收 |
-| 麦当劳取消订单 | 在通过认证的本机 Dashboard 或绑定用户的 QQ 中发送 `取消麦当劳订单 <完整订单号>`，同一身份须在 60 秒内确认。仅支持点餐订单，确认摘要会展示固定原因“改主意了”。须显式设置 `ORCA_MCD_CANCEL_ENABLED=1` | 默认禁用，真实取消未验收 |
+| 瑞幸取消订单 | 在通过认证的本机 Dashboard 或绑定用户的 QQ 中发送 `取消瑞幸订单 <完整订单号>`，同一身份须在 60 秒内确认。显式设置 `CARAPACE_LUCKIN_CANCEL_ENABLED=1` 才注册 | 默认禁用，真实取消未验收 |
+| 麦当劳取消订单 | 在通过认证的本机 Dashboard 或绑定用户的 QQ 中发送 `取消麦当劳订单 <完整订单号>`，同一身份须在 60 秒内确认。仅支持点餐订单，确认摘要会展示固定原因“改主意了”。须显式设置 `CARAPACE_MCD_CANCEL_ENABLED=1` | 默认禁用，真实取消未验收 |
 | 建单、领取优惠、修改地址 | 每次确认后才允许，固定工具和已确认参数 | 禁用 |
-| 支付、验证码、密码、银行卡信息 | ORCA 不处理，交由官方支付流程 | 禁止 |
+| 支付、验证码、密码、银行卡信息 | CARAPACE 不处理，交由官方支付流程 | 禁止 |
 
 ## 当前 Action 链路适配
 
-当前 `ActionExecutor` 从 `orca/decision` 接收 `Decision`，按 `decision.action` 查找 handler，再发出 `orca/action-result`。不要把订单写入 `InfoAgent`，也不要把完整点餐流程注册成单个 Action。
+当前 `ActionExecutor` 从 `carapace/decision` 接收 `Decision`，按 `decision.action` 查找 handler，再发出 `carapace/action-result`。不要把订单写入 `InfoAgent`，也不要把完整点餐流程注册成单个 Action。
 
 MVP 应分别注册两个服务适配器及少量具体只读 ActionHandler；每个 handler 的 action 标识和服务绑定固定。Action 参数只能来自已校验的结构化意图，不能把自由文本 `reason` 当供应商请求体。调用 MCP 的 transport 代码应限制在服务适配器内，不改变 ActionExecutor 的职责。
 
@@ -76,11 +76,11 @@ MVP 应分别注册两个服务适配器及少量具体只读 ActionHandler；�
 
 官方认证与当前清单已在本机凭证下实查成功（瑞幸返回 8 个工具，麦当劳返回 35 个工具）；只读门店查询已分别真实调用成功。之后仍以每次运行时的官方 `tools/list` 和 schema 为准。
 
-启用需同时显式设置 `ORCA_RUNTIME_ENABLED=1`、`ORCA_ACTION_ENABLED=1`，以及对应的 `ORCA_LUCKIN_MCP_ENABLED=1` / `ORCA_MCD_MCP_ENABLED=1`。凭证键沿用 `LUCKIN_COFFEE_TOKEN`、`MCDONALD_TOKEN`。瑞幸门店搜索另需本机 `ORCA_LUCKIN_LONGITUDE`、`ORCA_LUCKIN_LATITUDE`；未配置时该 Action 不注册。未启用的服务不连接、不影响 ORCA 启动。
+启用需同时显式设置 `CARAPACE_RUNTIME_ENABLED=1`、`CARAPACE_ACTION_ENABLED=1`，以及对应的 `CARAPACE_LUCKIN_MCP_ENABLED=1` / `CARAPACE_MCD_MCP_ENABLED=1`。凭证键沿用 `LUCKIN_COFFEE_TOKEN`、`MCDONALD_TOKEN`。瑞幸门店搜索另需本机 `CARAPACE_LUCKIN_LONGITUDE`、`CARAPACE_LUCKIN_LATITUDE`；未配置时该 Action 不注册。未启用的服务不连接、不影响 CARAPACE 启动。
 
 ## 验收
 
-- 两个服务配置和凭证互相隔离；缺少配置时只禁用对应服务，不阻断 ORCA 启动。
+- 两个服务配置和凭证互相隔离；缺少配置时只禁用对应服务，不阻断 CARAPACE 启动。
 - 只读 handler 对空参数、非法参数、未知工具、schema 变化、错误响应和超时 fail closed；不记录密钥或敏感地址。
 - 默认未启用瑞幸取消时写工具不可达；启用后确认前及伪造确认不能提交，schema 变化拒绝执行，结果未知时不自动重试。
 - 构建及 Action smoke 通过；之后须在用户本机凭证下分别核验两家官方工具清单和只读查询结果，才能宣称服务级 MVP 验证成功。

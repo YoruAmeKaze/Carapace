@@ -1,4 +1,4 @@
-# Project Orca — 工作区指令（AGENTS.md）
+# Project Carapace — 工作区指令（AGENTS.md）
 
 > **本文件由 PI-Desktop 自动注入到本工作区的每个会话。**
 > 宿主加载规则：从工作区根到当前目录链式查找，每个目录只取第一个存在的文件（`AGENTS.override.md` > `AGENTS.md` > `CLAUDE.md` > `.claude/CLAUDE.md`），**整条链合计上限 32 KB**，超出即截断。
@@ -28,10 +28,10 @@
 
 ## 1. 项目定位
 
-「通过飞书聊天的本地桌面 AI 助手」（全向性室内控制代理）。用户给 Orca 发飞书消息，它识别食物热量、查记录、闲聊；底层是持续感知的 Runtime（事件流 + 世界状态 + 注意力），为主动提醒打基础。
+「通过飞书聊天的本地桌面 AI 助手」（全向性室内控制代理）。用户给 Carapace 发飞书消息，它识别食物热量、查记录、闲聊；底层是持续感知的 Runtime（事件流 + 世界状态 + 注意力），为主动提醒打基础。
 
 - **唯一主线**：`app-cordis/`（Cordis / TypeScript，当前 v0.9.5 + Phase 9）。Python 版已删除，历史仅留 `guide/archive/`。
-- 运行时目标：唯一 `conversationId=orca-main`，`channelSessionId` 只作通道路由；近期消息进 ConversationStore，任务过程进 TaskState，长期事实进 MemoryStore；EventBus 不承担聊天历史。
+- 运行时目标：唯一 `conversationId=carapace-main`，`channelSessionId` 只作通道路由；近期消息进 ConversationStore，任务过程进 TaskState，长期事实进 MemoryStore；EventBus 不承担聊天历史。
 - 人设（面向用户的回复）：平级称呼“你”，语气平静简短、可靠不煽情，**不用 emoji**。
 
 ---
@@ -60,9 +60,9 @@ npm start                                                   # node dist/index.js
 npm run dev                                                 # tsx watch（受限环境可能失败）
 ```
 
-- Windows 一键：根目录 `start-orca.bat` / `restart-orca.bat` / `stop-orca.bat`；服务管理脚本 `orca-control.ps1`。
+- Windows 一键：根目录 `start-carapace.bat` / `restart-carapace.bat` / `stop-carapace.bat`；服务管理脚本 `carapace-control.ps1`。
 - 端口：`8100` 飞书 webhook（`POST /feishu/webhook`）、`8101` 外部 Push、`8200` Dashboard（固定 `127.0.0.1`）。
-- 本地调试：`ORCA_DRY_RUN=1` 时 AI 回复只写日志不发飞书。
+- 本地调试：`CARAPACE_DRY_RUN=1` 时 AI 回复只写日志不发飞书。
 - 回归：`app-cordis` 下 `npm run smoke:phase-9`，以及命中改动面的 `scripts/smoke-*.mjs`（先看 `package.json` 里实际存在的脚本名）。
 
 ---
@@ -75,10 +75,10 @@ npm run dev                                                 # tsx watch（受限
 |---|---|
 | 了解当前代码全貌 / 目录结构 / 能力清单 | `AGENT.md` §0–§5（**分段读**，不要整体 Read） |
 | 配置键与默认值 | `AGENT.md` §6 + `app-cordis/src/config.ts`（权威）+ `.env.example` |
-| 规划下一步 / 看阶段进度 | `TODO.md`、`guide/mainline/orca-phases.md` |
+| 规划下一步 / 看阶段进度 | `TODO.md`、`guide/mainline/carapace-phases.md` |
 | 改架构、加机制 | `guide/mainline/decisions.md`（D-* 决议，**必读**） |
-| 改 Runtime 链路 | `guide/mainline/orca-final-runtime-architecture.md` |
-| 接信息源 / 改 `agents/` | `guide/branch/info-agent/orca-info-agent-framework.md` |
+| 改 Runtime 链路 | `guide/mainline/carapace-final-runtime-architecture.md` |
+| 接信息源 / 改 `agents/` | `guide/branch/info-agent/carapace-info-agent-framework.md` |
 | 改前端 / Dashboard | `app-cordis/dashboard/AGENT.md`（**前端上下文权威**，含组件形态与按钮上限）+ `guide/branch/frontend/frontend-background-themes.md` |
 | 查“为什么这么改” | `dev-log.md`（大文件，按关键词 Grep，不要整体读） |
 | 文档分类导航 | `guide/README.md` |
@@ -163,7 +163,7 @@ human_action: none | <要人做的那一件具体的事>
 |---|---|
 | 产品 | 方案随信封正文下发；跨会话周期的任务补一条 `TODO.md` 条目（`TODO.md` 是待办权威，本地不入库） |
 | 开发 | 代码改动留在工作区，**不 commit**；检查命令与结果写进 `stage: 交付` 正文 |
-| 善后 | `dev-log.md` 版本条目、`TODO.md` 收口、`AGENT.md` 同步、必要时 `guide/mainline/orca-phases.md` 阶段状态 |
+| 善后 | `dev-log.md` 版本条目、`TODO.md` 收口、`AGENT.md` 同步、必要时 `guide/mainline/carapace-phases.md` 阶段状态 |
 
 需要新增长期设计文档时，按 `guide/README.md` 的分类放进 `branch/<domain>/` 或 `mainline/`，并**同步更新该导航表**；不确定归属先问用户。
 
@@ -174,8 +174,8 @@ human_action: none | <要人做的那一件具体的事>
 - **Dashboard 不是最终形态**：它只是便捷检查后端运行情况；最终展示前端尚未设计（愿景文档没有讨论前端形态），前端组件要以 Attention 生命周期、意图记忆、认知债务等后端能力为前置。
 - **确认预览有硬约束**：同会话同发送者同时只能准备一个预览；`/api/dashboard/confirmation` 返回 prompt 即清空且**没有拒绝接口**，多窗口会抢提示；要支持拒绝或远程必须先改后端。预览**不得执行写操作**。
 - **桌面能力仍是只读**：Windows-MCP 只开放截图、UI 快照、显示器清单、控制状态四个动作，没有点击或输入；点餐除可选的瑞幸/麦当劳取消外保持只读，建单未开放。
-- **Worker / Mandate 未实现**，因此 Orca 自身的子 Agent 没有文件系统权限 —— 不要把它与 PI-Desktop 的 SessionTask worker 混为一谈。
-- **权限模型**：`filesystem.read/edit` 受 `ORCA_WORKSPACE_ROOT` 约束；`fs.*` 只接受 `ORCA_FS_ALLOWED_PATHS` 授权根内绝对路径；不得为了方便放宽。
+- **Worker / Mandate 未实现**，因此 Carapace 自身的子 Agent 没有文件系统权限 —— 不要把它与 PI-Desktop 的 SessionTask worker 混为一谈。
+- **权限模型**：`filesystem.read/edit` 受 `CARAPACE_WORKSPACE_ROOT` 约束；`fs.*` 只接受 `CARAPACE_FS_ALLOWED_PATHS` 授权根内绝对路径；不得为了方便放宽。
 
 ---
 
@@ -184,7 +184,7 @@ human_action: none | <要人做的那一件具体的事>
 1. **cordis 日志级别**：exporter `levels.default` 是导出阈值上限（ERROR=0 / INFO=1 / WARN=2 / DEBUG=3），`default:1` 会吞掉所有 WARN —— 日志“消失”先查 exporter levels，不要怀疑事件总线。
 2. **cordis 插件 inject 门控**：用 `ctx` 服务必须声明 `plugin.inject`，否则激活即崩；async 监听器必须 try/catch（reject → `unhandledRejection` 崩进程）。
 3. **Windows 沙箱**：node/npm 在 `D:\node`（不在 PATH）；npm 缓存须指工作区（`--cache .npm-cache`）；esbuild/tsx 子进程被拦时改用 `tsc` 构建 + `node` 直跑；浏览器访问用 `127.0.0.1`（IPv6 坑）。
-4. **`.env` 行首 `#` 是注释**：从 `.env.example` 复制时去掉 `#`；`ORCA_RUNTIME_ENABLED` 必须写 `1`（`true`/`yes`/`on` 不生效）。
+4. **`.env` 行首 `#` 是注释**：从 `.env.example` 复制时去掉 `#`；`CARAPACE_RUNTIME_ENABLED` 必须写 `1`（`true`/`yes`/`on` 不生效）。
 5. **`noUncheckedIndexedAccess`（tsconfig）**：数组/索引访问必须处理 `undefined`（`results[i] ?? fallback`）。
 6. **飞书消息图片**：必须走 `im/v1/messages/{id}/resources/{key}?type=image`；`im/v1/images/{key}` 是上传接口，对消息图返回 234001。
 

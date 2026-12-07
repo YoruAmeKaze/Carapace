@@ -31,7 +31,7 @@ const server = createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const endpoint = `http://127.0.0.1:${server.address().port}`
 const service = createOrderMcpService({ luckin: { enabled: true, endpoint, token: 'test' }, mcd: { enabled: false, endpoint, token: '' } })
-const store = createIntentionStore({ dataDir: await mkdtemp(join(tmpdir(), 'orca-order-cancel-')) })
+const store = createIntentionStore({ dataDir: await mkdtemp(join(tmpdir(), 'carapace-order-cancel-')) })
 try {
   await service.initialize()
   const handler = service.luckinCancellationHandler()
@@ -42,7 +42,7 @@ try {
   const confirmation = createActionConfirmation({ getStore: () => store, identify: () => identity, request: async (_, text) => { prompt = text; return true }, publish: result => results.push(result), isRegistered: h => h === handler })
   const executor = createActionExecutor({ confirm: confirmation.request })
   executor.registry.register(handler)
-  const input = { action: handler.action, actionExecutionId: 'ax', arguments: { orderId: 'ORDER123' }, reason: '', conversationId: 'orca-main', channelSessionId: identity.sessionId, sourceEventId: 'event', decisionId: 'd', attentionId: 'a', ruleId: 'test', priority: 'normal', decidedAt: Date.now() }
+  const input = { action: handler.action, actionExecutionId: 'ax', arguments: { orderId: 'ORDER123' }, reason: '', conversationId: 'carapace-main', channelSessionId: identity.sessionId, sourceEventId: 'event', decisionId: 'd', attentionId: 'a', ruleId: 'test', priority: 'normal', decidedAt: Date.now() }
   assert.equal((await handler.execute(input)).error, 'CONFIRMATION_REQUIRED')
   assert.equal((await executor.executeAction({ ...input, arguments: { orderId: 'OTHER' } })).error, 'CONFIRMATION_PREVIEW_UNAVAILABLE')
   identity.text = '不要帮我取消瑞幸订单 ORDER123'

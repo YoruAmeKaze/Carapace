@@ -7,7 +7,7 @@ export type PersonaId = 'file'
 const MAX_PERSONA_BYTES = 32 * 1024
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
-function resolvePersonaFile(value = process.env.ORCA_PERSONA_FILE): string {
+function resolvePersonaFile(value = process.env.CARAPACE_PERSONA_FILE): string {
   const raw = String(value ?? '').trim()
   if (!raw) return ''
   return path.isAbsolute(raw) ? raw : path.resolve(projectRoot, raw)
@@ -20,7 +20,7 @@ export interface PersonaState {
   error?: string
 }
 
-export function readPersonaState(value = process.env.ORCA_PERSONA_FILE): PersonaState {
+export function readPersonaState(value = process.env.CARAPACE_PERSONA_FILE): PersonaState {
   const filePath = resolvePersonaFile(value)
   if (!filePath) return { enabled: false, filePath: null, content: '' }
   try {

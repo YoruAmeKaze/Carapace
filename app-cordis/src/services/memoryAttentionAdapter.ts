@@ -7,7 +7,7 @@
  * - 定时轮询 MemoryStore.queryFacts({state:'active'})（Phase 5.4.A fallback）
  * - 订阅 MemoryStore memory_changed 事件（Phase 5.4.B event-driven）
  * - 将 LongMemoryFact 映射为 AttentionItem（type='memory.insight'）
- * - 通过 ctx.emit('orca/attention', item) 注入事件流
+ * - 通过 ctx.emit('carapace/attention', item) 注入事件流
  *
  * 不做（Phase 5.4.A+B MVP）：
  * - 不映射 Memory type → AttentionItem action（统一生成 action='remember_only'）
@@ -179,7 +179,7 @@ export function createMemoryAttentionAdapter(
         }
 
         const item = factToAttentionItem(fact)
-        emit('orca/attention', item)
+        emit('carapace/attention', item)
         seenFacts.set(fact.id, { updatedAt: fact.updatedAt, itemId: item.id })
         emitted++
       }
@@ -229,7 +229,7 @@ export function createMemoryAttentionAdapter(
             return
           }
           const item = factToAttentionItem(fact)
-          emit('orca/attention', item)
+          emit('carapace/attention', item)
           seenFacts.set(fact.id, { updatedAt: fact.updatedAt, itemId: item.id })
           logger?.info?.('[memory-attention-adapter] memory event: %s → emitted (factId=%s)', event.type, event.factId)
         } catch (err) {

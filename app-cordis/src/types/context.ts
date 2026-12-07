@@ -1,7 +1,7 @@
 /**
  * ContextAssembler 类型定义 —— Phase 6.A + Phase 6.C.1
  *
- * 设计依据：D-AGENT-20（guide/branch/memory/orca-memory-consumption-design.md §12）
+ * 设计依据：D-AGENT-20（guide/branch/memory/carapace-memory-consumption-design.md §12）
  *           D-AGENT-21 §21-02（Scoring Interface）
  *
  * 职责：

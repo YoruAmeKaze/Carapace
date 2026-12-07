@@ -5,7 +5,7 @@ const actions = createCapabilityHandlers({ workspaceRoot: process.cwd() })
 const handler = (name) => actions.find((item) => item.action === name)
 const base = (action, reason = '{}') => ({
   action, reason, arguments: JSON.parse(reason), actionExecutionId: `test-${action}`,
-  conversationId: 'orca-main', channelSessionId: 'dashboard:test', decisionId: `test-${action}`,
+  conversationId: 'carapace-main', channelSessionId: 'dashboard:test', decisionId: `test-${action}`,
   attentionId: 'test', ruleId: 'test', priority: 'normal', decidedAt: Date.now(),
 })
 

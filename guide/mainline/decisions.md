@@ -1,4 +1,4 @@
-# Orca Architecture Decisions
+# Carapace Architecture Decisions
 
 > 逐条讨论产生的决议，每次有新决议追加。按话题分组。
 
@@ -61,15 +61,15 @@ EventBus → WorldState → Attention → CognitiveScheduler
 
 ### D-WIN-01: Windows-MCP 桌面接入边界（2026-10-08，只读适配器已落地）
 
-**目标**：让 Orca 在用户明确请求时，只读观察一台 Windows 主机的桌面；典型 Action 分类为“基础操控 / 屏幕 / 获取屏幕信息”。上游为 [CursorTouch/Windows-MCP](https://github.com/CursorTouch/Windows-MCP)，MIT，Windows 7–11，Python 3.13+。
+**目标**：让 Carapace 在用户明确请求时，只读观察一台 Windows 主机的桌面；典型 Action 分类为“基础操控 / 屏幕 / 获取屏幕信息”。上游为 [CursorTouch/Windows-MCP](https://github.com/CursorTouch/Windows-MCP)，MIT，Windows 7–11，Python 3.13+。
 
-**部署拓扑**：Windows-MCP 必须运行在 Windows 交互式用户桌面，Orca Linux VM 通过受保护私网/VPN 的 Streamable HTTP 连接。它不是 Linux VM 的系统工具。若只在同一台 Windows 机器上运行，可使用 stdio；远程方式不得裸露公网，无鉴权连接禁止启用。运行版本需固定；Orca 默认关闭上游匿名遥测。
+**部署拓扑**：Windows-MCP 必须运行在 Windows 交互式用户桌面，Carapace Linux VM 通过受保护私网/VPN 的 Streamable HTTP 连接。它不是 Linux VM 的系统工具。若只在同一台 Windows 机器上运行，可使用 stdio；远程方式不得裸露公网，无鉴权连接禁止启用。运行版本需固定；Carapace 默认关闭上游匿名遥测。
 
-**MVP 工具闭集**：服务端 `--tools` allowlist 与 Orca 客户端固定 allowlist 双重限制，仅开放 `Screenshot`、`Snapshot`、`DisplayInventory`、`ControlStatus`（逐版本验证实际 schema）。模型只能调用固定 `windows.desktop.*` 原子 Action。`PowerShell`、`FileSystem`、`Registry`、`Process`、`App`、`Notification`、`Scrape` 和所有键鼠交互工具首期禁用。server `tools/list` 不能直接扩展客户端权限。
+**MVP 工具闭集**：服务端 `--tools` allowlist 与 Carapace 客户端固定 allowlist 双重限制，仅开放 `Screenshot`、`Snapshot`、`DisplayInventory`、`ControlStatus`（逐版本验证实际 schema）。模型只能调用固定 `windows.desktop.*` 原子 Action。`PowerShell`、`FileSystem`、`Registry`、`Process`、`App`、`Notification`、`Scrape` 和所有键鼠交互工具首期禁用。server `tools/list` 不能直接扩展客户端权限。
 
 **执行与数据边界**：复用 `ActionExecutor → ActionHandler → ActionResult`，按固定 MCP endpoint/tool 映射执行；正确处理 Streamable HTTP 和 image/text content。桌面数据仅用于当次用户请求，不写 Memory/InfoStore，不自动修改 WorldState、不后台轮询。tool/schema 不符或返回未知即 fail closed。Windows-MCP 的用户接管提示不是安全隔离；未来开放键鼠操作须另行设计任务级授权及破坏性动作再次确认。
 
-**验收**：服务缺失不影响 Orca 启动；双 allowlist 能拒绝所有未批准工具；图片结果可正确处理且不落盘/进长期记忆；敏感信息不入日志；schema 变化、超时和认证错误 fail closed；首轮 live test 仅做截图、控制状态、显示器信息只读核验。
+**验收**：服务缺失不影响 Carapace 启动；双 allowlist 能拒绝所有未批准工具；图片结果可正确处理且不落盘/进长期记忆；敏感信息不入日志；schema 变化、超时和认证错误 fail closed；首轮 live test 仅做截图、控制状态、显示器信息只读核验。
 
 **状态**：已实现可选 Streamable HTTP adapter、Bearer 认证、MCP initialize/tools-list/tools-call、客户端固定 allowlist、schema/readOnlyHint 校验和图片不落盘摘要。默认关闭；当前仓库不代替用户安装 Windows-MCP，也未宣称 live endpoint 已连接。
 
@@ -420,7 +420,7 @@ class RuntimeContext:
 
 ### 信息获取框架（InfoAgent）
 
-> 详细设计见 `guide/branch/info-agent/orca-info-agent-framework.md`（v0.2 设计稿）。2026-08-24 提出：Orca 未来需接入小 agent 获取各种信息；2026-08-25 扩展 CEO-员工-档案室模型（待机接收 / Push 上报 / 记录库）。
+> 详细设计见 `guide/branch/info-agent/carapace-info-agent-framework.md`（v0.2 设计稿）。2026-08-24 提出：Carapace 未来需接入小 agent 获取各种信息；2026-08-25 扩展 CEO-员工-档案室模型（待机接收 / Push 上报 / 记录库）。
 
 ### D-AGENT-01: 信息获取统一抽象为 InfoAgent
 每个信息源 = 一份能力描述（meta：name/description/inputSchema/outputSchema/超时/并发声明）+ 一个唯一执行入口（execute）。主 agent 只做决策与汇总，不感知具体信息源。新增信息源 = 注册一个 InfoAgent，主循环零改动。
@@ -444,13 +444,13 @@ L0 公开信息直接执行；L1 用户私有数据执行但不落明文日志 +
 每次委托记录路由回执（选了谁/为什么/参数/耗时/结果摘要），写入会话历史的结构化标记 `[info:<agent> <摘要>]`。
 
 ### D-AGENT-08: 双向模式（Pull + Push）
-InfoAgent 支持两种协作模式：Pull（Orca 问询，v0.1）与 Push（InfoAgent 自主写档案，v0.2 新增）。`modes: ['pull'] | ['pull','push']` 声明，可同时具备。Push 是"员工档案"的写入通道，外部 App 通过 HTTP webhook（Bearer 鉴权）或 MCP 上报。
+InfoAgent 支持两种协作模式：Pull（Carapace 问询，v0.1）与 Push（InfoAgent 自主写档案，v0.2 新增）。`modes: ['pull'] | ['pull','push']` 声明，可同时具备。Push 是"员工档案"的写入通道，外部 App 通过 HTTP webhook（Bearer 鉴权）或 MCP 上报。
 
 ### D-AGENT-09: 记录库（员工档案室）
 每 namespace 一个档案夹，统一信封 `InfoRecord{id, namespace, type, ts, source, confidence?, urgency?, payload, ttlDays?}`；append-only + `supersedes` 更正（对齐事件溯源）。检索与门控只依赖信封字段，不解析 payload。Phase A 用 JSONL（每 namespace 一文件，内存索引），SQLite 视查询量再迁。
 
-### D-AGENT-10: Orca = CEO，查档案优先（R0）
-Orca 只做理解/查档/派活/汇总/回复，具体事项由 InfoAgent 执行。决策时先查记录库（R0），档案命中直接用（零成本复用），未命中才派活（R1-R3）。
+### D-AGENT-10: Carapace = CEO，查档案优先（R0）
+Carapace 只做理解/查档/派活/汇总/回复，具体事项由 InfoAgent 执行。决策时先查记录库（R0），档案命中直接用（零成本复用），未命中才派活（R1-R3）。
 
 ### D-AGENT-11: 待机行为门控
 Push 记录默认静默入库；urgency 0 静默 / 1 进待汇报队列（下条消息带一句）/ 2 紧急推送（默认关闭，需用户开启 + 审批放行）。自主度模型：Level 1 通知 / Level 2 建议，Level 2 以上默认关闭。
@@ -459,23 +459,23 @@ Push 记录默认静默入库；urgency 0 静默 / 1 进待汇报队列（下条
 记录支持 ttl + 软删/硬清理；L1 私有数据（食物照片等）不落明文日志、可一键清空 namespace；外部 Push 通道每 App 独立 Bearer token + namespace 白名单。
 
 ### D-AGENT-13: iPhone 数据通道（手机 = 共享数据源，不是 agent）
-手机是多个 InfoAgent 共用的数据源，用三通道统一获取（详见 `guide/branch/info-agent/orca-iphone-channel.md`）：①飞书（图片/文件/文本，主通道，抗断连）；②HTTP webhook `POST /info/records`（结构化数据，Bearer 鉴权）；③本地文件同步（iCloud for Windows / Phone Link）+ 文件夹监听。手机端统一用 iOS 快捷指令（零开发者账号）；健康数据优先 Health Auto Export，免费替代为快捷指令定时"查找健康样本"。
+手机是多个 InfoAgent 共用的数据源，用三通道统一获取（详见 `guide/branch/info-agent/carapace-iphone-channel.md`）：①飞书（图片/文件/文本，主通道，抗断连）；②HTTP webhook `POST /info/records`（结构化数据，Bearer 鉴权）；③本地文件同步（iCloud for Windows / Phone Link）+ 文件夹监听。手机端统一用 iOS 快捷指令（零开发者账号）；健康数据优先 Health Auto Export，免费替代为快捷指令定时"查找健康样本"。
 
 ### D-AGENT-15: 会话绑定路由（工位分配）
-**一个飞书 bot 账号，多个会话（群/单聊）= 多个"工位"，每个会话固定绑定一个 InfoAgent**：图片/文件/文本事件按 `chat_id → agent` 绑定表路由，**每个事件只到一个 agent，不广播**。食物群 → food-agent；主聊天 → Orca（通用主管线）；未来新图片类 agent（如"拍照聊天"）= 新开一个群。意图由"发到哪个工位"声明（确定性、零 LLM 开销、不加第二个飞书应用/凭据）。独立账号方案降级为远期（第三方对接/最小权限隔离时才考虑）。处理层始终与账号无关：无论照片从哪个会话进来，都交给绑定表中对应的 agent 处理（用户 2026-08-25 确认采纳）。
+**一个飞书 bot 账号，多个会话（群/单聊）= 多个"工位"，每个会话固定绑定一个 InfoAgent**：图片/文件/文本事件按 `chat_id → agent` 绑定表路由，**每个事件只到一个 agent，不广播**。食物群 → food-agent；主聊天 → Carapace（通用主管线）；未来新图片类 agent（如"拍照聊天"）= 新开一个群。意图由"发到哪个工位"声明（确定性、零 LLM 开销、不加第二个飞书应用/凭据）。独立账号方案降级为远期（第三方对接/最小权限隔离时才考虑）。处理层始终与账号无关：无论照片从哪个会话进来，都交给绑定表中对应的 agent 处理（用户 2026-08-25 确认采纳）。
 
 ### D-AGENT-16: IM Bridge（Personal Communication Attention Layer）
 > 2026-09-05 入册；**2026-09-06 IM-0 Phase 修订**（定位从"聊天机器人"→"Communication Attention Layer"）。
-> 详细设计：`guide/branch/im-bridge/orca-im-bridge.md`（IM-0 修订版，架构冻结；QQ 通道已落地）。
+> 详细设计：`guide/branch/im-bridge/carapace-im-bridge.md`（IM-0 修订版，架构冻结；QQ 通道已落地）。
 
 
-**IM-0 定位（2026-09-06）**：Personal Communication Attention Layer——帮助 Orca 管理个人通信注意力：判断哪些消息值得打扰用户，哪些需要通知，哪些可以建议回复，极少部分安全场景自动回复。**Orca 不是聊天机器人，不追求"代回所有消息"。**
+**IM-0 定位（2026-09-06）**：Personal Communication Attention Layer——帮助 Carapace 管理个人通信注意力：判断哪些消息值得打扰用户，哪些需要通知，哪些可以建议回复，极少部分安全场景自动回复。**Carapace 不是聊天机器人，不追求"代回所有消息"。**
 
 **架构边界（核心，IM-0 修订）**
 
 - **16-01 角色分离 — Adapter ≠ Agent**：IM Adapter 只做"原协议 ↔ MessageEnvelope"（`start/stop/normalize`）；InfoAgent 只做"查档"。Adapter **不调 LLM、不做决策、不直接回复、不直接写 Memory**。
-- **16-02 MessageEnvelope（含 IM-0 direction 字段）**：共用 `MessageEnvelope{id, messageId, direction: 'in'|'out', platform, chatId, senderId, senderName?, text, ts, isGroup, mentionedMe, attachments?}`。`direction='in'`=收到，`direction='out'`=Orca 发出。
-- **16-14 MessageEnvelope 双 ID**：`id`=Orca 内部 Event ID（randomUUID）；`messageId`=平台原始 ID；去重键 `(${platform},${messageId})`。
+- **16-02 MessageEnvelope（含 IM-0 direction 字段）**：共用 `MessageEnvelope{id, messageId, direction: 'in'|'out', platform, chatId, senderId, senderName?, text, ts, isGroup, mentionedMe, attachments?}`。`direction='in'`=收到，`direction='out'`=Carapace 发出。
+- **16-14 MessageEnvelope 双 ID**：`id`=Carapace 内部 Event ID（randomUUID）；`messageId`=平台原始 ID；去重键 `(${platform},${messageId})`。
 - **16-15 namespace 不按平台拆分（不变）**：统一 `im-bridge`。
 
 **决策四态（IM-0 修订；替代 v1.1 act/notify/defer/archive）**
@@ -518,7 +518,7 @@ Push 记录默认静默入库；urgency 0 静默 / 1 进待汇报队列（下条
 
 - **16-09 L1 隐私（不变）**：payload ttl 7 天；用户可一键清空 `im-bridge` namespace。
 - **16-10 WorldState 严格只存当前状态（不变）**：不存 lastSeen / lastMessage / recentChats。
-- **16-11 PoC 边界（不变）**：`ORCA_IM_*_ENABLED=0` 默认；备用小号。
+- **16-11 PoC 边界（不变）**：`CARAPACE_IM_*_ENABLED=0` 默认；备用小号。
 - **16-16 Memory 边界（IM-0 新增）**：IM 消息统一走 Episode / MemoryArchiver，不新增 imArchiver 直接写 infoStore。
 - **16-17 Event 命名规范（IM-0 新增）**：`source='im.qq'`，`type='im.message.received'/'im.message.sent'`（不含 source）；`im.message.sent` 入 Audit Log。
 
@@ -534,7 +534,7 @@ Push 记录默认静默入库；urgency 0 静默 / 1 进待汇报队列（下条
 
 ## 记忆系统（Memory）
 
-> 详细设计见 `guide/branch/memory/orca-memory-design.md`（v1.2 设计稿，日期不确定）。本次决议仅记录契约与边界，不包含任何 MemoryStore / ReflectionService / handler 的代码落地。
+> 详细设计见 `guide/branch/memory/carapace-memory-design.md`（v1.2 设计稿，日期不确定）。本次决议仅记录契约与边界，不包含任何 MemoryStore / ReflectionService / handler 的代码落地。
 >
 > 与既有决议的边界：D-AGENT-09 / D-AGENT-11 / D-AGENT-12 / D-AGENT-16-03 / D-AGENT-16-10 全部不修改；AGENT.md §4.3 / §8.3 分层铁律保留；本次新增 D-AGENT-17 / D-AGENT-18 / D-AGENT-19 单独成节。
 >
@@ -546,7 +546,7 @@ Push 记录默认静默入库；urgency 0 静默 / 1 进待汇报队列（下条
 
 ### D-AGENT-17: LongMemory 生命周期与写入控制（v1.1 架构安全修订版）
 
-**目标**：把 LongMemory 定义为 Orca 对用户及长期环境形成的、可验证、可修正、可压缩、可删除的长期知识状态。LongMemory **不是** append-only 永久事实表。
+**目标**：把 LongMemory 定义为 Carapace 对用户及长期环境形成的、可验证、可修正、可压缩、可删除的长期知识状态。LongMemory **不是** append-only 永久事实表。
 
 #### 生命周期四阶段
 
@@ -607,7 +607,7 @@ Episode → Reflection → MemoryCandidate → LongMemory
 #### 17-04 source 必填 + 门控
 
 - `LongMemoryFact.source` ∈ `{ 'user-explicit', 'reflection' }`，**必填**。
-- `'user-explicit'`（用户命令）：可直达 `active`；写者仅 `memory.remember` Action handler；**默认 `requiresApproval=false`**（v1.0 用户拍板：用户显式命令已隐含授权）；可通过 `ORCA_MEMORY_REQUIRE_APPROVAL_USER_EXPLICIT=true` 显式打开审批。
+- `'user-explicit'`（用户命令）：可直达 `active`；写者仅 `memory.remember` Action handler；**默认 `requiresApproval=false`**（v1.0 用户拍板：用户显式命令已隐含授权）；可通过 `CARAPACE_MEMORY_REQUIRE_APPROVAL_USER_EXPLICIT=true` 显式打开审批。
 - `'reflection'`：必须经过 `MemoryCandidate` 门控 → `promoteCandidate` 才晋升；门控条件：`confidence ≥ 阈值`（实现阶段默认 0.7）。
 - 严禁两者混淆或隐式升级。
 
@@ -638,14 +638,14 @@ LongMemory 的读/写权限按角色严格分离，不存在"唯一读+写子系
 - 普通 Cordis 插件 / InfoAgent / agent 插件 / 业务代码**直接**调用写 API。
 - **DecisionEngine** / **AttentionEngine** **永远不读不写** Memory（保留 AGENT.md §4.3 铁律）。
 - **WorldState / WorldStateUpdater** **不读** Memory（本次设计**不**包含 Memory → WorldState 投影；留作远期扩展）。
-- **绕过 `ActionHandlerRegistry` 直接注册 `memory.remember` / `memory.forget` handler**（v1.1 用户拍板：handler 必须经 ActionExecutor，不绕过 Orca 副作用层）。
+- **绕过 `ActionHandlerRegistry` 直接注册 `memory.remember` / `memory.forget` handler**（v1.1 用户拍板：handler 必须经 ActionExecutor，不绕过 Carapace 副作用层）。
 - **ReflectionService 直接修改** JSONL 文件或 in-memory LongMemoryFact 对象（所有写必须经 MemoryStore typed API，详见 §17-15）。
 
 #### 17-06 Memory 与 Decision/Action 词汇对齐
 
 - Decision 终态以 D-AGENT-16-03 四态为准（`act / notify / defer / archive`），**不新增**记忆相关终态。
 - `memory.remember` / `memory.forget` 作为 **ActionHandler** 注册到 `ActionHandlerRegistry`，走 Decision `act` 分支。
-- **v1.0 用户拍板**：默认 `requiresApproval=false`（用户显式"记住"/"忘掉"已隐含授权）；实现层可通过 `ORCA_MEMORY_REQUIRE_APPROVAL_USER_EXPLICIT=true` 显式打开。
+- **v1.0 用户拍板**：默认 `requiresApproval=false`（用户显式"记住"/"忘掉"已隐含授权）；实现层可通过 `CARAPACE_MEMORY_REQUIRE_APPROVAL_USER_EXPLICIT=true` 显式打开。
 - D-AGENT-16-03 已删除 `remember_only → remember` 二次映射——本决议与之**一致**，不引入新的 remember action 终态；显式记忆通过 Attention 规则（或未来 CEO 直接路径）落入 `act(memory.remember)`。
 
 #### 17-07 消费方（CEO / context only）
@@ -699,8 +699,8 @@ LongMemory 的读/写权限按角色严格分离，不存在"唯一读+写子系
 
 - 默认策略：**每日固定 + 空闲检测提前触发**。
 - 配置键契约（实现阶段落 `app-cordis/src/config.ts`，**本次不落代码**）：
-  - `ORCA_REFLECTION_INTERVAL_HOURS=24`：两次固定 Reflection 之间的最长间隔。
-  - `ORCA_REFLECTION_IDLE_TRIGGER=true`（默认 true）：当系统检测到用户 `away` 且无活跃事件 ≥ N 小时时，可提前触发一次 Reflection（不等满 24h）。
+  - `CARAPACE_REFLECTION_INTERVAL_HOURS=24`：两次固定 Reflection 之间的最长间隔。
+  - `CARAPACE_REFLECTION_IDLE_TRIGGER=true`（默认 true）：当系统检测到用户 `away` 且无活跃事件 ≥ N 小时时，可提前触发一次 Reflection（不等满 24h）。
 - tick 行为：每次 tick 调用 `executeReflectionTick()`，**纯函数 + 调度器**模式（对齐 Phase 4.D `executeTick(store, worldState, emit, isDisposed)` 设计）。
 - 不修改 WorldState / Attention / Decision；不直接修改 EventBus；仅在 MemoryStore 内部写。
 - disposed 闸门：plugin dispose 后 in-flight tick 短路（对齐 Phase 4.B Review dispose race 模式）。
@@ -722,14 +722,14 @@ LongMemory 的读/写权限按角色严格分离，不存在"唯一读+写子系
 
 | # | 问题 | 默认建议 |
 |---|---|---|
-| Q2 | confidence 自动晋升阈值 | 默认 0.7；`ORCA_REFLECTION_PROMOTE_THRESHOLD` 控制 |
-| Q4 | `representativeEvidenceIds` 单条 fact 上限 N | 默认 5；`ORCA_MEMORY_MAX_REPRESENTATIVE_EVIDENCE` 可覆盖 |
+| Q2 | confidence 自动晋升阈值 | 默认 0.7；`CARAPACE_REFLECTION_PROMOTE_THRESHOLD` 控制 |
+| Q4 | `representativeEvidenceIds` 单条 fact 上限 N | 默认 5；`CARAPACE_MEMORY_MAX_REPRESENTATIVE_EVIDENCE` 可覆盖 |
 | Q9 | Memory 检索注入 prompt 的 Top-K 与截断 | Top-K=5；value 截断 60 字；evidenceSummary 默认不入主 prompt |
 | Q10 | MemoryStore 与 InfoRecordStore 物理目录 | 独立目录（便于备份/迁移/一键清空） |
-| Q11 | AuditEvent 保留期 | 默认永久；`ORCA_MEMORY_AUDIT_RETENTION_DAYS` 可覆盖 |
+| Q11 | AuditEvent 保留期 | 默认永久；`CARAPACE_MEMORY_AUDIT_RETENTION_DAYS` 可覆盖 |
 | Q12 | SQLite 切换触发条件 | long facts > 5000 或 query p95 > 200ms；本阶段不实现 |
-| Q13 | `ORCA_MEMORY_REQUIRE_APPROVAL_USER_EXPLICIT`（审批开关） | 默认 `false`（v1.0 用户拍板） |
-| Q14 | `ORCA_REFLECTION_IDLE_TRIGGER`（空闲提前触发开关） | 默认 `true` |
+| Q13 | `CARAPACE_MEMORY_REQUIRE_APPROVAL_USER_EXPLICIT`（审批开关） | 默认 `false`（v1.0 用户拍板） |
+| Q14 | `CARAPACE_REFLECTION_IDLE_TRIGGER`（空闲提前触发开关） | 默认 `true` |
 
 #### 17-15 ForgetMarker（v1.1 新增）
 
@@ -776,7 +776,7 @@ ReflectionService 享有 Memory 读写权限，但这个权限的语义必须收
 | **Phase 5.0** | MemoryStore 基础（JSONL + 内存索引 + 受控 API + 写者白名单 + 隐私/审计骨架）；forget 默认 hard-purge；二态持久语义 | 新增；不依赖 4.F |
 | **Phase 5.1** | Episode 层（feishu 消息 burst + WorldState 转换派生，纯规则，零 LLM）；CEO 双查接入；evidence 三字段语义落实 | 新增；解锁 IM Bridge 阶段 B |
 | **Phase 5.2** | LongMemory create/update/supersede/merge；显式 `memory.remember` / `memory.forget` Action handler（默认 `requiresApproval=false`） | 新增 |
-| **Phase 5.3** | ReflectionService（每日 / 空闲 tick，配置键 `ORCA_REFLECTION_INTERVAL_HOURS=24`）；MemoryCandidate 门控（confidence ≥ 0.7）；自动晋升 + supersede/merge/compress | 新增 |
+| **Phase 5.3** | ReflectionService（每日 / 空闲 tick，配置键 `CARAPACE_REFLECTION_INTERVAL_HOURS=24`）；MemoryCandidate 门控（confidence ≥ 0.7）；自动晋升 + supersede/merge/compress | 新增 |
 | **Phase 6** | 真实 act handler 最小权限白名单（原 Phase 4.F 剩余部分） | 推迟；与 Memory 解耦 |
 | **Phase 7** | 旧 Phase 5（Attention LLM 增强） | 顺延 |
 
@@ -887,7 +887,7 @@ MemoryStore.promoteCandidate(id, decidedBy)
 
 ### D-AGENT-19: Memory Consumption Boundary（2026-08-27，Phase 5.4 前置设计稿）
 
-**目标**：定义 Memory 如何合法地影响 Orca 行为，同时保持分层铁律（DecisionEngine/AttentionEngine 纯函数、WorldState 纯态、MemoryStore 被动存储），**不实现代码**。
+**目标**：定义 Memory 如何合法地影响 Carapace 行为，同时保持分层铁律（DecisionEngine/AttentionEngine 纯函数、WorldState 纯态、MemoryStore 被动存储），**不实现代码**。
 
 #### 19-01 核心约束
 
@@ -906,7 +906,7 @@ MemoryStore.promoteCandidate(id, decidedBy)
 
 #### 19-02 MemoryAttentionAdapter（MAA）
 
-**定位**：Orca Runtime adapter 层（与 PC adapter、Calendar adapter 同级）。**唯一**合法 Memory → Attention/Decision 路径。
+**定位**：Carapace Runtime adapter 层（与 PC adapter、Calendar adapter 同级）。**唯一**合法 Memory → Attention/Decision 路径。
 
 **架构**：
 
@@ -918,7 +918,7 @@ MemoryStore ──(polling)──→ MemoryAttentionAdapter ──(AttentionItem
 
 ```ts
 await memory.queryFacts({ state: 'active' })
-// 结果按 updatedAt 降序，取 Top-K（默认 5，配置键 ORCA_MEMORY_ATTENTION_TOP_K）
+// 结果按 updatedAt 降序，取 Top-K（默认 5，配置键 CARAPACE_MEMORY_ATTENTION_TOP_K）
 ```
 
 **AttentionItem 映射规则**（MAA 内部）：
@@ -949,7 +949,7 @@ metadata: {
 
 **防震荡**：仅当 `updatedAt` 发生变化时才重新生成 AttentionItem。
 
-**调度**：轮询间隔默认 60s（`ORCA_MEMORY_ATTENTION_POLL_INTERVAL_MS`）；disposed 闸门。
+**调度**：轮询间隔默认 60s（`CARAPACE_MEMORY_ATTENTION_POLL_INTERVAL_MS`）；disposed 闸门。
 
 #### 19-03 禁止访问 Memory 的模块（铁律）
 
@@ -1087,7 +1087,7 @@ R4: 当前用户输入
 
 **排序与限制**：
 - primary: `confidence` 降序；secondary: `updatedAt` 降序
-- Top-K: 10（可配置 `ORCA_MEMORY_CONTEXT_TOP_K`）
+- Top-K: 10（可配置 `CARAPACE_MEMORY_CONTEXT_TOP_K`）
 - 每条 fact ≤ 80 字符；R3 总字符 ≤ 500（可配置）
 
 #### 20-04 Memory → CEO 接口契约
@@ -1122,7 +1122,7 @@ async queryFacts(query: MemoryRetrievalQuery): Promise<LongMemoryFact[]>
 | 频率 | 轮询 60s + 事件驱动 | 按需（每次 context 构建） |
 | 输出 | AttentionItem | LongMemoryFact[] |
 | 消费者 | AttentionEngine / DecisionEngine | LLM（通过 prompt） |
-| 配置 | `ORCA_MEMORY_ATTENTION_*` | `ORCA_MEMORY_CONTEXT_*` |
+| 配置 | `CARAPACE_MEMORY_ATTENTION_*` | `CARAPACE_MEMORY_CONTEXT_*` |
 
 两个通道互补独立。MAA 让 Memory 自动影响 Attention/Decision；CEO Memory 查询让人工智能在生成回复时知道用户背景。
 
@@ -1131,7 +1131,7 @@ async queryFacts(query: MemoryRetrievalQuery): Promise<LongMemoryFact[]>
 **不作为 MVP 实现**，但设计如下：
 
 - WorldState 增加可选字段 `memoryCache: { lastRetrievedAt, lastRetrievedFacts, lastQueryHash }`
-- TTL = 5 分钟（`ORCA_MEMORY_CACHE_TTL_MS`）
+- TTL = 5 分钟（`CARAPACE_MEMORY_CACHE_TTL_MS`）
 - `memory_changed` 事件**立即失效** MemoryCache（CEO 订阅 `memory_changed`，清除缓存）
 - 命中 cache 时直接使用，不调用 `queryFacts`
 
@@ -1197,7 +1197,7 @@ function resolveSourceConflict(facts: LongMemoryFact[]): LongMemoryFact[] {
 [Memory:preference] alice: 不喜欢咖啡 (confidence 0.72) ⚠️
 ```
 
-裁决权归 LLM/CEO。L3 检测默认关闭（`ORCA_MEMORY_CONFLICT_DETECT_SEMANTIC=false`）。
+裁决权归 LLM/CEO。L3 检测默认关闭（`CARAPACE_MEMORY_CONFLICT_DETECT_SEMANTIC=false`）。
 
 #### 21-02 Memory Retrieval Scoring Interface
 
@@ -1225,7 +1225,7 @@ function scoreBySourceAndConfidence(fact: LongMemoryFact): number {
 }
 ```
 
-scoring 是 deterministic（相同输入 → 相同输出），不使用 embedding。preset 通过配置键 `ORCA_MEMORY_SCORING_PRESET` 切换。
+scoring 是 deterministic（相同输入 → 相同输出），不使用 embedding。preset 通过配置键 `CARAPACE_MEMORY_SCORING_PRESET` 切换。
 
 #### 21-03 Memory Usage Tracking
 
@@ -1272,12 +1272,12 @@ interface MemoryUsageRecord {
 
 | 配置键 | 默认值 | 说明 |
 |---|---|---|
-| `ORCA_MEMORY_CONFLICT_RESOLVE_SOURCE` | `user-explicit-first` | L2 冲突解决策略 |
-| `ORCA_MEMORY_CONFLICT_DETECT_SEMANTIC` | `false` | 是否启用 L3 语义冲突检测 |
-| `ORCA_MEMORY_CONFLICT_MARK_IN_PROMPT` | `true` | 冲突 facts 是否标记 ⚠️ |
-| `ORCA_MEMORY_SCORING_PRESET` | `confidence` | scoring 预设 |
-| `ORCA_MEMORY_USAGE_TRACK` | `true` | 是否启用 usage tracking |
-| `ORCA_MEMORY_USAGE_MAX_RECORDS` | `100` | ring buffer 最大记录数 |
+| `CARAPACE_MEMORY_CONFLICT_RESOLVE_SOURCE` | `user-explicit-first` | L2 冲突解决策略 |
+| `CARAPACE_MEMORY_CONFLICT_DETECT_SEMANTIC` | `false` | 是否启用 L3 语义冲突检测 |
+| `CARAPACE_MEMORY_CONFLICT_MARK_IN_PROMPT` | `true` | 冲突 facts 是否标记 ⚠️ |
+| `CARAPACE_MEMORY_SCORING_PRESET` | `confidence` | scoring 预设 |
+| `CARAPACE_MEMORY_USAGE_TRACK` | `true` | 是否启用 usage tracking |
+| `CARAPACE_MEMORY_USAGE_MAX_RECORDS` | `100` | ring buffer 最大记录数 |
 
 #### 21-06 与现有决议边界
 
@@ -1390,11 +1390,11 @@ Memory → Attention：
   AttentionEngine → DecisionEngine → ActionExecutor
 ```
 
-### D-ORCA-23: 唯一主体对话与三层记忆（2026-10-27）
+### D-CARAPACE-23: 唯一主体对话与三层记忆（2026-10-27）
 
 **背景**：Runtime 同时存在直答 Agent、legacy Decision 和 Cognition 输出链路，通道会话也被错误地当作任务主键。
 
-**最终决定**：`conversationId=orca-main` 是唯一逻辑主体；`channelSessionId` 仅做路由。ConversationStore、TaskState、MemoryStore 分别负责近期原文、任务过程、长期事实。每轮 Cognition 只能产生一个 `CognitionDecision`，发送成功后才追加助手消息并继续认知。
+**最终决定**：`conversationId=carapace-main` 是唯一逻辑主体；`channelSessionId` 仅做路由。ConversationStore、TaskState、MemoryStore 分别负责近期原文、任务过程、长期事实。每轮 Cognition 只能产生一个 `CognitionDecision`，发送成功后才追加助手消息并继续认知。
 
 **放弃方案**：继续把 EventBus 滑动窗口当聊天历史、按通道复制完整任务状态、让 ActionResult 自动成为聊天消息、保留多套等价输出协议。
 
@@ -1402,7 +1402,7 @@ Memory → Attention：
 
 **后续限制**：首期单 active task、串行 cognition；持久化 ConversationStore 和跨进程 exactly-once 发送仍未实现。
 
-### D-ORCA-24: Runtime 唯一普通文本响应与 ConversationStore JSONL（2026-10-27）
+### D-CARAPACE-24: Runtime 唯一普通文本响应与 ConversationStore JSONL（2026-10-27）
 
 **背景**：Legacy Agent 与 Runtime 共享 `feishu/message` 订阅，且近期对话只在内存中保存。
 
@@ -1412,7 +1412,7 @@ Memory → Attention：
 
 **后续限制**：JSONL 写入为同步追加，跨进程 exactly-once 和任务状态重启恢复仍未实现。
 
-### D-ORCA-25: TaskState 重启策略与 Action 追踪边界（2026-10-27）
+### D-CARAPACE-25: TaskState 重启策略与 Action 追踪边界（2026-10-27）
 
 **最终决定**：TaskState 不恢复 active task。进程重启时未持久化的 active task 视为中断，新的用户输入创建新的 taskId；ConversationStore 仍从 JSONL 恢复已确认消息。ActionResult 在 ActionExecutor 出口补齐 conversationId、channelSessionId、taskId、actionExecutionId，旧 handler 继续通过局部 Decision 适配入口执行。
 
@@ -1420,27 +1420,27 @@ Memory → Attention：
 
 **限制**：Action handler 的完整输入协议迁移和 DecisionEngine 删除需要后续逐个迁移 handler 与测试。
 
-### D-ORCA-26: ActionExecution 统一入口与 ContinuationState 删除（2026-10-27）
+### D-CARAPACE-26: ActionExecution 统一入口与 ContinuationState 删除（2026-10-27）
 
 **最终决定**：ActionExecutor 在唯一执行入口创建 `ActionExecution`，生成 `actionExecutionId`、解析 arguments，并注入主体、通道、任务和来源字段；旧 Handler 暂通过结构兼容接收该上下文。`ContinuationState` 文件已删除，TaskState 是唯一短期任务状态来源。
 
 **迁移影响**：旧 `Decision` 仍作为 ActionExecutor 外部兼容入口，ActionResult 在出口保留统一追踪字段。DecisionEngine、CognitionActionIntent 转换和 Handler 的纯 ActionExecution 签名迁移仍需单独完成。
 
-**限制**：现有 deferred/legacy smoke 仍验证 `orca/decision` 事件，因此本轮不删除 DecisionEngine，避免改变已验证的旧主动任务路径。
+**限制**：现有 deferred/legacy smoke 仍验证 `carapace/decision` 事件，因此本轮不删除 DecisionEngine，避免改变已验证的旧主动任务路径。
 
-### D-ORCA-27: Cognition Action 直达 ActionExecutor（2026-10-27）
+### D-CARAPACE-27: Cognition Action 直达 ActionExecutor（2026-10-27）
 
-**最终决定**：`CognitionOutput` 产生的 Action 直接调用 ActionExecutor 并发布 `orca/action-result`；不再经过 `CognitionActionIntent → orca/decision → DecisionEngine`。`orca/decision` 仅保留给 deferred 和主动任务兼容链路。
+**最终决定**：`CognitionOutput` 产生的 Action 直接调用 ActionExecutor 并发布 `carapace/action-result`；不再经过 `CognitionActionIntent → carapace/decision → DecisionEngine`。`carapace/decision` 仅保留给 deferred 和主动任务兼容链路。
 
 **迁移影响**：普通 Cognition Action 已脱离 DecisionEngine；旧 Decision 仍保留给非 Cognition 的主动任务路径，待该路径迁移后再删除。
 
-### D-ORCA-28: ActionExecutor 统一 ActionExecution 入口（2026-10-27）
+### D-CARAPACE-28: ActionExecutor 统一 ActionExecution 入口（2026-10-27）
 
 **最终决定**：ActionExecutor 提供 `executeAction(ActionExecution)`。CognitionOutput 使用该入口直接执行 Action；旧 `execute(Decision)` 仅服务 deferred/主动任务兼容路径。ActionExecution 在入口生成 actionExecutionId 并携带 conversation、channel、task、cognition、request 和 generation。
 
-**限制**：DeferredScheduler 和既有 handler 测试仍使用 `orca/decision`/Decision，因此 DecisionEngine 暂时保留。后续迁移 deferred 输入后才能删除旧 Decision 协议。
+**限制**：DeferredScheduler 和既有 handler 测试仍使用 `carapace/decision`/Decision，因此 DecisionEngine 暂时保留。后续迁移 deferred 输入后才能删除旧 Decision 协议。
 
-### D-ORCA-29: Handler ActionExecution 类型迁移（2026-10-27）
+### D-CARAPACE-29: Handler ActionExecution 类型迁移（2026-10-27）
 
 **进展**：内置、能力、位置、点餐 MCP、Windows-MCP Handler 的接口已经统一为 `ActionExecution`；旧 Decision 字段只作为执行上下文中的追踪字段保留。
 
@@ -1448,9 +1448,9 @@ Memory → Attention：
 
 **剩余**：删除 ActionExecutor 的旧 `execute(Decision)` 入口、迁移测试构造器和删除 DecisionEngine，需要继续处理 deferred 旧数据结构和旧事件测试。
 
-### D-ORCA-30: 持续认知、意图记忆与 JE V 边界（2026-11-07）
+### D-CARAPACE-30: 持续认知、意图记忆与 JE V 边界（2026-11-07）
 
-**背景**：近期设计讨论要求 Orca 更接近持续存在的认知主体：持续感知、动态 Working Memory、用户和 Orca 自主形成的意图、时间/事件/上下文触发，以及认知进行中对新信息的低成本吸收。单纯“每条消息取消并重启 LLM”会造成重复 Token 消耗，也不符合文字对话中的连续表达。
+**背景**：近期设计讨论要求 Carapace 更接近持续存在的认知主体：持续感知、动态 Working Memory、用户和 Carapace 自主形成的意图、时间/事件/上下文触发，以及认知进行中对新信息的低成本吸收。单纯“每条消息取消并重启 LLM”会造成重复 Token 消耗，也不符合文字对话中的连续表达。
 
 **最终决定**：
 
@@ -1497,13 +1497,13 @@ const x = ctx.get('infoStore')   // ← undefined，永远
 - ✓ 允许 plugin 函数体内 `ctx.provide()` 注册新 service
 
 **验证**：
-- dist 启动日志确认：`[orca-cordis] Phase 6.A ContextAssembler 已启用（memoryTopK=10, memoryBudgetChars=500）`
+- dist 启动日志确认：`[carapace-cordis] Phase 6.A ContextAssembler 已启用（memoryTopK=10, memoryBudgetChars=500）`
 - `tsc --noEmit` 通过
 - 启动端口 8100/8101/8200 listen 成功
 - infoAgents（L.374）→ ContextAssembler（L.377）依赖注入顺序正确
 
-### D-ORCA-31: Prompt 表达边界（2026-11-13）
+### D-CARAPACE-31: Prompt 表达边界（2026-11-13）
 
 **最终决定**：Prompt 中不得加入示例，不得加入括号补充说明。规则必须使用直接、抽象、可执行的表述。输出协议只保留运行时必需的格式约束，不通过示例引导模型。
 
-**消息通知边界**：Orca 只向当前用户传达与其直接相关且确有用户可见必要性的内容。外部聊天中其他人的聊天内容不得转述、摘要或主动通知；无法确认直接关系时使用 `no_action`。
+**消息通知边界**：Carapace 只向当前用户传达与其直接相关且确有用户可见必要性的内容。外部聊天中其他人的聊天内容不得转述、摘要或主动通知；无法确认直接关系时使用 `no_action`。

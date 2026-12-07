@@ -41,7 +41,7 @@ function createMockServer(label, expectedToken, toolNames) {
           ...(state.quoteMissingStructured ? {} : { structuredContent: { ...(state.quoteMissingSuccess ? {} : { success: !state.quoteFailure }), data: { price: state.quotePrice ?? (state.quoteInvalid ? '25.50' : 2550), productList: [{ productName: 'Test Burger', quantity: 1 }], privateField: 'not-for-display' } } }),
           isError: false,
         }
-      } else result = { content: [{ type: 'text', text: JSON.stringify({ success: true, data: [{ storeName: 'ORCA Test Store' }] }) }], isError: false }
+      } else result = { content: [{ type: 'text', text: JSON.stringify({ success: true, data: [{ storeName: 'CARAPACE Test Store' }] }) }], isError: false }
     } else { res.writeHead(400).end(); return }
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }))
   })
@@ -72,7 +72,7 @@ try {
   const result = await luckinStoreHandler.execute(decision)
   assert.equal(result.success, true)
   assert.equal(result.sourceEventId, 'source-event')
-  assert.match(result.message ?? '', /ORCA Test Store/)
+  assert.match(result.message ?? '', /CARAPACE Test Store/)
   assert.deepEqual(state.luckinArguments[0], { deptName: '上海', longitude: 121, latitude: 31 })
   const explicitCoordinates = { latitude: 29.535826, longitude: 106.60136426101687 }
   await service.execute('luckin.coffee.queryShopList', explicitCoordinates)

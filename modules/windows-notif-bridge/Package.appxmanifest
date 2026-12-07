@@ -6,11 +6,11 @@
   xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedCapabilities"
   IgnorableNamespaces="uap uap3 uap10 rescap">
-  <Identity Name="ORCA.NotifBridge" Publisher="CN=ORCA Development" Version="0.1.0.1" />
+  <Identity Name="CARAPACE.NotifBridge" Publisher="CN=CARAPACE Development" Version="0.1.0.1" />
   <Properties>
-    <DisplayName>ORCA Windows Notification Bridge</DisplayName>
-    <PublisherDisplayName>ORCA Development</PublisherDisplayName>
-    <Description>Read-only Windows notification observer for ORCA.</Description>
+    <DisplayName>CARAPACE Windows Notification Bridge</DisplayName>
+    <PublisherDisplayName>CARAPACE Development</PublisherDisplayName>
+    <Description>Read-only Windows notification observer for CARAPACE.</Description>
     <Logo>Assets\Logo.png</Logo>
   </Properties>
   <Resources>
@@ -21,7 +21,7 @@
   </Dependencies>
   <Applications>
     <Application Id="NotifBridge" Executable="NotifBridge.exe">
-      <uap:VisualElements AppListEntry="none" DisplayName="ORCA Windows Notification Bridge" Description="Read-only Windows notification observer" BackgroundColor="#16324F" Square150x150Logo="Assets\Logo.png" Square44x44Logo="Assets\Logo.png" />
+      <uap:VisualElements AppListEntry="none" DisplayName="CARAPACE Windows Notification Bridge" Description="Read-only Windows notification observer" BackgroundColor="#16324F" Square150x150Logo="Assets\Logo.png" Square44x44Logo="Assets\Logo.png" />
     </Application>
   </Applications>
   <Capabilities>

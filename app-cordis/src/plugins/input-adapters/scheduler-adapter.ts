@@ -19,7 +19,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../../config.js'
+import type { CarapaceConfig } from '../../config.js'
 import type { EventBus } from '../../services/eventBus.js'
 import type { RuntimeAdapter } from '../../types/runtime-adapter.js'
 
@@ -36,7 +36,7 @@ export interface SchedulerAdapterConfig {
 /**
  * 从配置中提取 SchedulerAdapterConfig
  */
-function getSchedulerConfig(config: OrcaConfig): SchedulerAdapterConfig {
+function getSchedulerConfig(config: CarapaceConfig): SchedulerAdapterConfig {
   return {
     enabled: config.runtime.scheduler?.enabled ?? false,
     tickMs: config.runtime.scheduler?.tickMs ?? 60_000,
@@ -56,7 +56,7 @@ export function createSchedulerAdapter(
 ): RuntimeAdapter {
   const bus = ctx.eventBus
   if (!bus) {
-    ctx.logger.warn('[scheduler-adapter] eventBus 未注入，跳过（Orca Runtime 未启用？）')
+    ctx.logger.warn('[scheduler-adapter] eventBus 未注入，跳过（Carapace Runtime 未启用？）')
     return {
       start() {},
       stop() {},
@@ -117,13 +117,13 @@ export function createSchedulerAdapter(
 }
 
 /**
- * 默认 Scheduler Adapter 工厂（从 OrcaConfig 读取配置）
+ * 默认 Scheduler Adapter 工厂（从 CarapaceConfig 读取配置）
  */
-export function schedulerAdapter(ctx: Context, config: OrcaConfig): RuntimeAdapter {
+export function schedulerAdapter(ctx: Context, config: CarapaceConfig): RuntimeAdapter {
   const cfg = getSchedulerConfig(config)
 
   if (!cfg.enabled) {
-    ctx.logger.info('[scheduler-adapter] 未启用，ORCA_SCHEDULER_ENABLED!=1')
+    ctx.logger.info('[scheduler-adapter] 未启用，CARAPACE_SCHEDULER_ENABLED!=1')
     return {
       start() {},
       stop() {},

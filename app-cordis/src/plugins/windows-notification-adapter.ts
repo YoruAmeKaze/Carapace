@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { EventBus } from '../services/eventBus.js'
 
 interface NotificationRecord { id: number; appId: string; appName: string; texts: string[]; ts: string }
@@ -12,7 +12,7 @@ export interface WindowsNotificationTestHooks { platform?: NodeJS.Platform; spaw
 
 /**
  * appId / 应用显示名 → channelType 映射（小写匹配，可扩展）。
- * canonicalAppId 用于判断该应用是否在 ORCA_WINNOTIF_IM_APPS 中：真实 AUMID 常与默认值不同，按显示名兜底。
+ * canonicalAppId 用于判断该应用是否在 CARAPACE_WINNOTIF_IM_APPS 中：真实 AUMID 常与默认值不同，按显示名兜底。
  */
 const APP_CHANNELS: Array<{ channelType: string; canonicalAppId: string; appIds: string[]; appNames: string[] }> = [
   { channelType: 'qq', canonicalAppId: 'com.tencent.qq', appIds: ['com.tencent.qq'], appNames: ['qq'] },
@@ -146,7 +146,7 @@ export function createWindowsNotificationAdapter(ctx: Context, options: { enable
   if (options.enabled) {
     if (!bus) logger.warn('[windows-notification] EventBus unavailable; adapter disabled')
     else if ((hooks.platform ?? process.platform) !== 'win32') logger.warn('[windows-notification] Windows notification bridge only runs on Windows')
-    else if (!options.bridgePath) logger.warn('[windows-notification] ORCA_WINNOTIF_BRIDGE_PATH is empty; adapter disabled')
+    else if (!options.bridgePath) logger.warn('[windows-notification] CARAPACE_WINNOTIF_BRIDGE_PATH is empty; adapter disabled')
     else startProcess()
   }
   return () => {
@@ -165,7 +165,7 @@ export function createWindowsNotificationAdapter(ctx: Context, options: { enable
   }
 }
 
-export function windowsNotificationAdapter(ctx: Context, config: OrcaConfig) {
+export function windowsNotificationAdapter(ctx: Context, config: CarapaceConfig) {
   return createWindowsNotificationAdapter(ctx, config.runtime.windowsNotification ?? { enabled: false, bridgePath: '', pollIntervalMs: 3000, imApps: [] })
 }
 windowsNotificationAdapter.inject = ['eventBus']

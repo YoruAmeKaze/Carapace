@@ -14,9 +14,9 @@ try {
   const source = { id: 'dashboard-input-1', text: '写入 test.txt', sessionId: 'dashboard:auth-test' }
   bus.publish({ id: source.id, source: 'dashboard', type: 'message', sessionId: source.sessionId, data: source })
   await new Promise(resolve => setImmediate(resolve))
-  ctx.emit('orca/action-result', {
+  ctx.emit('carapace/action-result', {
     success: true, action: 'fs.write', decisionId: 'decision-1', executedAt: Date.now(),
-    conversationId: 'orca-main', channelSessionId: source.sessionId, actionExecutionId: 'execution-1',
+    conversationId: 'carapace-main', channelSessionId: source.sessionId, actionExecutionId: 'execution-1',
   })
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(published.sessionId, source.sessionId)

@@ -10,6 +10,7 @@ api.txt
 
 # Local config / startup script
 start.bat
+!/modules/qq-bridge-carapace/start.bat
 start-cordis.bat
 
 # Python cache
@@ -27,7 +28,7 @@ logs/
 TODO.md
 dev-log.md
 logo.png
-project-orca-overview.md
+project-carapace-overview.md
 
 # Reasonix internal
 .reasonix/

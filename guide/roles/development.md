@@ -73,5 +73,5 @@ git status --short && git diff --stat                        # 复核改动面�
 1. 不 `wait` / 不轮询 `result`（会拿到重复报告、烧上下文）。
 2. 不让 worker 再派 worker —— 宿主直接拒绝：`workers may message existing sessions but cannot create further workers`。
 3. 不把 worker 当“可以无限升级”的沙箱：它们继承你的项目与权限模式，**权限不因拆分会提高**。
-4. 不改权限模式、不跳过用户确认、不为了跑通而放宽 `ORCA_*` 根目录配置。
+4. 不改权限模式、不跳过用户确认、不为了跑通而放宽 `CARAPACE_*` 根目录配置。
 5. 遇到 `AGENT_BUSY` 这类瞬时错误，复用同一 `idempotencyKey` 重投，不要新建任务号。

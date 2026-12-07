@@ -32,7 +32,7 @@ const logger = {
   warn: (...a) => console.log('[warn]', ...a),
 }
 
-const tmpDir = mkdtempSync(join(tmpdir(), 'orca-info-smoke-'))
+const tmpDir = mkdtempSync(join(tmpdir(), 'carapace-info-smoke-'))
 const recordsDir = join(tmpDir, 'records')
 
 // ---------- 1. 闭集注册表 ----------

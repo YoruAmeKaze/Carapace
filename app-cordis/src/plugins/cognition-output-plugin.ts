@@ -1,8 +1,8 @@
 /**
- * Orca Cognition Output Plugin —— Runtime output boundary（Phase C）
+ * Carapace Cognition Output Plugin —— Runtime output boundary（Phase C）
  *
  * 职责：
- * - 订阅 'orca/cognition-output' 事件
+ * - 订阅 'carapace/cognition-output' 事件
  * - 根据 outputType 分发到正确的 consumer
  * - text/reply → Feishu sendToChat
  * - error → 记录 error 日志（后续阶段可扩展为告警）
@@ -21,10 +21,10 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { OrcaConfig } from '../config.js'
+import type { CarapaceConfig } from '../config.js'
 import type { CognitionOutput } from '../context.js'
 import type { SendResult } from '../types/conversation.js'
-import type { ConversationStore } from '../types/orca-domain.js'
+import type { ConversationStore } from '../types/carapace-domain.js'
 
 const IDEMPOTENCY_TTL_MS = 30 * 60 * 1000
 const MAX_IDEMPOTENCY_KEYS = 1024
@@ -33,9 +33,9 @@ const MAX_IDEMPOTENCY_KEYS = 1024
  * Cognition Output Plugin
  *
  * @param ctx Cordis Context
- * @param config Orca runtime config（用于读取 ORCA_RUNTIME_ENABLED 等）
+ * @param config Carapace runtime config（用于读取 CARAPACE_RUNTIME_ENABLED 等）
  */
-export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
+export function cognitionOutputPlugin(ctx: Context, config: CarapaceConfig) {
   // 只在 Runtime 启用时处理 cognition output
   // （Runtime 未启用时，Legacy Agent path 直接调 LLM，不需要这个 handler）
   if (!config.runtime.enabled) {
@@ -64,14 +64,14 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
     try {
       const result = await actionExecutor.executeAction(input)
       if (result.error === 'CONFIRMATION_PENDING') return
-      ctx.emit('orca/action-result', result)
+      ctx.emit('carapace/action-result', result)
     } catch (error) {
       deferIntentions(input.intentionIds)
       ctx.logger.warn('[cognition-output] direct Action execution failed: %s', error instanceof Error ? error.message : String(error))
     }
   }
 
-  const unsubscribe = ctx.on('orca/cognition-output', (output: CognitionOutput) => {
+  const unsubscribe = ctx.on('carapace/cognition-output', (output: CognitionOutput) => {
     try {
       switch (output.outputType) {
         case 'text/reply':
@@ -105,7 +105,7 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
                 ruleId: 'cognition',
                 priority: 'normal',
                 decidedAt: Date.now(),
-                conversationId: output.conversationId ?? 'orca-main',
+                conversationId: output.conversationId ?? 'carapace-main',
                 taskId: output.taskId,
                 cognitionId: output.cognitionId,
                 channelSessionId: output.channelSessionId,
@@ -157,11 +157,11 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
               ctx.logger.warn('[cognition-output] unknown action rejected: action=%s cognitionId=%s',
                 output.actionIntent.action, output.cognitionId)
               deferIntentions(output.intentionIds)
-              void executeCognitionAction({ ...output, actionExecutionId: output.messageId, action: 'no_action', arguments: {}, reason: `unknown-action:${output.actionIntent.action}`, sourceEventId: output.actionIntent.eventId, decisionId: output.messageId, attentionId: output.attentionIds[0] ?? output.messageId, ruleId: 'cognition', priority: 'normal', decidedAt: Date.now(), conversationId: output.conversationId ?? 'orca-main', taskId: output.taskId, cognitionId: output.cognitionId, channelSessionId: output.channelSessionId })
+              void executeCognitionAction({ ...output, actionExecutionId: output.messageId, action: 'no_action', arguments: {}, reason: `unknown-action:${output.actionIntent.action}`, sourceEventId: output.actionIntent.eventId, decisionId: output.messageId, attentionId: output.attentionIds[0] ?? output.messageId, ruleId: 'cognition', priority: 'normal', decidedAt: Date.now(), conversationId: output.conversationId ?? 'carapace-main', taskId: output.taskId, cognitionId: output.cognitionId, channelSessionId: output.channelSessionId })
               break
             }
             const reason = Object.prototype.hasOwnProperty.call(output.actionIntent, 'arguments') ? JSON.stringify(output.actionIntent.arguments) : output.actionIntent.reason
-            void executeCognitionAction({ ...output, actionExecutionId: output.messageId, action: output.actionIntent.action, arguments: output.actionIntent.arguments ?? {}, reason, sourceEventId: output.actionIntent.eventId, decisionId: output.messageId, attentionId: output.attentionIds[0] ?? output.messageId, ruleId: 'cognition', priority: 'normal', decidedAt: Date.now(), conversationId: output.conversationId ?? 'orca-main', taskId: output.taskId, cognitionId: output.cognitionId, channelSessionId: output.channelSessionId })
+            void executeCognitionAction({ ...output, actionExecutionId: output.messageId, action: output.actionIntent.action, arguments: output.actionIntent.arguments ?? {}, reason, sourceEventId: output.actionIntent.eventId, decisionId: output.messageId, attentionId: output.attentionIds[0] ?? output.messageId, ruleId: 'cognition', priority: 'normal', decidedAt: Date.now(), conversationId: output.conversationId ?? 'carapace-main', taskId: output.taskId, cognitionId: output.cognitionId, channelSessionId: output.channelSessionId })
             ctx.logger.info('[cognition-output] action intent → direct ActionExecutor: action=%s executionId=%s', output.actionIntent.action, output.messageId)
           } else {
             ctx.logger.warn('[cognition-output] action output without actionIntent: cognitionId=%s',
@@ -177,7 +177,7 @@ export function cognitionOutputPlugin(ctx: Context, config: OrcaConfig) {
     }
   })
 
-  ctx.logger.info('[cognition-output] 已启动，Runtime enabled，订阅 orca/cognition-output')
+  ctx.logger.info('[cognition-output] 已启动，Runtime enabled，订阅 carapace/cognition-output')
 
   return () => {
     ctx.logger.info('[cognition-output] 关闭')
@@ -205,11 +205,11 @@ async function handleTextReply(
   for (const [key, timestamp] of sentIdempotencyKeys) if (now - timestamp > IDEMPOTENCY_TTL_MS) sentIdempotencyKeys.delete(key)
   while (sentIdempotencyKeys.size > MAX_IDEMPOTENCY_KEYS) sentIdempotencyKeys.delete(sentIdempotencyKeys.keys().next().value as string)
   if (sentIdempotencyKeys.has(output.idempotencyKey)) {
-    ctx.emit('orca/cognition-sent', output, { status: 'sent', ok: true })
+    ctx.emit('carapace/cognition-sent', output, { status: 'sent', ok: true })
     return
   }
   if (inFlightIdempotencyKeys.has(output.idempotencyKey)) {
-    ctx.emit('orca/cognition-sent', output, { status: 'unknown', ok: false, error: 'send already in flight', retryable: false })
+    ctx.emit('carapace/cognition-sent', output, { status: 'unknown', ok: false, error: 'send already in flight', retryable: false })
     return
   }
   inFlightIdempotencyKeys.add(output.idempotencyKey)
@@ -224,15 +224,15 @@ async function handleTextReply(
     }
     if (result.status === 'sent') {
       sentIdempotencyKeys.set(output.idempotencyKey, Date.now())
-      conversationStore?.append({ messageId: output.messageId, conversationId: output.conversationId, channelSessionId: output.channelSessionId, taskId: output.taskId, cognitionId: output.cognitionId, direction: 'assistant', text: output.output, source: 'orca', visibility: 'channel', sequence: output.sequence, deliveryStatus: 'sent', idempotencyKey: output.idempotencyKey, timestamp: Date.now(), externalMessageId: result.externalMessageId })
+      conversationStore?.append({ messageId: output.messageId, conversationId: output.conversationId, channelSessionId: output.channelSessionId, taskId: output.taskId, cognitionId: output.cognitionId, direction: 'assistant', text: output.output, source: 'carapace', visibility: 'channel', sequence: output.sequence, deliveryStatus: 'sent', idempotencyKey: output.idempotencyKey, timestamp: Date.now(), externalMessageId: result.externalMessageId })
     }
     finish()
-    ctx.emit('orca/cognition-sent', output, result)
+    ctx.emit('carapace/cognition-sent', output, result)
     return
   }
   if (output.channelSessionId?.startsWith('qq:') && ctx.get('qqReplySender') && !output.qqReplyKey && !output.dashboardMessageId) {
     finish()
-    ctx.emit('orca/cognition-sent', output, { status: 'failed', ok: false, error: 'QQ reply route unavailable', retryable: false })
+    ctx.emit('carapace/cognition-sent', output, { status: 'failed', ok: false, error: 'QQ reply route unavailable', retryable: false })
     return
   }
   if (output.dashboardMessageId) {
@@ -243,7 +243,7 @@ async function handleTextReply(
       if (!eventBus) {
         result = { status: 'unknown', ok: false, error: 'Dashboard EventBus unavailable', retryable: true }
       } else eventBus.publish({
-        source: 'orca',
+        source: 'carapace',
         type: 'dashboard-reply',
         data: {
           id: output.messageId,
@@ -265,28 +265,28 @@ async function handleTextReply(
     ctx.logger.info('[cognition-output] reply dispatched channel=dashboard sessionId=%s requestId=%s',
       output.channelSessionId ?? '(unknown)', output.requestId)
     if (result.ok) sentIdempotencyKeys.set(output.idempotencyKey, Date.now())
-    if (result.status === 'sent' && output.channelSessionId) conversationStore?.append({ messageId: output.messageId, conversationId: output.conversationId, channelSessionId: output.channelSessionId, taskId: output.taskId, cognitionId: output.cognitionId, direction: 'assistant', text: output.output, source: 'orca', visibility: 'channel', sequence: output.sequence, deliveryStatus: 'sent', idempotencyKey: output.idempotencyKey, timestamp: Date.now() })
+    if (result.status === 'sent' && output.channelSessionId) conversationStore?.append({ messageId: output.messageId, conversationId: output.conversationId, channelSessionId: output.channelSessionId, taskId: output.taskId, cognitionId: output.cognitionId, direction: 'assistant', text: output.output, source: 'carapace', visibility: 'channel', sequence: output.sequence, deliveryStatus: 'sent', idempotencyKey: output.idempotencyKey, timestamp: Date.now() })
     finish()
-    ctx.emit('orca/cognition-sent', output, result)
+    ctx.emit('carapace/cognition-sent', output, result)
     return
   }
 
   if (!output.chatId) {
     // 这个 cognition 不是由飞书消息触发的，跳过 Feishu reply
     // （后续阶段，非飞书来源的 output 可以通过其他 adapter 处理）
-    ctx.emit('orca/cognition-sent', output, { status: 'failed', ok: false, error: 'chatId unavailable', retryable: false })
+    ctx.emit('carapace/cognition-sent', output, { status: 'failed', ok: false, error: 'chatId unavailable', retryable: false })
     return
   }
 
   if (!feishu?.sendToChat) {
     // feishu service 不可用，跳过发送
-    ctx.emit('orca/cognition-sent', output, { status: 'unknown', ok: false, error: 'Feishu sender unavailable', retryable: true })
+    ctx.emit('carapace/cognition-sent', output, { status: 'unknown', ok: false, error: 'Feishu sender unavailable', retryable: true })
     return
   }
 
   // 避免空输出
   if (!output.output.trim()) {
-    ctx.emit('orca/cognition-sent', output, { status: 'failed', ok: false, error: 'empty output', retryable: false })
+    ctx.emit('carapace/cognition-sent', output, { status: 'failed', ok: false, error: 'empty output', retryable: false })
     return
   }
 
@@ -304,17 +304,17 @@ async function handleTextReply(
       publish(input: { source: string; type: string; data: Record<string, unknown>; priority?: number; sessionId?: string }): void
     } | undefined
     eventBus?.publish({
-      source: 'orca',
+      source: 'carapace',
       type: 'conversation-reply',
       data: { text: output.output, role: 'assistant' },
       priority: 1,
       sessionId: output.channelSessionId,
     })
   }
-  if (result.status === 'sent' && output.channelSessionId) conversationStore?.append({ messageId: output.messageId, conversationId: output.conversationId, channelSessionId: output.channelSessionId, taskId: output.taskId, cognitionId: output.cognitionId, direction: 'assistant', text: output.output, source: 'orca', visibility: 'channel', sequence: output.sequence, deliveryStatus: 'sent', idempotencyKey: output.idempotencyKey, timestamp: Date.now(), externalMessageId: result.externalMessageId })
+  if (result.status === 'sent' && output.channelSessionId) conversationStore?.append({ messageId: output.messageId, conversationId: output.conversationId, channelSessionId: output.channelSessionId, taskId: output.taskId, cognitionId: output.cognitionId, direction: 'assistant', text: output.output, source: 'carapace', visibility: 'channel', sequence: output.sequence, deliveryStatus: 'sent', idempotencyKey: output.idempotencyKey, timestamp: Date.now(), externalMessageId: result.externalMessageId })
   if (result.ok) sentIdempotencyKeys.set(output.idempotencyKey, Date.now())
   finish()
-  ctx.emit('orca/cognition-sent', output, result)
+  ctx.emit('carapace/cognition-sent', output, result)
   ctx.logger.info('[cognition-output] reply dispatched channel=feishu sessionId=%s requestId=%s',
     output.channelSessionId ?? '(unknown)', output.requestId)
 }

@@ -21,7 +21,7 @@ export function channelIdentity(object: unknown): Readonly<ChannelIdentity> | un
   return object && typeof object === 'object' ? identities.get(object) : undefined
 }
 export function isQQOwner(identity: Readonly<ChannelIdentity> | undefined): identity is Readonly<ChannelIdentity> {
-  const configured = (process.env.ORCA_IM_QQ_USER_ID ?? '').trim()
+  const configured = (process.env.CARAPACE_IM_QQ_USER_ID ?? '').trim()
   return /^[1-9]\d{0,14}$/.test(configured) && identity?.senderId === configured && identity.sessionId.startsWith('qq:')
 }
 

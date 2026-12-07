@@ -1,5 +1,5 @@
 /**
- * Orca Cognitive Scheduler —— 认知调度层类型（Phase A）
+ * Carapace Cognitive Scheduler —— 认知调度层类型（Phase A）
  *
  * 职责：
  * - 接收 AttentionItem → 放入 pending 队列
@@ -22,9 +22,9 @@
  *
  * 与其他组件的关系：
  * - AttentionEngine → 产生 AttentionItem → 发给 Scheduler.enqueue()
- * - Scheduler → 决策是否启动 Cognition → 发出 'orca/cognition-request'
- * - CognitionCore（未来）→ 消费 'orca/cognition-request' → 执行认知循环
- * - DecisionEngine → 订阅 'orca/attention'（Phase A 保持向后兼容）
+ * - Scheduler → 决策是否启动 Cognition → 发出 'carapace/cognition-request'
+ * - CognitionCore（未来）→ 消费 'carapace/cognition-request' → 执行认知循环
+ * - DecisionEngine → 订阅 'carapace/attention'（Phase A 保持向后兼容）
  */
 
 import type { AttentionItem } from './attention.js'

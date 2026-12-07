@@ -37,7 +37,7 @@ function mountSpatial(stage, optics, { enabled = () => true, showRuntime = false
   layer.className = 'y2k-only ys-spatial'
   layer.setAttribute('aria-label', '系统浏览')
   layer.innerHTML = `<section class="ys-reading" tabindex="0" aria-label="当前模块读数">
-    <header><span>ORCA / RUNTIME</span><span class="ys-reading-code"></span></header>
+    <header><span>CARAPACE / RUNTIME</span><span class="ys-reading-code"></span></header>
     <h2 class="ys-reading-title"></h2><p class="ys-summary"></p>
     <dl class="ys-metrics"></dl><div class="ys-details"></div>
   </section>
@@ -79,7 +79,7 @@ function mountSpatial(stage, optics, { enabled = () => true, showRuntime = false
   function updateData() {
     const s = state ?? {}, mode = modes[s.mode] ?? s.mode, focus = s.focus ?? {}, tasks = s.tasks ?? {}, memory = s.memory ?? {}
     const agents = s.agents ?? [], layers = memory.layers ?? [], plugins = s.plugins ?? []
-    const serviceRows = Object.entries(services ?? {}).map(([id, service]) => [id === 'orca' ? 'Orca Runtime' : id === 'infoReceiver' ? '信息接收服务' : id, service.reachable ? '在线' : '不可达', Number.isFinite(service.port) ? `本机端口 ${service.port}` : null])
+    const serviceRows = Object.entries(services ?? {}).map(([id, service]) => [id === 'carapace' ? 'Carapace Runtime' : id === 'infoReceiver' ? '信息接收服务' : id, service.reachable ? '在线' : '不可达', Number.isFinite(service.port) ? `本机端口 ${service.port}` : null])
     const recent = s.recentEvents ?? [], record = events ?? recent
     const [id, name, label, summary] = titles[active]
     let stats = [], content = ''
@@ -266,5 +266,5 @@ function mountSpatial(stage, optics, { enabled = () => true, showRuntime = false
     },
   }
 }
-window.OrcaSpatial = { mount: mountSpatial }
+window.CarapaceSpatial = { mount: mountSpatial }
 })()

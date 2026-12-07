@@ -3,7 +3,7 @@
  *
  * IM-1.0 范围：
  * - simulateIncomingMessage()：模拟收到一条消息
- * - simulateSentMessage()：模拟 Orca 发出一条消息
+ * - simulateSentMessage()：模拟 Carapace 发出一条消息
  *
  * IM-1.0 禁止：
  * - 自动回复（不发任何消息到外部）
@@ -11,7 +11,7 @@
  * - 任何网络请求
  */
 
-import type { MessageEnvelope, OrcaIMConfig } from '../types/im.js'
+import type { MessageEnvelope, CarapaceIMConfig } from '../types/im.js'
 import type { RuntimeAdapter } from '../types/runtime-adapter.js'
 
 /** Mock 消息库（用于 simulateIncomingMessage） */
@@ -72,12 +72,12 @@ function mkEnvelope(
  */
 export function createMockIMAdapter(
   bus: { publish(event: { source: string; type: string; data: Record<string, unknown>; priority?: 0 | 1 | 2 | 3 }): void },
-  config: OrcaIMConfig,
+  config: CarapaceIMConfig,
   logger: { info(msg: string, ...args: unknown[]): void; warn(msg: string, ...args: unknown[]): void },
 ): RuntimeAdapter & {
   /** 模拟收到一条随机消息 */
   simulateIncomingMessage(): MessageEnvelope
-  /** 模拟 Orca 发出一条消息 */
+  /** 模拟 Carapace 发出一条消息 */
   simulateSentMessage(opts: { conversationId: string; content: string }): MessageEnvelope
 } {
   let disposed = false
@@ -144,10 +144,10 @@ export function createMockIMAdapter(
       const envelope = mkEnvelope(
         'out',
         {
-          senderId: 'orca-self',
+          senderId: 'carapace-self',
           conversationId: opts.conversationId,
           content: opts.content,
-          senderName: 'Orca',
+          senderName: 'Carapace',
           isGroup: false,
         },
         platform,

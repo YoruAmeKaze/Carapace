@@ -28,7 +28,7 @@ const store = {
 }
 ctx.provide('intentionStore', store)
 const attentions = []
-ctx.on('orca/attention', (item) => attentions.push(item))
+ctx.on('carapace/attention', (item) => attentions.push(item))
 ctx.plugin(scheduledRuleRegistry, {})
 await new Promise((resolve) => setTimeout(resolve, 50))
 const tick = async () => {

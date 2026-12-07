@@ -41,7 +41,7 @@ function check(name, cond, detail = '') {
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`)
 }
 
-const tmpDir = mkdtempSync(join(tmpdir(), 'orca-delete-intent-'))
+const tmpDir = mkdtempSync(join(tmpdir(), 'carapace-delete-intent-'))
 const store = new JsonlInfoRecordStore(tmpDir)
 
 async function classify(text) {

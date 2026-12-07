@@ -10,7 +10,7 @@ const execution = (action, overrides = {}) => ({
   action,
   arguments: {},
   reason: '{}',
-  conversationId: 'orca-main',
+  conversationId: 'carapace-main',
   taskId: 'task-smoke',
   cognitionId: 'cog-smoke',
   requestId: 'req-smoke',
@@ -29,7 +29,7 @@ const check = (name, ok) => { checks.push(ok); console.log(`${ok ? 'PASS' : 'FAI
 
 const noop = await executor.executeAction(execution('no_action'))
 check('ActionExecution 直接进入 ActionExecutor', noop.success && noop.actionExecutionId === 'ax-no_action')
-check('追踪字段由执行上下文传播', noop.conversationId === 'orca-main' && noop.taskId === 'task-smoke' && noop.cognitionId === 'cog-smoke')
+check('追踪字段由执行上下文传播', noop.conversationId === 'carapace-main' && noop.taskId === 'task-smoke' && noop.cognitionId === 'cog-smoke')
 
 const deferred = await executor.executeAction(execution('defer', { reason: '等待用户空闲' }))
 check('defer 产生 ActionResult', deferred.success && deferred.action === 'defer')
@@ -39,8 +39,8 @@ const duplicate = await executor.executeAction(execution('unknown.action'))
 check('未知 Action 失败且保留追踪', !duplicate.success && duplicate.actionExecutionId === 'ax-unknown.action')
 check('相同执行上下文字段完整', duplicate.requestId === 'req-smoke' && duplicate.generation === 1)
 
-const oldOwner = process.env.ORCA_IM_QQ_USER_ID
-process.env.ORCA_IM_QQ_USER_ID = '1'
+const oldOwner = process.env.CARAPACE_IM_QQ_USER_ID
+process.env.CARAPACE_IM_QQ_USER_ID = '1'
 const attachmentUrl = 'https://multimedia.nt.qq.com/download/example'
 const qqEvent = { source: 'im.qq', type: 'im.message.received', sessionId: 'qq:123', data: { envelope: { direction: 'in', senderId: '1', conversationId: '123', messageId: 'm', content: '请帮我下载这个文件', metadata: { attachments: [{ kind: 'file', ref: attachmentUrl }] } } } }
 check('QQ 文件拒绝未经认证的信封', !isQQFileDownloadAuthorized(qqEvent, 'qq:123', attachmentUrl))
@@ -62,14 +62,14 @@ check('QQ 文件不接受多附件歧义', !isQQFileDownloadAuthorized(multiple,
 const stale = makeTrustedQQEvent('下载这个文件')
 trustChannelMessage(stale.data.envelope, { senderId: '1', sessionId: 'qq:123', messageId: 'm', text: '下载这个文件', receivedAt: Date.now() - 60_001, attachments: [{ kind: 'file', ref: attachmentUrl }] })
 check('QQ 文件不接受过期消息', !isQQFileDownloadAuthorized(stale, 'qq:123', attachmentUrl))
-if (oldOwner === undefined) delete process.env.ORCA_IM_QQ_USER_ID
-else process.env.ORCA_IM_QQ_USER_ID = oldOwner
+if (oldOwner === undefined) delete process.env.CARAPACE_IM_QQ_USER_ID
+else process.env.CARAPACE_IM_QQ_USER_ID = oldOwner
 const fileHandler = createQQFileDownloadHandler({ downloadRoot: '.', authorize: () => false })
 const fileRequest = execution('qq.file.download', { reason: JSON.stringify({ url: attachmentUrl }), channelSessionId: 'qq:123' })
 check('QQ 文件未授权时不发起下载', !(await fileHandler.execute(fileRequest)).success)
 check('QQ 文件拒绝内网 URL', !(await fileHandler.execute({ ...fileRequest, reason: JSON.stringify({ url: 'http://127.0.0.1/private' }) })).success)
 
-const root = await mkdtemp(join(tmpdir(), 'orca-qq-download-'))
+const root = await mkdtemp(join(tmpdir(), 'carapace-qq-download-'))
 const originalFetch = globalThis.fetch
 try {
   globalThis.fetch = async () => new Response('safe content')

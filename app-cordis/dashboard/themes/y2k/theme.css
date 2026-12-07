@@ -90,7 +90,7 @@ body[data-theme="y2k"] .conversation-page .dashboard-auth-bar { padding:0 0 20px
 body[data-theme="y2k"] .dashboard-auth-bar { padding-top:10px; border-top:1px solid var(--rule); }
 body[data-theme="y2k"] .chat-msg { border-radius:0; border:0; line-height:1.65; }
 body[data-theme="y2k"] .chat-msg.user { border-left:2px solid var(--accent); background:#e7eff8; }
-body[data-theme="y2k"] .chat-msg.orca::before { content:'// ORCA'; display:block; color:var(--accent); font:600 10px/2 var(--mono); }
+body[data-theme="y2k"] .chat-msg.carapace::before { content:'// CARAPACE'; display:block; color:var(--accent); font:600 10px/2 var(--mono); }
 body[data-theme="y2k"] .page .runtime-dashboard { width:min(calc(100% - 2 * var(--gutter)),1500px); padding:calc(var(--header) + 24px) 0 calc(var(--footer) + 24px); }
 .y2k-sheet { margin-bottom:20px; border-bottom:1px solid var(--accent); padding-bottom:12px; }
 .y2k-sheet h2 { font:700 clamp(23px,2.6vw,38px)/1.4 'Microsoft YaHei UI',sans-serif; }
@@ -182,7 +182,7 @@ body[data-theme="y2k"] .chat-msg{position:relative;margin:0;padding:12px 14px 12
 body[data-theme="y2k"] .chat-msg::before{position:absolute;left:12px;top:14px;color:#6e8499;font:8px var(--mono);counter-increment:chatrow;content:counter(chatrow,decimal-leading-zero)}
 body[data-theme="y2k"] #chatThread{counter-reset:chatrow}
 body[data-theme="y2k"] .chat-msg.user{border-left:0;border-top:1px solid var(--rule);background:linear-gradient(90deg,#e7eff8 0 3px,transparent 3px)}
-body[data-theme="y2k"] .chat-msg.orca{border-top:1px solid var(--rule)}
+body[data-theme="y2k"] .chat-msg.carapace{border-top:1px solid var(--rule)}
 body[data-theme="y2k"] .chat-msg.pending{border-top:1px dashed var(--rule);background:transparent}
 body[data-theme="y2k"] .y2k-sheet{position:relative;margin:0 0 16px;padding:8px 0 10px;border-top:3px solid var(--text);border-bottom:1px solid var(--rule)}
 body[data-theme="y2k"] .y2k-sheet::after{content:'03 / 06';position:absolute;right:0;bottom:12px;color:var(--accent);font:9px var(--mono);letter-spacing:.12em}
