@@ -9,6 +9,7 @@ guide/
 ├── README.md                 # 本导航（分类索引）
 ├── vision/                   # 目标愿景
 ├── mainline/                 # 主线文档（主 Phase / 决议 / 项目记忆）
+├── roles/                    # 三角色工作区指令（产品 / 开发 / 善后）
 ├── branch/                   # 支线设计文档（各支线按领域分组）
 │   ├── memory/               # 记忆 / 意图 / 认知
 │   ├── im-bridge/            # IM Bridge（消息适配 / 通道架构 / Windows 通知）
@@ -33,6 +34,16 @@ guide/
 | `mainline/orca-phases.md` | **主线阶段清单（Phase 1–9）**：各 Phase 目标、交付物、状态 |
 | `mainline/decisions.md` | D-* 架构决议（D-VER 版本规则 + D-AGENT-* 决议，改架构前必读） |
 | `mainline/orca-final-runtime-architecture.md` | 最终运行时边界（conversationId / channelSessionId / 三层边界） |
+
+### 工作区协作（roles/）
+
+PI-Desktop 三个角色会话的工作区指令。根 `AGENTS.md` 自动注入每个会话并指向这里；角色分工或协作链路变更时**先改根 `AGENTS.md`，再同步本目录**。
+
+| 文档 | 职责 |
+|------|------|
+| `roles/product.md` | 产品会话：需求 → 可验收方案 → 派单 → 判定交付 |
+| `roles/development.md` | 开发会话：唯一可 `spawn` 子会话的角色，拆分、汇总、自检、回报 |
+| `roles/records.md` | 善后会话：文档同步、变更记录、待办收口、提交前体检 |
 
 ### 支线设计文档（branch/）
 
@@ -72,11 +83,18 @@ guide/
 | `branch/qq-channel/orca-qq-agent-implementation.md` | QQ 消息代理实施路径 |
 | `branch/qq-channel/napcat-orca-setup.md` | NapCatQQ + Orca 本地联调 |
 
+#### cognition/ — 认知核心
+
+ | 文档 | 职责 |
+ |------|------|
+ | `branch/orca-tool-calling-migration.md` | CognitionCore Tool Calling 迁移方案（自定义 JSON → 原生 function calling，v3） |
+ | `branch/orca-screen-analyze.md` | screen.analyze 屏幕理解设计（UI Automation + VL 双路径，source 驱动安全级别） |
+
 #### frontend/ — 前端 / Dashboard
 
 | 文档 | 职责 |
-|------|------|
-| `branch/frontend/frontend-background-themes.md` | 前端背景主题组件描述 |
+ |------|------|
+ | `branch/frontend/frontend-background-themes.md` | 前端背景主题组件描述 |
 
 #### filesystem/ — 文件系统能力
 
@@ -95,3 +113,4 @@ guide/
 1. 新增支线设计文档时，先判断归属领域，放入对应 `branch/<domain>/`，并更新本导航表。
 2. 主线阶段状态变更时，更新 `mainline/orca-phases.md`，并在 `dev-log.md` 记录。
 3. 本文档只做分类导航，不重复承载具体设计内容。
+4. 角色分工或协作链路变更时，先改根 `AGENTS.md`，再同步 `roles/*.md`；本导航的分类不因此改变。

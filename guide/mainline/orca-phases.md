@@ -159,4 +159,6 @@ CEO-员工-档案室模型落地：InfoAgent 抽象 + 闭集注册表 + 档案�
 | v0.9.0–v0.9.2 | Phase 9 主体：9.A QQ 通道闭环 / 9.B 写操作确认授权 / 9.C 公开信息源（含 `fs.*` 受限文件系统） |
 | v0.9.3 | Phase 9 增量：Windows 通知感知（WNL）+ 通道协议基座 |
 | v0.9.4 | Phase 9 后续小更新：EventBus 事件 Tier TTL 分级保留 |
-| v0.9.5（当前） | Prompt Action 能力目录说明、工作区路径改进、只读时间 Action |
+| v0.9.5 | Prompt Action 能力目录说明、工作区路径改进、只读时间 Action |
+| v0.9.6 | 认知循环上限 15/15 + stop reason 日志、纯文本回复约束、Dashboard 认证栏常驻 |
+| v0.10.0（当前） | 原生 Tool Calling + 只读 screen.analyze + 一次性定时提醒 + 受控 `fs.*` 补齐 JSON Schema |

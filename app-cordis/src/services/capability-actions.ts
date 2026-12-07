@@ -29,6 +29,7 @@ function createWorkspacePathHandler(ctx: CapabilityActionContext): ActionHandler
   return {
     name: 'workspace.path', action: 'workspace.path',
     llmDescription: '获取当前 Orca 工作区的绝对路径。参数为 {}；只返回配置的工作区根路径，不执行文件读取。',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
     async execute(decision) {
       return ok(decision, { workspaceRoot: resolve(ctx.workspaceRoot) })
     },
@@ -39,6 +40,7 @@ function createTimeNowHandler(): ActionHandler {
   return {
     name: 'time.now', action: 'time.now',
     llmDescription: '获取当前时间。参数为 {} 或 {"timeZone":"Area/Location"}；省略时使用本机时区。返回 ISO 时间、Unix 毫秒时间戳和格式化本地时间。只读，不创建提醒或定时任务。',
+    parameters: { type: 'object', properties: { timeZone: { type: 'string' } }, additionalProperties: false },
     async execute(decision) {
       try {
         const args = decision.arguments ?? (decision.reason ? JSON.parse(decision.reason) : {})
@@ -66,6 +68,7 @@ function createTimeZoneHandler(): ActionHandler {
   return {
     name: 'time.zone', action: 'time.zone',
     llmDescription: '获取 Orca 主机当前系统时区及与 UTC 的偏移。参数为 {}；只读，不更改系统或应用时区。',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
     async execute(decision) {
       const now = new Date()
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
@@ -80,6 +83,7 @@ export function createFilesystemReadHandler(ctx: CapabilityActionContext): Actio
   return {
     name: 'filesystem.read', action: 'filesystem.read',
     llmDescription: '读取工作区内文件。path 可为相对路径（相对 workspaceRoot）或工作区内绝对路径。参数 schema：{"path": string, "startLine"?: integer, "endLine"?: integer, "maxBytes"?: integer, "encoding"?: "utf8"|"base64"}。只读，结果包含内容、sha256 和是否截断。',
+    parameters: { type: 'object', properties: { path: { type: 'string' }, startLine: { type: 'integer' }, endLine: { type: 'integer' }, maxBytes: { type: 'integer' }, encoding: { type: 'string', enum: ['utf8', 'base64'] } }, required: ['path'], additionalProperties: false },
     async execute(decision) {
       try {
         const input = parseReason<ReadInput>(decision)
@@ -104,6 +108,7 @@ export function createFilesystemEditHandler(ctx: CapabilityActionContext): Actio
   return {
     name: 'filesystem.edit', action: 'filesystem.edit',
     llmDescription: '编辑工作区内文件，必须先取得用户批准。path 可为相对路径（相对 workspaceRoot）或工作区内绝对路径。参数 schema：{"path": string, "expectedSha256": string, "edits": [{"startLine": integer, "endLine": integer, "replacement": string}], "reason"?: string}。expectedSha256 必须来自最近一次读取，编辑会在批准后执行。',
+    parameters: { type: 'object', properties: { path: { type: 'string' }, expectedSha256: { type: 'string' }, edits: { type: 'array' }, reason: { type: 'string' } }, required: ['path', 'expectedSha256', 'edits'], additionalProperties: false },
     async execute(decision) {
       try {
         const input = parseReason<EditInput>(decision)
@@ -131,6 +136,7 @@ export function createWebSearchHandler(ctx: CapabilityActionContext): ActionHand
   return {
     name: 'web.search', action: 'web.search',
     llmDescription: '通过 Bing 公开网页搜索并返回整理后的结果。参数 schema：{"query": string, "maxResults"?: integer, "domains"?: string[], "language"?: string, "recency"?: string}。需要联网；只能依据返回的搜索结果作答，不能把搜索请求本身当成事实。',
+    parameters: { type: 'object', properties: { query: { type: 'string' }, maxResults: { type: 'integer' }, domains: { type: 'array' }, language: { type: 'string' }, recency: { type: 'string' } }, required: ['query'], additionalProperties: false },
     async execute(decision) {
       try {
         const input = parseReason<SearchInput>(decision)

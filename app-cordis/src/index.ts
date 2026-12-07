@@ -45,6 +45,7 @@ import { createConversationStore } from './services/conversationStore.js'
 import { createTaskStateService } from './services/taskState.js'
 import { createIntentionStore } from './services/intentionStore.js'
 import { createWorkingMemoryVersions } from './services/workingMemoryVersions.js'
+import { createReminderStore } from './services/reminderStore.js'
 import { shortTermMemoryPlugin } from './plugins/short-term-memory.js'
 
 loadOrcaEnv()
@@ -247,6 +248,14 @@ if (config.intention.enabled) {
   await intentionStore.load()
   ctx.provide('intentionStore', intentionStore)
   registerService('intentionStore', '已加载意图存储')
+}
+if (config.reminders.enabled) {
+  const reminderStore = createReminderStore(config.reminders.dataDir)
+  ctx.provide('reminderStore', reminderStore)
+  ctx.logger.info('[orca-cordis] ReminderStore 已加载，dataDir=%s', config.reminders.dataDir)
+  registerService('reminderStore', config.reminders.dataDir)
+} else {
+  ctx.logger.info('[orca-cordis] ReminderStore 未启用，ORCA_REMINDERS_ENABLED=0')
 }
 // Phase 5.0：MemoryStore（LongMemory mutation authority；所有写必须经过此接口）
 if (config.memory.enabled) {

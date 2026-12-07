@@ -152,6 +152,8 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
       void handleDashboardAuth(req, res)
     } else if (url.pathname === '/api/dashboard/confirmation' && req.method === 'POST') {
       void handleDashboardConfirmation(req, res)
+    } else if (url.pathname === '/api/dashboard/reminders' && req.method === 'GET') {
+      handleDashboardReminders(req, res)
     } else if (url.pathname.startsWith('/api/runtime/') && req.method === 'OPTIONS') {
       setRuntimeCors(res)
       res.writeHead(204)
@@ -712,7 +714,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     if (body?.approval !== undefined) {
       if (typeof body.approval !== 'string' || !/^确认\s+[a-f0-9]{24}$/u.test(body.approval)) { sendJson(res, 400, { ok: false }); return }
       const message = { id: randomUUID(), text: body.approval, sessionId: session.id }
-      trustChannelMessage(message, { senderId: session.id, sessionId: `dashboard:${session.id}`, messageId: message.id, text: message.text, receivedAt: Date.now() })
+      trustChannelMessage(message, { senderId: session.id, sessionId: `dashboard:${session.id}`, messageId: message.id, text: message.text, receivedAt: Date.now(), expiresAt: session.expiresAt })
       ctx.emit('dashboard/action-confirmation', message)
       sendJson(res, 202, { ok: true })
       return
@@ -722,6 +724,19 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     live.pendingUntil = undefined
     sendJson(res, 200, { ok: true, prompt })
   }
+  function handleDashboardReminders(req: IncomingMessage, res: ServerResponse): void {
+    res.setHeader('Cache-Control', 'no-store')
+    const session = dashboardSession(req)
+    if (!sameOrigin(req) || !session || req.headers['x-orca-csrf'] !== session.csrf) { sendJson(res, 403, { ok: false }); return }
+    const store = ctx.get('reminderStore') as import('../services/reminderStore.js').ReminderStore | undefined
+    const reminders = store?.takeDashboardDeliveries(session.id, `dashboard:${session.id}`) ?? []
+    const payload = reminders.map(item => {
+      store?.markDelivered(item.id)
+      return { id: item.id, text: item.text, dueAt: item.dueAt, timeZone: item.timeZone }
+    })
+    sendJson(res, 200, { ok: true, reminders: payload })
+  }
+
 
   /**
    * 命令发送端点：POST /api/chat
@@ -757,7 +772,7 @@ export function dashboard(ctx: Context, config: OrcaConfig) {
     const session = dashboardSession(req)
     const authenticated = session && sameOrigin(req) && req.headers['x-orca-csrf'] === session.csrf
     const message = { text, id, sessionId: authenticated ? session.id : clientSession, device }
-    if (authenticated) trustChannelMessage(message, { senderId: session.id, sessionId: `dashboard:${session.id}`, messageId: id, text, receivedAt: Date.now() })
+    if (authenticated) trustChannelMessage(message, { senderId: session.id, sessionId: `dashboard:${session.id}`, messageId: id, text, receivedAt: Date.now(), expiresAt: session.expiresAt })
     ctx.emit('dashboard/message', message)
     ctx.logger.info('[dashboard-chat] 收到消息: %s', text.slice(0, 60))
 
@@ -2838,6 +2853,23 @@ document.addEventListener('DOMContentLoaded', function() {
       }
     } catch (_) {} finally { confirmationPolling = false }
   }, 1500)
+  var deliveredReminderIds = {}
+  var reminderPolling = false
+  window.setInterval(async function() {
+    if (!dashboardCsrf || reminderPolling) return
+    reminderPolling = true
+    try {
+      var response = await fetch('/api/dashboard/reminders', { method: 'GET', headers: { 'x-orca-csrf': dashboardCsrf } })
+      if (!response.ok) { if (response.status === 403) { dashboardCsrf = ''; if (authStatus) authStatus.textContent = 'Session expired' } return }
+      var result = await response.json()
+      ;(result.reminders || []).forEach(function(reminder) {
+        if (!reminder || !reminder.id || deliveredReminderIds[reminder.id]) return
+        deliveredReminderIds[reminder.id] = true
+        appendChatMessage('reminder-' + reminder.id, 'orca reminder', 'Reminder: ' + reminder.text)
+        appendActivity('◷', 'act-av-g', esc(reminder.text), 'scheduled reminder', reminder.id)
+      })
+    } catch (_) {} finally { reminderPolling = false }
+  }, 2000)
   inp && inp.addEventListener('keydown', async function(e) {
     if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !inp.value.trim()) return
     var text = inp.value.trim()

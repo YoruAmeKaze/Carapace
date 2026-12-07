@@ -7,8 +7,31 @@ export interface ChatMessage {
   content: string
 }
 
+export interface ChatTool {
+  type: 'function'
+  function: { name: string; description: string; parameters: Record<string, unknown> }
+}
+
+export interface ChatToolCall {
+  id: string
+  type: 'function'
+  function: { name: string; arguments: string }
+}
+
+export interface ChatOptions {
+  tools?: ChatTool[]
+  toolChoice?: 'auto' | 'none' | { type: 'function'; function: { name: string } }
+}
+
+export interface ChatResult {
+  content?: string
+  toolCalls?: ChatToolCall[]
+  toolCallMode: 'enabled' | 'disabled' | 'unknown'
+}
+
 interface ChatResponse {
-  choices?: { message?: { content?: string } }[]
+  choices?: { message?: { content?: string | null; tool_calls?: ChatToolCall[] } }[]
+  error?: { message?: string; code?: string }
 }
 
 interface OllamaTagsResponse {
@@ -41,7 +64,12 @@ export class LlmClient {
     this.currentConfig = originalConfig
   }
 
-  async chat(messages: ChatMessage[], signal?: AbortSignal): Promise<string> {
+  async chat(messages: ChatMessage[], signal?: AbortSignal): Promise<string>
+  async chat(messages: ChatMessage[], options: ChatOptions, signal?: AbortSignal): Promise<ChatResult>
+  async chat(messages: ChatMessage[], optionsOrSignal?: ChatOptions | AbortSignal, trailingSignal?: AbortSignal): Promise<string | ChatResult> {
+    const structured = typeof optionsOrSignal === 'object' && optionsOrSignal !== null && !(optionsOrSignal instanceof AbortSignal)
+    const options = structured ? optionsOrSignal as ChatOptions | undefined : undefined
+    const signal = structured ? trailingSignal : optionsOrSignal as AbortSignal | undefined
     // Ollama 首次探测 + 可选 fallback
     if (this.currentConfig.backend === 'ollama' && !this.ollamaProbed) {
       this.ollamaProbed = true
@@ -79,17 +107,22 @@ export class LlmClient {
         messages,
         temperature: this.currentConfig.temperature,
         max_tokens: this.currentConfig.maxTokens,
+        ...(options?.tools?.length ? { tools: options.tools, tool_choice: options.toolChoice ?? 'auto' } : {}),
       }),
       signal,
     })
     if (!res.ok) {
       const body = await res.text().catch(() => '')
+      if (options?.tools?.length && /(?:unsupported|not supported|not support)[^\n]{0,80}(?:tool|function)|(?:tool|function)[^\n]{0,80}(?:unsupported|not supported|not support)/iu.test(body)) {
+        return { content: body.slice(0, 300), toolCallMode: 'disabled' }
+      }
       throw new Error(`llm http ${res.status}: ${body.slice(0, 300)}`)
     }
     const data = (await res.json()) as ChatResponse
-    const content = data.choices?.[0]?.message?.content
-    if (!content) throw new Error('llm empty response')
-    return content
+    const message = data.choices?.[0]?.message
+    if (structured) return { content: message?.content ?? undefined, toolCalls: message?.tool_calls, toolCallMode: options?.tools?.length ? 'enabled' : 'disabled' }
+    if (!message?.content) throw new Error('llm empty response')
+    return message.content
   }
 
   /**

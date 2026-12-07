@@ -44,3 +44,4 @@ export function orderMcpActions(ctx: Context, config: OrcaConfig) {
     service.dispose()
   }
 }
+orderMcpActions.inject = ['actionExecutor', 'location']

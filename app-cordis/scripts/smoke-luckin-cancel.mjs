@@ -8,7 +8,7 @@ import { createActionConfirmation } from '../dist/services/actionConfirmation.js
 import { createActionExecutor } from '../dist/services/action.js'
 import { createIntentionStore } from '../dist/services/intentionStore.js'
 
-const names = ['searchProductForMcp', 'queryProductDetailInfo', 'previewOrder', 'queryOrderDetailInfo', 'cancelOrder']
+const names = ['queryShopList', 'searchProductForMcp', 'queryProductDetailInfo', 'previewOrder', 'queryOrderDetailInfo', 'cancelOrder']
 let calls = 0
 let changed = false
 let disconnect = false
@@ -19,7 +19,7 @@ const server = createServer(async (req, res) => {
   if (input.method === 'notifications/initialized') { res.writeHead(202).end(); return }
   let result
   if (input.method === 'initialize') result = { protocolVersion: '2025-03-26' }
-  else if (input.method === 'tools/list') result = { tools: names.map(name => ({ name, inputSchema: name === 'cancelOrder' ? { type: 'object', properties: { orderId: { type: changed ? 'number' : 'string' } }, required: ['orderId'], additionalProperties: false } : { type: 'object', properties: {}, additionalProperties: true } })) }
+  else if (input.method === 'tools/list') result = { tools: names.map(name => ({ name, inputSchema: name === 'cancelOrder' ? { type: 'object', properties: { orderId: { type: changed ? 'number' : 'string' } }, required: ['orderId'], additionalProperties: false } : name === 'queryShopList' ? { type: 'object', properties: { deptName: { type: 'string' }, longitude: { type: 'number' }, latitude: { type: 'number' } }, required: ['longitude', 'latitude'], additionalProperties: false } : { type: 'object', properties: {}, additionalProperties: true } })) }
   else if (input.method === 'tools/call' && input.params.name === 'cancelOrder') {
     calls++
     assert.deepEqual(input.params.arguments, { orderId: 'ORDER123' })

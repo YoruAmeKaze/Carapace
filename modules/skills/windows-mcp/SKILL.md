@@ -34,6 +34,7 @@ description: 在用户明确请求时读取 Windows 桌面状态；首期只读�
 | `windows.desktop.snapshot` | 基础操控 / 屏幕 / 获取界面结构 | `Snapshot` | 获取 UIA / DOM 快照；限制节点数与输出长度；不得自动抓取无关页面 |
 | `windows.desktop.display_inventory` | 基础操控 / 屏幕 / 查询显示器布局 | `DisplayInventory` | 屏幕数量、布局和 DPI 等元信息 |
 | `windows.desktop.control_status` | 基础操控 / 桌面 / 查询控制状态 | `ControlStatus` | 检查 AI/用户控制状态；仅状态信息 |
+| `screen.analyze` | 基础操控 / 屏幕 / 分析界面 | `Snapshot` + `Screenshot` + 可选 VL | 只读合并 UIA 与视觉识别；VL 坐标带 confidence，不执行点击或输入 |
 
 模型只看到固定 Orca Action id、中文说明和参数 schema；不能传入任意上游工具名。工具缺失、schema 变化、工具被标记为非只读、返回结构未知时 fail closed，停止该 Action 并记录非敏感错误。
 
@@ -71,3 +72,13 @@ description: 在用户明确请求时读取 Windows 桌面状态；首期只读�
 - [Windows-MCP README](https://github.com/CursorTouch/Windows-MCP)：平台、Python 版本、HTTP transport、工具与 `--tools` 选择、遥测和控制提示。
 - [Windows-MCP Security Policy](https://github.com/CursorTouch/Windows-MCP/blob/main/SECURITY.md)：上游安全信息。
 - 仓库信息核验日期：2026-10-08。上游工具 schema 可能变化，实施时须固定版本并重新核验。
+
+## screen.analyze
+
+分析当前屏幕状态。Action：`screen.analyze`。
+
+- 只读观察，不执行点击或键盘输入；Action 风险为 `read_only`，无需确认。
+- 需要 `ORCA_WINDOWS_MCP_ENABLED=1` 和 `ORCA_SCREEN_ANALYZE_ENABLED=1`；重启 Orca 后生效。
+- `mode` 支持 `auto`、`ui-only`、`vl-only`、`combined`；VL 需要已配置的本地或云端 VisionClient。
+- 返回 UI Automation 原生元素和/或 VL 推理元素；每个元素标明来源，VL 元素必须带 `confidence`。
+- 截图只在本次进程调用中短暂处理，不写入日志、ActionResult、MemoryStore 或文件。

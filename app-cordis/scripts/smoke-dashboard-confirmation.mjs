@@ -22,7 +22,10 @@ ctx.logger.exporter({ colors: 0, levels: { default: 0 }, export() {} })
 const bus = new EventBus()
 ctx.provide('eventBus', bus)
 ctx.provide('intentionStore', createIntentionStore({ dataDir: await mkdtemp(join(tmpdir(), 'orca-dashboard-confirm-')) }))
-const config = { dryRun: false, port: 8100, infoReceiver: { port: 8101 }, filesystem: { readRoot: '' }, runtime: {} }
+const reminderQueue = []
+const deliveredReminderIds = []
+ctx.provide('reminderStore', { takeDashboardDeliveries(ownerId, sessionId) { return ownerId.startsWith('auth-') && sessionId === `dashboard:${ownerId}` ? reminderQueue.splice(0) : [] }, markDelivered(id) { deliveredReminderIds.push(id) } })
+const config = { dryRun: false, port: 8100, infoReceiver: { port: 8101 }, filesystem: { readRoot: '' }, runtime: { scheduler: { enabled: true } } }
 const disposeDashboard = dashboard(ctx, config)
 const disposeAction = actionExecutor(ctx, config)
 const disposeAdapter = dashboardAdapter(ctx, config)
@@ -61,12 +64,23 @@ if (process.env.ORCA_DASHBOARD_TEST_SERVER === '1') {
     const cookie = login.headers.get('set-cookie').split(';')[0]
     const { csrf } = await login.json()
     const headers = { cookie, 'x-orca-csrf': csrf }
+    await post('/api/chat', { id: 'reminder-owner', text: 'test reminder' }, headers)
+    await pause()
+    const reminderEvent = bus.recent(20, { source: 'dashboard', type: 'message' }).find(item => item.data.id === 'reminder-owner')
+    const reminderIdentity = (await import('../dist/services/channelIdentity.js')).channelIdentity(reminderEvent.data)
+    reminderQueue.push({ id: 'reminder-private', ownerId: reminderIdentity.senderId, sessionId: reminderIdentity.sessionId, text: 'private reminder', dueAt: Date.now(), timeZone: 'UTC' })
+    assert.equal((await fetch(origin + '/api/dashboard/reminders', { headers: { cookie, 'x-orca-csrf': 'wrong', origin, 'sec-fetch-site': 'same-origin' } })).status, 403)
+    const reminders = await (await fetch(origin + '/api/dashboard/reminders', { headers: { cookie, 'x-orca-csrf': csrf, origin, 'sec-fetch-site': 'same-origin' } })).json()
+    assert.equal(reminders.reminders.length, 1)
+    assert.equal(reminders.reminders[0].text, 'private reminder')
+    assert.deepEqual(deliveredReminderIds, ['reminder-private'])
     assert.equal((await post('/api/dashboard/confirmation', {}, { cookie, 'x-orca-csrf': 'wrong' })).status, 403)
     assert.equal((await post('/api/runtime/commands', { id: 'authenticated', text: 'test', sessionId: 'forged' }, headers)).status, 202)
     await pause()
     const event = bus.recent(20, { source: 'dashboard', type: 'message' }).find(item => item.data.id === 'authenticated')
     assert.notEqual(event.sessionId, 'dashboard:forged')
     const prompt = (await (await post('/api/dashboard/confirmation', {}, headers)).json()).prompt
+
     assert.match(prompt, /确认 [a-f0-9]{24}$/)
     assert.equal((await post('/api/dashboard/confirmation', {}, headers)).status, 200)
     assert.equal(bus.recent(50).some(item => JSON.stringify(item).includes(prompt)), false)

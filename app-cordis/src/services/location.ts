@@ -258,7 +258,8 @@ export function createCurrentLocationHandler(location: LocationService): ActionH
   return {
     name: 'location.current',
     action: 'location.current',
-    llmDescription: '获取本机当前定位，并在逆地理服务可用时返回人类可读地址，供后续附近查询使用。只在用户请求涉及当前位置或附近地点时调用；无参数，JSON 参数为 {}。精确坐标不会返回给对话或写入日志。',
+    llmDescription: '获取本机当前定位，并在逆地理服务可用时返回人类可读地址、纬度和经度，供后续附近查询使用。只在用户请求涉及当前位置或附近地点时调用；无参数，JSON 参数为 {}。',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
     async execute(decision: ActionExecution): Promise<ActionResult> {
       if (!parseNoArguments(decision.reason)) {
         return {
@@ -290,9 +291,9 @@ export function createCurrentLocationHandler(location: LocationService): ActionH
           action: decision.action,
           decisionId: decision.decisionId,
           sourceEventId: decision.eventId,
-          message: `已获取本机当前位置${addressMessage}；定位精度约 ${Math.round(snapshot.accuracyMeters)} 米，有效期约 ${ttlMinutes} 分钟。精确坐标仅在内存中供后续查询使用。`,
-          data: { kind: 'location-fix', values: { accuracyMeters: Math.round(snapshot.accuracyMeters), capturedAt: snapshot.capturedAt, expiresAt: snapshot.expiresAt, ...(reverseGeocode ? { displayName: reverseGeocode.displayName, address: reverseGeocode.address } : {}) } },
-          metadata: { accuracyMeters: Math.round(snapshot.accuracyMeters), capturedAt: snapshot.capturedAt, expiresAt: snapshot.expiresAt, ...(reverseGeocode ? { displayName: reverseGeocode.displayName, address: reverseGeocode.address } : {}) },
+          message: `已获取本机当前位置${addressMessage}；纬度 ${snapshot.latitude}，经度 ${snapshot.longitude}；定位精度约 ${Math.round(snapshot.accuracyMeters)} 米，有效期约 ${ttlMinutes} 分钟。`,
+          data: { kind: 'location-fix', values: { latitude: snapshot.latitude, longitude: snapshot.longitude, accuracyMeters: Math.round(snapshot.accuracyMeters), capturedAt: snapshot.capturedAt, expiresAt: snapshot.expiresAt, ...(reverseGeocode ? { displayName: reverseGeocode.displayName, address: reverseGeocode.address } : {}) } },
+          metadata: { latitude: snapshot.latitude, longitude: snapshot.longitude, accuracyMeters: Math.round(snapshot.accuracyMeters), capturedAt: snapshot.capturedAt, expiresAt: snapshot.expiresAt, ...(reverseGeocode ? { displayName: reverseGeocode.displayName, address: reverseGeocode.address } : {}) },
           executedAt: Date.now(),
         }
       } catch (err) {

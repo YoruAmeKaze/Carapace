@@ -24,6 +24,8 @@ export interface WindowsMcpService {
   availableActions(): string[]
   describeActions(): string[]
   execute(action: string, args: Record<string, unknown>): Promise<{ message: string; metadata?: Record<string, unknown> }>
+  readUiSnapshot(): Promise<string>
+  readScreenshot(): Promise<{ mimeType: string; base64: string }>
   dispose(): void
 }
 
@@ -191,6 +193,36 @@ export function createWindowsMcpService(config: WindowsMcpConfig, logger?: Windo
       if (validation) throw new Error(validation)
       const result = await client.request('tools/call', { name: toolName, arguments: args })
       return summarizeResult(result)
+    },
+    async readUiSnapshot() {
+      if (!initialized || disposed || !this.availableActions().includes('windows.desktop.snapshot')) throw new Error('Windows UI 快照工具未启用')
+      const tool = tools.get('Snapshot')!
+      const validation = validateSchema({}, tool.inputSchema)
+      if (validation) throw new Error(validation)
+      const result = await client.request('tools/call', { name: 'Snapshot', arguments: {} })
+      const payload = result && typeof result === 'object' ? result as { isError?: unknown; content?: unknown } : undefined
+      if (!payload || payload.isError === true || !Array.isArray(payload.content)) throw new Error('Windows UI 快照返回结构无效')
+      const text = payload.content.filter((item): item is { type: 'text'; text: string } => !!item && typeof item === 'object' && (item as { type?: unknown }).type === 'text' && typeof (item as { text?: unknown }).text === 'string').map(item => item.text.slice(0, 100_000)).join('\n')
+      try {
+        const decoded: unknown = JSON.parse(text)
+        if (Array.isArray(decoded) && decoded.every(item => typeof item === 'string')) return decoded.join('\n').slice(0, 100_000)
+        if (typeof decoded === 'string') return decoded.slice(0, 100_000)
+      } catch { /* Standard Snapshot text is not JSON-wrapped. */ }
+      return text
+    },
+    async readScreenshot() {
+      if (!initialized || disposed || !this.availableActions().includes('windows.desktop.screenshot')) throw new Error('Windows 截图工具未启用')
+      const tool = tools.get('Screenshot')!
+      const validation = validateSchema({}, tool.inputSchema)
+      if (validation) throw new Error(validation)
+      const result = await client.request('tools/call', { name: 'Screenshot', arguments: {} })
+      const payload = result && typeof result === 'object' ? result as { isError?: unknown; content?: unknown } : undefined
+      if (!payload || payload.isError === true || !Array.isArray(payload.content)) throw new Error('Windows 截图返回结构无效')
+      const image = payload.content.find((item): item is { type: 'image'; data: string; mimeType?: string } => !!item && typeof item === 'object' && (item as { type?: unknown }).type === 'image' && typeof (item as { data?: unknown }).data === 'string')
+      if (!image) throw new Error('Windows 截图没有 image content')
+      const bytes = Buffer.from(image.data, 'base64')
+      if (!bytes.length || bytes.byteLength > 2 * 1024 * 1024) throw new Error('Windows 截图超过 2 MiB 限制或为空')
+      return { mimeType: typeof image.mimeType === 'string' && /^image\/(?:png|jpeg|webp)$/u.test(image.mimeType) ? image.mimeType : 'image/png', base64: bytes.toString('base64') }
     },
     dispose() { disposed = true; client.dispose?.() },
   }

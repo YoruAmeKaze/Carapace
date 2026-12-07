@@ -325,6 +325,7 @@ Orca 是持续运行的助手，用户大部分时间不在操作它，只是看
 | `GET /api/runtime/stream` | SSE，事件名 `runtime-state` 与 `runtime-event`。断线 5 秒后重连 |
 | `POST /api/runtime/commands` | 发送消息，body `{ text, id, sessionId, device }`。需要 `x-orca-csrf` 头（本机认证模式下） |
 | `POST /api/dashboard/auth`、`POST /api/dashboard/confirmation` | 认证令牌与写操作确认，使用 HttpOnly Cookie + CSRF |
+| `GET /api/dashboard/reminders` | 已认证 Dashboard session 的私有提醒消费端点；需同源 Cookie + CSRF，不进入公共 Runtime SSE |
 
 `dashboard.ts` 里还有 `/api/runtime/skills`、`/api/runtime/ingest` 等路由，前端页面目前不调用 skills（技能库是占位文案）。`ingest` 的实现不在本文覆盖范围，改动前先读路由代码。
 

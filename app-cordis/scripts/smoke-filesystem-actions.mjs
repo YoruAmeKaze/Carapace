@@ -13,8 +13,10 @@ try {
   const capabilities = createCapabilityHandlers({ workspaceRoot: root, approval: { request: async () => true } })
   const byName = name => handlers.find(handler => handler.action === name)
   const capability = name => capabilities.find(handler => handler.action === name)
+  assert.ok(capability('filesystem.read')?.llmDescription && capability('filesystem.read')?.parameters?.properties?.path)
+  assert.ok(capability('filesystem.edit')?.llmDescription && capability('filesystem.edit')?.parameters?.properties?.edits)
+  for (const name of ['fs.list', 'fs.read', 'fs.find', 'fs.grep']) assert.ok(byName(name)?.llmDescription && byName(name)?.parameters?.properties?.path, `${name} must be exposed with a parameter schema`)
   const base = name => ({ actionExecutionId: name, action: name, arguments: {}, reason: 'test', conversationId: 'test', channelSessionId: 'dashboard:test', decisionId: name, attentionId: 'a', ruleId: 'r', priority: 1, decidedAt: Date.now(), sourceEventId: 'source' })
-
   const workspace = await capability('workspace.path').execute({ ...base('workspace.path'), reason: '{}' })
   assert.equal(workspace.metadata.workspaceRoot, resolve(root))
   const list = await byName('fs.list').execute({ ...base('fs.list'), arguments: { path: root } })

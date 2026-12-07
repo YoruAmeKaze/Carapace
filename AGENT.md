@@ -1,6 +1,6 @@
 # Project Orca — Agent 启动上下文（AGENT.md）
 
-> **给新会话/新代理的启动引导**：开工前先通读本文档，再按需深读具体文件。本文档是当前代码（**app-cordis v0.9.5 + Phase 9 + 点餐只读 MCP MVP**）+ 设计稿（**Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/branch/memory/orca-memory-quality-design.md**）的权威快照。
+> **给新会话/新代理的启动引导**：开工前先通读本文档，再按需深读具体文件。本文档是当前代码（**app-cordis v0.10.0 + Phase 9 + 点餐只读 MCP MVP + 只读屏幕分析**）+ 设计稿（**Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/branch/memory/orca-memory-quality-design.md**）的权威快照。
 > 与 `README.md`（对外概述）、`dev-log.md`（历史日志）、`TODO.md`（待办）配合使用；冲突时**以本文档 + 源码为准**。
 > **维护规则（硬性，见 `guide/mainline/decisions.md` D-VER-04）**：每次代码有实质变更（新机制、版本升级），**提交前必须同步本文档**——改目录结构/机制/配置键/版本号/待办中任一项即必改对应板块；dev-log 条目末尾标注"AGENT.md 已同步"。代码改了但本文档停在旧状态 = 违规提交。
 
@@ -21,7 +21,10 @@
 Dashboard 提供 Orca Prime、Underwater 和 Y2K 主题，主题选择保存在浏览器本地。Y2K 前端资源位于 `app-cordis/dashboard/`，通过 Dashboard 本机服务提供。Y2K 的总览、对话和运行详情共用现有页面与 Runtime 接口。前景晶体随输入状态变化，减少动态效果时保留静态构图，本地 Three.js 无法加载时使用 CSS 晶体。
 
 - 文件系统路径：`filesystem.read/edit` 使用独立配置的 `ORCA_WORKSPACE_ROOT`（默认进程工作目录），接受其下相对路径或绝对路径；绝对路径越界拒绝。`workspace.path` 查询该 root，不扩大权限。旧 `ORCA_FS_READ_ROOT` 仍控制 `filesystem.read` legacy、文档与 system.info；`fs.*` 仍只接受 `ORCA_FS_ALLOWED_PATHS` 授权根内绝对路径，仅注册给可信认证 Dashboard 会话。Worker/Mandate 尚未实现，因此子 Agent 没有文件系统权限。
-- 时间 Action：`time.now` 返回当前时间戳、ISO 时间及本机或指定 IANA 时区的格式化时间；`time.zone` 返回主机时区和 UTC 偏移。两者只读；用户创建的定时提醒暂未开放，现有 Scheduler 只触发内置规则。
+- 时间与提醒 Action：`time.now` / `time.zone` 只读；`reminder.create/list/cancel` 支持一次性文本提醒，JSONL 持久化，限已认证 Dashboard 会话或签名验证 Feishu p2p，最多未来 24h。Scheduler claim-once；Dashboard 提醒通过 CSRF 保护的私有 endpoint 拉取，Feishu 发至原 chat。QQ/周期提醒未开放；claim 后进程崩溃可能漏投，不自动重试。详见 TODO T-Time。
+- 原生 Tool Calling（v0.10.0）：认知循环通过 OpenAI 兼容的 function calling 调用 Action——`llm.chat(messages, { tools, toolChoice })` 返回 `toolCalls`，`cognition-core.ts` 把调用名/参数映射回 ActionExecution 并校验闭集；ActionHandler 用 `llmDescription` + 可选 `parameters`（JSON Schema）声明产物，未声明 `parameters` 的内部 handler 不作为工具暴露。旧 `chat(messages, signal): string` 与 JSON/`/act` 协议保留为回退；后端不支持 tools 时自动降级并继续用旧协议。见 `guide/branch/orca-tool-calling-migration.md`。
+- screen.analyze（v0.10.0）：只读屏幕理解，UI Automation 元素为主、VL 描述为可选叠加（`ORCA_SCREEN_VL_ENABLED=0` 可关）；截图先在内存中经 ImageMagick 缩放到 ≤2 MiB 再送视觉模型，不落盘；输出元素类型/文本/bounds/confidence，`boundsKind=center-point` 表示 1×1 占位。只读，不点击、不输入，不切换前台窗口。见 `guide/branch/orca-screen-analyze.md`。
+- 受控 fs.*（v0.10.0）：7 个 `fs.*` Action 补齐 JSON Schema `parameters`，可被原生 Tool Calling 直接调用；失败改为结构化错误码 + 中文 message（`FS_AUTH_REQUIRED` 直接指引 Dashboard 认证栏）。权限边界不变：`ORCA_FS_ALLOWED_PATHS` 授权根内绝对路径、写操作需确认、仅注册给可信认证 Dashboard 会话。
 
 - 确认预览：同一会话和发送者同时只能准备一个预览；准备中与待确认请求共用容量限制，预览超过五分钟则拒绝，迟到的结果不会发出确认或执行。确认提示投递卡住时，超时或服务关闭会结束等待，迟到回执不能恢复确认。超时不保证预览或投递内部的外部请求已取消，预览不得执行写操作。
 
@@ -66,7 +69,7 @@ npm start                         # node dist/index.js；或 npm run dev（tsx w
 
 ---
 
-## 2. 当前架构（app-cordis v0.9.3 + Phase 9）
+## 2. 当前架构（app-cordis v0.10.0 + Phase 9）
 
 ```
 飞书 webhook → feishu-channel（ctx.emit feishu/message + feishu/image，p2p/群聊带 chat_id）
@@ -203,9 +206,13 @@ dev-log.md / TODO.md / README.md
 | 注意力评估 | `services/attention.ts` | 纯规则 → dedup → throttle |
 | 执行层（ActionExecution） | `services/action.ts` + `plugins/action-executor.ts` + `plugins/deferred-scheduler.ts` | ActionExecution → ActionResult（registry + builtin handlers + deferred store） |
 | 认知调度（Phase A） | `services/cognitive-scheduler.ts` + `plugins/cognitive-scheduler-plugin.ts` | 订阅 `orca/attention` → enqueue() → pendingAttentions → emit `orca/cognition-request`；`cognition/completed` 后 evaluate() 处理 pending |
-| 认知执行（Phase B + D-REACT-01） | `services/cognition-core.ts` + `plugins/cognition-core-plugin.ts` + `services/skillCatalog.ts` | 消费 `orca/cognition-request` → CognitionSession + SkillCatalog/SkillLoader → bounded Action loop → LLM.chat() → emit `cognition/completed/failed`；JSON/`/act` 兼容；WorkingMemory ephemeral |
+| 认知执行（Phase B + D-REACT-01 + 原生 Tool Calling） | `services/cognition-core.ts` + `plugins/cognition-core-plugin.ts` + `services/skillCatalog.ts` + `services/llm.ts` | 消费 `orca/cognition-request` → CognitionSession + SkillCatalog/SkillLoader → bounded Action loop（总轮数 / 同 Action 上限均为 15，超限记 stop reason 并转纯文本回复）→ 原生 function calling（`llm.chat(messages, { tools })`，由 `llmDescription` + `parameters` 生成 tools）→ emit `cognition/completed/failed`；旧 JSON/`/act` 解析保留为回退；WorkingMemory ephemeral |
+| 原生 Tool Calling（v0.10.0） | `services/llm.ts` + `types/action.ts` + `guide/branch/orca-tool-calling-migration.md` | `ChatOptions` / `ChatTool` / `ChatToolCall` / `ChatResult`；结构化调用返回 `{ content, toolCalls, toolCallMode }`，旧 `chat(messages, signal): string` 签名保留兼容；后端返回「不支持 tools」时降级为 `toolCallMode='disabled'` 并回退自定义 JSON 协议 |
 | 受控技能与分类 | `services/skillCatalog.ts` + `types/skill.ts` + `types/category.ts` + `plugins/dashboard.ts` | 闭集技能检索、受控说明加载、skill→Action 校验、Memory/Skill 分类和 `/api/runtime/skills` 只读目录；分类不授予权限 |
 | Windows-MCP 只读观察 | `services/windowsMcp.ts` + `plugins/windows-mcp-actions.ts` + `modules/skills/windows-mcp/SKILL.md` | 默认关闭；固定四个 `windows.desktop.*` Action；Streamable HTTP/Bearer/双 allowlist/schema 校验；图片不落盘，失败 fail closed |
+| 只读屏幕分析（screen.analyze，v0.10.0） | `services/screenAnalyzer.ts` + `types/screen.ts` + `plugins/windows-mcp-actions.ts` + `guide/branch/orca-screen-analyze.md` | 默认关闭（`ORCA_SCREEN_ANALYZE_ENABLED=1`）；UI Automation 主路径 + 可选 VL 叠加路径（默认 `minicpm-v:latest`）；截图经 ImageMagick 内存缩放到 ≤2 MiB 后送视觉模型，不落盘；只返回元素/bounds/confidence，不点击不输入 |
+| 受控文件系统（fs.*） | `services/filesystemActions.ts` + `guide/branch/filesystem/shared-filesystem-contract.md` | 7 个 Action（`fs.list/read/find/grep/mkdir/write/append`），只接受 `ORCA_FS_ALLOWED_PATHS` 授权根内绝对路径；写操作需确认；仅注册给可信认证 Dashboard 会话；错误码 `FS_AUTH_REQUIRED` / `FS_PATH_NOT_AUTHORIZED` / `FS_CONFIRMATION_REQUIRED` |
+| 定时提醒（reminder.*，v0.10.0） | `services/reminderStore.ts` + `services/reminderActions.ts` + `plugins/scheduled-rule-registry.ts` | `reminder.create/list/cancel` 一次性文本提醒；JSONL 持久化 + 启动恢复；Scheduler tick 原子 claim（at-most-once，claim 后崩溃可能漏投）；Dashboard 走 CSRF 私有 endpoint，Feishu 发至创建时 direct chat；QQ 与周期提醒未开放 |
 | LongMemory（Phase 5.0） | `services/memoryStore.ts` + `types/memory.ts` | JsonlMemoryStore：queryFacts/getFact/upsertFact/supersedeFact/mergeFacts/compressFactEvidence/forgetFact/forgetByQuery/createForgetMarker/queryForgetMarkers/queryAudit + Candidate API + Episode API；AuditEvent 无 prevValue/newValue（v1.1） |
 | Episode（Phase 5.1） | `services/episodeEngine.ts` + `plugins/episode-engine.ts` | message.burst（90s 窗口 ≥3 条）+ state.transition（WorldState user.status 转换）；纯规则无 LLM；episodes.jsonl 持久化 |
 | ActionHandler（Phase 5.2） | `services/action.ts` + `plugins/action-executor.ts` | memory.remember（Decision.reason → upsertFact）+ memory.forget（Decision.reason → forgetByQuery）；forget 操作由 MemoryStore own |
@@ -251,6 +258,10 @@ dev-log.md / TODO.md / README.md
 | ORCA_WINDOWS_MCP_TOKEN | 空 | Windows-MCP Bearer token；不进入日志、Memory 或 ActionResult |
 | ORCA_WINDOWS_MCP_TIMEOUT_MS | 15000 | Windows-MCP 单次请求超时 |
 | ORCA_WINDOWS_MCP_PROTOCOL_VERSION | 2025-06-18 | MCP initialize 使用的协议版本 |
+| ORCA_SCREEN_ANALYZE_ENABLED / ORCA_SCREEN_VL_ENABLED | 0 / 1 | 只读屏幕分析及其视觉路径；变更后重启 Orca |
+| ORCA_SCREEN_VL_MODEL | 空 | 屏幕专用覆盖；Ollama 默认 `minicpm-v:latest`（需先拉取），DashScope 沿用 `QWEN_VL_MODEL`。不影响其他视觉功能。 |
+| ORCA_REMINDERS_ENABLED / ORCA_REMINDERS_DIR | 1 / appRoot/data/reminders | 定时提醒（v0.10.0）；JSONL 状态目录，`0` 关闭 |
+| ORCA_IMAGE_MAGICK_PATH | 空（默认 `magick.exe`） | screen.analyze 缩放截图的 ImageMagick 可执行路径；缩放后仍超 2 MiB 则拒绝 |
 | ORCA_MEMORY_ENABLED | 1 | MemoryStore（Phase 5.0；默认启用） |
 | ORCA_MEMORY_DIR | appRoot/data/memory | Memory JSONL 数据目录 |
 | ORCA_MEMORY_SALT | CHANGE-ME-… | ForgetMarker fingerprint salt（**必须稳定**，建议 `openssl rand -hex 32` 生成） |
@@ -643,7 +654,7 @@ Memory → Attention（唯一路径）：
 
 ### 8.2 待办（TODO.md）
 - **T3（已实现，v0.9.4）**：EventBus 按事件类型采用 24h / 6h / 1h Tier TTL，并在容量满时优先淘汰低保留级别事件；详见 `TODO.md`。
-- **T-Time（未开始）**：用户定时任务的创建、列出与取消；需先设计可信身份/会话绑定、IANA 时区、持久化及重启恢复，未完成生命周期前不开放创建 Action。详见 `TODO.md`。
+- **T-Time（部分实现）**：一次性提醒 CRUD、JSONL 重启恢复、owner/session 绑定与私有/定向投递已实现；QQ/周期任务未开放，claim 后投递不保证 exactly-once。详见 `TODO.md`。
 - **D-WIN-01（2026-10-08，只读适配器已落地）**：Windows-MCP 只读桌面观察接入。Orca 通过受保护 Streamable HTTP 连接，固定开放 Screenshot / Snapshot / DisplayInventory / ControlStatus，系统命令、文件、注册表、进程和键鼠工具均禁用；默认关闭，live endpoint 需用户环境验证。详细规格见 `modules/skills/windows-mcp/SKILL.md` 与 `guide/mainline/decisions.md` D-WIN-01。
 - **D-ORG-01（2026-10-08，基础阶段已落地）**：Memory 与技能按“领域 / 子领域 / 功能”浏览检索；SkillCatalog 与 MemoryFact 分类过滤已实现，旧 Memory 兼容 `uncategorized`，不改变 Memory identity/mutation authority 或 ActionExecutor 边界。详细方法与验收标准见 `guide/mainline/decisions.md` D-ORG-01 和 `TODO.md`。
 - **Phase 6 设计稿（2026-08-27）**：Memory-aware CEO Context——`guide/branch/memory/orca-memory-consumption-design.md` §12 + D-AGENT-20。CEO Context 四元组：input / worldState / info / memory；R3 层注入 memoryFacts，按 subject 匹配 → type 过滤 → 全局查询三优先级；Top-K=10，字符限制每条 ≤ 80 / R3 总计 ≤ 500；Token 预算 500 token 固定配额。**Phase 6.A（ContextAssembler）已实现（见 Phase 6.A 条目）**。**Phase 6.B：MemoryCache（TTL 5 分钟，`memory_changed` 事件失效）未实现**。
@@ -680,6 +691,8 @@ Memory → Attention（唯一路径）：
 
 | 文档 | 内容 | 何时读 |
 |------|------|--------|
+| **根 `AGENTS.md`** | 工作区指令：角色分工、`[ORCA-TASK]` 协作协议、硬规则、文档路由（宿主自动注入，全链 32 KB 上限） | 每次会话自动加载，不需要手动读 |
+| `guide/roles/*.md` | 三个角色会话（产品 / 开发 / 善后）的职责边界、检查单与调用形状 | 角色确定后必读自己的那一份 |
 | **本文档 AGENT.md** | 当前状态全貌 | 每次会话必读 |
 | `guide/README.md` | guide/ 分类导航（vision/mainline/branch） | 找具体设计文档时 |
 | `guide/mainline/orca-phases.md` | **主线阶段清单（Phase 1–9）** | 了解主线进度与下一步时 |
@@ -711,4 +724,4 @@ Memory → Attention（唯一路径）：
 
 ---
 
-*维护者：ka。本文档与代码同步于 **app-cordis v0.9.3 + Phase 9（2026-11-27）**；设计稿 **Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/branch/memory/orca-memory-quality-design.md（2026-09-08）**。*
+*维护者：ka。本文档与代码同步于 **app-cordis v0.10.0 + Phase 9（2026-12-07）**；设计稿 **Phase 7.3 Architecture Review + IM Bridge IM-1.0 + guide/branch/memory/orca-memory-quality-design.md（2026-09-08）**。*

@@ -303,12 +303,14 @@ export interface OrcaConfig {
   /** Phase 5.0 LongMemory MemoryStore */
   memory: OrcaMemoryConfig
   intention: { enabled: boolean; dataDir: string; ttlMs: number; compactThreshold: number }
+  reminders: { enabled: boolean; dataDir: string }
   /** Phase 6.A ContextAssembler */
   contextAssembler: OrcaContextAssemblerConfig
   /** 独立的瑞幸 / 麦当劳 MCP 只读 Action 配置（默认禁用） */
   orderMcp: OrderMcpConfig
   /** Optional Windows-MCP read-only desktop observer (disabled by default). */
   windowsMcp: WindowsMcpConfig
+  screenAnalyze: { enabled: boolean; vlEnabled: boolean; vlModel: string }
 }
 
 const here = dirname(fileURLToPath(import.meta.url)) // app-cordis/src
@@ -516,6 +518,10 @@ export function getConfig(): OrcaConfig {
       ttlMs: Number(process.env.ORCA_INTENTION_TTL_MS ?? 86_400_000),
       compactThreshold: Number(process.env.ORCA_INTENTION_COMPACT_THRESHOLD ?? 1000),
     },
+    reminders: {
+      enabled: process.env.ORCA_REMINDERS_ENABLED !== '0',
+      dataDir: process.env.ORCA_REMINDERS_DIR || resolve(appRoot, 'data', 'reminders'),
+    },
     // Phase 6.A + Phase 6.C.1 + Phase 6.C.2
     contextAssembler: {
       enabled: process.env.ORCA_MEMORY_CONTEXT_ENABLED !== '0',
@@ -546,6 +552,11 @@ export function getConfig(): OrcaConfig {
       token: process.env.ORCA_WINDOWS_MCP_TOKEN || '',
       timeoutMs: Number(process.env.ORCA_WINDOWS_MCP_TIMEOUT_MS ?? 15_000),
       protocolVersion: process.env.ORCA_WINDOWS_MCP_PROTOCOL_VERSION || '2025-06-18',
+    },
+    screenAnalyze: {
+      enabled: process.env.ORCA_SCREEN_ANALYZE_ENABLED === '1',
+      vlEnabled: process.env.ORCA_SCREEN_VL_ENABLED !== '0',
+      vlModel: process.env.ORCA_SCREEN_VL_MODEL?.trim() || (process.env.ORCA_VISION_BACKEND === 'ollama' ? 'minicpm-v:latest' : ''),
     },
   }
 }

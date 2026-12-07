@@ -106,17 +106,27 @@ export function createFilesystemActions(config: string | undefined, authorized: 
     'fs.find': '{path, name?, extension?, modifiedAfter?, modifiedBefore?, limit?}', 'fs.grep': '{path, pattern, context?, limit?}',
     'fs.mkdir': '{path}', 'fs.write': '{path, content}', 'fs.append': '{path, content}',
   }
+  const parameters: Record<(typeof actions)[number], Record<string, unknown>> = {
+    'fs.list': { type: 'object', properties: { path: { type: 'string' }, limit: { type: 'integer' }, offset: { type: 'integer' } }, required: ['path'], additionalProperties: false },
+    'fs.read': { type: 'object', properties: { path: { type: 'string' }, startLine: { type: 'integer' }, endLine: { type: 'integer' } }, required: ['path'], additionalProperties: false },
+    'fs.find': { type: 'object', properties: { path: { type: 'string' }, name: { type: 'string' }, extension: { type: 'string' }, modifiedAfter: { type: 'integer' }, modifiedBefore: { type: 'integer' }, limit: { type: 'integer' } }, required: ['path'], additionalProperties: false },
+    'fs.grep': { type: 'object', properties: { path: { type: 'string' }, pattern: { type: 'string' }, context: { type: 'integer' }, limit: { type: 'integer' } }, required: ['path', 'pattern'], additionalProperties: false },
+    'fs.mkdir': { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+    'fs.write': { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'], additionalProperties: false },
+    'fs.append': { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'], additionalProperties: false },
+  }
   return actions.filter(action => !dryRun || !['fs.mkdir', 'fs.write', 'fs.append'].includes(action)).map(action => {
     const write = action === 'fs.mkdir' || action === 'fs.write' || action === 'fs.append'
-    const result = (input: ActionExecution, values?: Record<string, unknown>, error = 'FS_REQUEST_REJECTED'): ActionResult => ({
-      action, decisionId: input.decisionId, executedAt: Date.now(), success: values !== undefined,
-      ...(values ? { data: { kind: 'filesystem', values: { ...values, sourceTrust: 'untrusted_file_content' } } } : { error }),
+    const result = (input: ActionExecution, values?: Record<string, unknown>, error = 'FS_REQUEST_REJECTED', message?: string): ActionResult => ({
+      success: values !== undefined, action, decisionId: input.decisionId, executedAt: Date.now(),
+      ...(values ? { data: { kind: 'filesystem', values: { ...values, sourceTrust: 'untrusted_file_content' } } } : { error, message: message ?? error }),
     })
     return {
       action, name: action, llmDescription: `本机文件系统，需认证 Dashboard，path 为授权目录内绝对路径。参数 ${descriptions[action]}`,
+      parameters: parameters[action],
       requiresConfirmation: write,
       async execute(input) {
-        if (write) return result(input, undefined, 'FS_CONFIRMATION_REQUIRED')
+        if (write) return result(input, undefined, 'FS_CONFIRMATION_REQUIRED', '该写操作需通过支持的用户确认流程执行。')
         try {
           const { target } = await authorize(input)
           const args = input.arguments
@@ -171,15 +181,18 @@ export function createFilesystemActions(config: string | undefined, authorized: 
                   }
                 }
               }
-            } finally {
-              await listing.close().catch(() => {})
-            }
+            } finally { await listing.close().catch(() => {}) }
             if ((await inspect(dir)).chain !== chain) throw new Error('Directory changed')
           }
           await walk(target, checked.chain, 0)
           if (action === 'fs.grep') rows.push(...await searchLines(files, pattern as string, context, limit + 1))
           return result(input, { entries: rows.slice(0, limit), truncated: truncated || rows.length > limit, ...(action === 'fs.list' && rows.length > limit ? { nextOffset: offset + limit } : {}) })
-        } catch { return result(input) }
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : ''
+          if (detail === 'Unauthorized') return result(input, undefined, 'FS_AUTH_REQUIRED', '本机文件操作需要已认证的 Dashboard 会话。')
+          if (detail === 'PATH_OUTSIDE_WORKSPACE' || detail === 'Root unavailable') return result(input, undefined, 'FS_PATH_NOT_AUTHORIZED', '指定路径不在已授权文件目录内或授权目录不可用。')
+          return result(input, undefined, 'FS_REQUEST_REJECTED', '文件系统请求未完成；请确认路径可访问并且位于授权目录内。')
+        }
       },
       ...(write ? { async prepareConfirmation(input: ActionExecution) {
         const { target, root } = await authorize(input)

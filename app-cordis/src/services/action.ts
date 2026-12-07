@@ -259,6 +259,7 @@ export function createRememberHandler(ctx: RememberActionContext): ActionHandler
   return {
     name: 'remember',
     action: 'remember',
+    parameters: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false },
     async execute(decision: ActionExecution): Promise<ActionResult> {
       const execution = { ...decision, actionExecutionId: decision.actionExecutionId ?? randomUUID(), arguments: decision.arguments ?? parseDecisionArguments(decision.reason), conversationId: decision.conversationId ?? 'orca-main', sourceEventId: decision.sourceEventId ?? decision.eventId }
       try {
@@ -407,6 +408,7 @@ export interface RealActActionContext {
 
 function actionPlan(decision: ActionExecution): ActionPlan {
   if (decision.plan) return decision.plan
+  if (decision.arguments && Object.keys(decision.arguments).some(key => key === 'channel' || key === 'target' || key === 'urgency' || key === 'payload')) return decision.arguments as ActionPlan
   if (!decision.reason.trim().startsWith('{')) return {}
   try {
     const value = JSON.parse(decision.reason) as Record<string, unknown>
@@ -580,43 +582,33 @@ export function createNotifyHandler(ctx: NotifyActionContext): ActionHandler {
   return {
     name: 'notify',
     action: 'notify',
+    llmDescription: '通过已接入的通知通道发送内容。只在用户明确要求外部通知时使用。参数包括 channel、target、urgency；通知文本由 Runtime 从来源事件生成。',
+    parameters: { type: 'object', properties: { channel: { type: 'string', enum: ['feishu', 'bark', 'email'] }, target: { type: 'string' }, urgency: { type: 'integer', enum: [0, 1, 2] } }, additionalProperties: false },
     async execute(decision: ActionExecution): Promise<ActionResult> {
       const plan = actionPlan(decision)
       if (plan.urgency === 2 && !ctx.urgency2Enabled) return failResult(decision, 'urgency=2 notification is disabled')
-      // 1. eventId 必须存在（state-only 触发没源事件）
-      if (!decision.eventId) {
-        return failResult(decision, 'no source event for state-only trigger')
-      }
-
-      // 2. 从 EventBus 反查原始 OrcaEvent
-      const event = ctx.eventBus.get(decision.eventId)
-      if (!event) {
-        return failResult(decision, 'event evicted from window')
-      }
-
       const channel = plan.channel ?? 'feishu'
+      if (!decision.eventId && channel === 'feishu') return failResult(decision, 'no source event for Feishu notification')
+      const event = decision.eventId ? ctx.eventBus.get(decision.eventId) : undefined
+      if (decision.eventId && !event) return failResult(decision, 'event evicted from window')
       if (channel === 'feishu') {
-        if (event.source !== 'feishu') return failResult(decision, `unsupported source for notify: ${event.source}`)
+        if (!event || event.source !== 'feishu') return failResult(decision, `unsupported source for notify: ${event?.source ?? 'none'}`)
         if (!isFeishuEventData(event.data)) return failResult(decision, 'feishu event missing chat context')
-      } else if (event.source !== channel && event.source !== 'feishu') {
+      } else if (event && event.source !== channel && event.source !== 'feishu') {
         return failResult(decision, `unsupported source for notify: ${event.source}`)
       }
 
-      const chatId = typeof event.data.chatId === 'string' ? event.data.chatId : ''
-      const originalText = typeof event.data.text === 'string' ? event.data.text : ''
+      const chatId = event && typeof event.data.chatId === 'string' ? event.data.chatId : ''
+      const originalText = event && typeof event.data.text === 'string' ? event.data.text : ''
 
       // 5. 构造通知文本（第一版最小化）
-      const lines: string[] = [
-        `[Orca] ${decision.priority}`,
-        decision.reason,
-      ]
-      if (originalText) {
-        lines.push('', `源消息: ${originalText.slice(0, 200)}`)
-      }
+      const lines: string[] = [`[Orca] ${decision.priority}`, decision.reason]
+      if (originalText) lines.push('', `源消息: ${originalText.slice(0, 200)}`)
       const text = lines.join('\n')
 
       const target = plan.target ?? chatId
       if (!target) return failResult(decision, `notify target missing for ${channel}`)
+
       if (channel !== 'feishu') {
         if (ctx.dryRun) return okResult(decision, { dryRun: true, channel, target, textPreview: text.slice(0, 80) })
         try {
@@ -714,6 +706,7 @@ export function createMemoryRememberHandler(ctx: MemoryRememberContext): ActionH
   return {
     name: 'memory.remember',
     action: 'memory.remember',
+    parameters: { type: 'object', properties: { subject: { type: 'string' }, type: { type: 'string' }, value: { type: 'string' }, confidence: { type: 'number' } }, required: ['subject', 'value'], additionalProperties: false },
     async execute(decision: ActionExecution): Promise<ActionResult> {
       try {
         const parsed = tryParseRememberReason(decision.reason)
@@ -778,6 +771,7 @@ export function createMemoryForgetHandler(ctx: MemoryForgetContext): ActionHandl
   return {
     name: 'memory.forget',
     action: 'memory.forget',
+    parameters: { type: 'object', properties: { subject: { type: 'string' }, type: { type: 'string' }, subjectPrefix: { type: 'string' } }, additionalProperties: false },
     async execute(decision: ActionExecution): Promise<ActionResult> {
       try {
         const query = tryParseForgetQuery(decision.reason)

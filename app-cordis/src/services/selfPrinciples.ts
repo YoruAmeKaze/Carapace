@@ -8,6 +8,7 @@ export function createSelfPrinciplesHandler(): ActionHandler {
     name: 'orca.self_principles',
     action: 'orca.self_principles',
     llmDescription: '查看 Orca 当前身份、任务目标和行为原则。参数为 {}；仅返回当前 Runtime 已加载的自我说明。',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
     async execute(decision: ActionExecution): Promise<ActionResult> {
       const persona = personaPrompt()
       const state = readPersonaState()
@@ -39,6 +40,7 @@ export function createListActionsHandler(list: () => readonly ActionHandler[]): 
     name: 'orca.list_actions',
     action: 'orca.list_actions',
     llmDescription: '列出当前 Runtime 已提供的可用 Action、用途和参数说明。参数为 {}；需要具体能力时先调用此 Action。',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
     async execute(decision: ActionExecution): Promise<ActionResult> {
       const actions = list()
         .filter((handler) => typeof handler.llmDescription === 'string' && handler.llmDescription.trim())

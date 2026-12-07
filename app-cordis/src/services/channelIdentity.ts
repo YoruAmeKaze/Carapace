@@ -7,6 +7,8 @@ export interface ChannelIdentity {
   text: string
   receivedAt: number
   qqReplyKey?: string
+  expiresAt?: number
+  directMessage?: boolean
   attachments?: ReadonlyArray<Readonly<{ kind: string; ref: string }>>
 }
 

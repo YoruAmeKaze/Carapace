@@ -24,7 +24,7 @@ export function createSkillCatalog(handlers: readonly ActionHandler[] | (() => r
     get: (id) => list().find((entry) => entry.id === id),
     resolveAction: (action) => list().find((entry) => entry.actions.includes(action))?.id,
     validateAction: (skillId, action) => {
-      if (!action || !/^[a-z][a-z0-9_.-]{1,96}$/u.test(action)) return { ok: false, error: 'invalid action id' }
+      if (!action || !/^[A-Za-z][A-Za-z0-9_.-]{1,96}$/u.test(action)) return { ok: false, error: 'invalid action id' }
       if (!skillId) return { ok: true }
       const skill = list().find((entry) => entry.id === skillId)
       if (!skill) return { ok: false, error: `unknown runtime skill: ${skillId}` }

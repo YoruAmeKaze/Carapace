@@ -56,6 +56,7 @@ import {
 } from '../services/action.js'
 import { createCapabilityHandlers } from '../services/capability-actions.js'
 import { createListActionsHandler, createSelfPrinciplesHandler } from '../services/selfPrinciples.js'
+import { createReminderActions } from '../services/reminderActions.js'
 
 export function isQQFileDownloadAuthorized(event: { source: string; type: string; sessionId?: string; data: Record<string, unknown> } | undefined, sessionId: string | undefined, url: string): boolean {
   if (!event || event.source !== 'im.qq' || event.type !== 'im.message.received' || !sessionId || event.sessionId !== sessionId) return false
@@ -144,20 +145,24 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
   executor.registry.register(createSelfPrinciplesHandler())
   executor.registry.register(createListActionsHandler(() => executor.registry.list()))
 
-  const locationService = _config.location?.enabled
+  const locationService = _config.location
     ? createLocationService(_config.location)
     : undefined
   if (locationService) {
     ctx.provide('location', locationService)
-    executor.registry.register(createCurrentLocationHandler(locationService))
-    ctx.logger.info('[action-executor] location.current 已启用，系统授权定位；坐标仅短期保存在内存')
+    if (_config.location?.enabled) {
+      executor.registry.register(createCurrentLocationHandler(locationService))
+      ctx.logger.info('[action-executor] location.current 已启用，系统授权定位；坐标仅短期保存在内存')
+    } else {
+      ctx.logger.info('[action-executor] location.current 未启用；附近查询可使用显式坐标')
+    }
   } else {
     ctx.logger.info('[action-executor] location.current 未启用，设置 ORCA_LOCATION_ENABLED=1 并授予系统定位权限后可用')
   }
 
   ctx.provide('actionDescriptions', () => [
-    ...(locationService ? [
-      '- location.current: 获取本机当前定位，并在逆地理服务可用时返回人类可读地址，供需要当前位置的附近查询使用。仅在相关请求需要当前位置时调用；参数 JSON 为 {}。精确坐标不会返回给对话或写入日志。',
+    ...(_config.location?.enabled ? [
+      '- location.current: 获取本机当前定位，并在逆地理服务可用时返回人类可读地址、纬度和经度，供需要当前位置的附近查询使用。仅在相关请求需要当前位置时调用；参数 JSON 为 {}。',
     ] : []),
   ])
 
@@ -225,6 +230,12 @@ export function actionExecutor(ctx: Context, _config: OrcaConfig) {
     logger: ctx.logger,
   })
   for (const handler of capabilityHandlers) executor.registry.register(handler)
+  if (process.env.ORCA_REMINDERS_ENABLED !== '0' && _config.runtime?.scheduler?.enabled === true && ctx.reminderStore && !_config.dryRun) {
+    for (const handler of createReminderActions({ store: ctx.reminderStore, eventBus: ctx.eventBus, enabled: true })) executor.registry.register(handler)
+    ctx.logger.info('[action-executor] reminder.create/list/cancel 已启用，需可信 Dashboard 或 Feishu 私聊')
+  } else {
+    ctx.logger.info('[action-executor] 用户定时提醒未启用：需要 scheduler、ReminderStore 和非 dry-run')
+  }
 
   // Real act is opt-in and can only dispatch the explicitly allowlisted
   // capability handlers. No shell, eval, or dynamic plugin lookup is exposed.

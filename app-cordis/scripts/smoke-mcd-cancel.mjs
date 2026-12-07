@@ -28,7 +28,7 @@ try {
   await service.initialize()
   assert.equal(service.luckinCancellationHandler(), undefined)
   assert.equal(service.availableActions().includes('order.mcd.cancel'), false)
-  await assert.rejects(service.execute('order.mcd.cancel', {}), /未注册/)
+  await assert.rejects(service.execute('order.mcd.cancel', {}), /未知点餐 Action/)
   const handler = service.mcdCancellationHandler()
   assert.equal(handler?.requiresConfirmation, true)
   const input = { arguments: { orderId: 'ORDER123' }, decisionId: 'test' }

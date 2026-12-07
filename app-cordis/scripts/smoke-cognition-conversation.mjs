@@ -4,9 +4,9 @@ import { getInitialState } from '../dist/services/worldState.js'
 import { createTaskStateService } from '../dist/services/taskState.js'
 
 const results = []
-function check(name, condition) {
+function check(name, condition, detail = '') {
   results.push({ name, condition })
-  console.log(`${condition ? 'PASS' : 'FAIL'} ${name}`)
+  console.log(`${condition ? 'PASS' : 'FAIL'} ${name}${detail ? ` :: ${detail}` : ''}`)
 }
 
 function request(id) {
@@ -63,7 +63,15 @@ check('格式重试次数有限', malformed.calls <= 5)
   const task = tasks.create('orca-main', 'test')
   tasks.recordAction(task.taskId, 'first', {}, true)
   ctx.provide('taskState', tasks)
-  ctx.provide('llm', { chat: async () => JSON.stringify({ action: 'location.current', reason: 'continue' }) })
+  ctx.provide('actionExecutor', { registry: { list: () => [{ action: 'test.query', llmDescription: 'test', parameters: { type: 'object', properties: {}, additionalProperties: false } }] } })
+  let controlOnly = false
+  const toolsSeen = []
+  ctx.provide('llm', { chat: async (_messages, options) => {
+    toolsSeen.push(options.tools.map(tool => tool.function.name))
+    if (toolsSeen.length === 1) return { content: null, toolCalls: [{ id: 'over-budget', type: 'function', function: { name: options.tools.find(tool => tool.function.name.startsWith('orca_action_')).function.name, arguments: '{}' } }], toolCallMode: 'enabled' }
+    controlOnly = options.tools.every(tool => tool.function.name === 'orca_control_send_reply' || tool.function.name === 'orca_control_no_action')
+    return { content: null, toolCalls: [{ id: 'reply', type: 'function', function: { name: 'orca_control_send_reply', arguments: JSON.stringify({ text: '已达到本轮操作上限，暂未查询门店。', next: 'done' }) } }], toolCallMode: 'enabled' }
+  } })
   const outputs = []
   ctx.on('orca/cognition-output', output => outputs.push(output))
   const input = request('budget')
@@ -71,10 +79,41 @@ check('格式重试次数有限', malformed.calls <= 5)
   input.conversationId = 'orca-main'
   input.attentions[0].ruleId = 'internal-action-result'
   createCognitionCore(ctx).onCognitionRequest(input)
-  await new Promise(resolve => setTimeout(resolve, 40))
-  check('动作预算耗尽后阻止后续 Action', outputs[0]?.actionIntent?.action === 'silent' && outputs[0]?.actionIntent?.reason === 'task-continuation-budget-exhausted')
+  await new Promise(resolve => setTimeout(resolve, 100))
+  check('预算耗尽后不执行工具，并允许模型返回说明消息', toolsSeen.length === 2 && controlOnly && outputs[0]?.outputType === 'text/reply' && outputs[0]?.output.includes('已达到本轮操作上限'), JSON.stringify({ toolsSeen, controlOnly, output: outputs[0]?.output, outputType: outputs[0]?.outputType }))
 }
 
+{
+  const ctx = new Context()
+  ctx.logger.exporter({ colors: 0, levels: { default: 0 }, export() {} })
+  const toolsSeen = []
+  const actionNames = []
+  let call = 0
+  ctx.provide('actionExecutor', { registry: { list: () => [{ action: 'luckin.coffee.queryShopList', llmDescription: '查询附近门店', parameters: { type: 'object', properties: {}, additionalProperties: false } }] } })
+  ctx.provide('llm', { chat: async (_messages, options) => {
+    toolsSeen.push(options.tools.map(tool => tool.function.name))
+    const actionTool = options.tools.find(tool => tool.function.name.startsWith('orca_action_'))
+    if (actionTool) {
+      actionNames.push(actionTool.function.name)
+      return { content: null, toolCalls: [{ id: `luckin-${call++}`, type: 'function', function: { name: actionTool.function.name, arguments: '{}' } }], toolCallMode: 'enabled' }
+    }
+    return { content: null, toolCalls: [{ id: 'reply-loop', type: 'function', function: { name: 'orca_control_send_reply', arguments: JSON.stringify({ text: '门店查询反复返回相同结果，我先停在这里。', next: 'done' }) } }], toolCallMode: 'enabled' }
+  } })
+  const outputs = []
+  ctx.on('orca/cognition-output', output => outputs.push(output))
+  const core = createCognitionCore(ctx)
+  for (let index = 0; index < 16; index++) {
+    const input = request(`luckin-loop-${index}`)
+    input.sessionId = 'bounded-loop-test'
+    input.attentions[0].ruleId = 'internal-action-result'
+    input.attentions[0].reason = 'Action=luckin.coffee.queryShopList success=true'
+    core.onCognitionRequest(input)
+    await new Promise(resolve => setTimeout(resolve, 15))
+  }
+  const lastTools = toolsSeen.at(-1) ?? []
+  const controlOnly = lastTools.length === 2 && lastTools.every(name => name === 'orca_control_send_reply' || name === 'orca_control_no_action')
+  check('重复 Luckin Action 达到 15 轮后停止并允许模型回复', toolsSeen.length === 16 && actionNames.length === 15 && controlOnly && outputs.at(-1)?.outputType === 'text/reply' && outputs.at(-1)?.output.includes('先停在这里'), JSON.stringify({ calls: toolsSeen.length, executedDecisions: actionNames.length, lastTools, output: outputs.at(-1)?.output }))
+}
 const failed = results.filter((item) => !item.condition)
 console.log(`smoke-cognition-conversation: ${results.length - failed.length}/${results.length} PASS`)
 if (failed.length) process.exit(1)

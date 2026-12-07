@@ -19,6 +19,8 @@ import type { ActionResult } from './types/action.js'
 import type { ContextAssembler } from './types/context.js'
 import type { ShortTermMemoryService } from './types/short-term-memory.js'
 import type { CognitiveSchedulerService, CognitiveRequest } from './types/cognition.js'
+import type { IntentionStore } from './types/intention.js'
+import type { ReminderStore } from './services/reminderStore.js'
 import type { CognitionCoreService } from './services/cognition-core.js'
 import type { CognitionResult } from './types/cognition-core.js'
 import type { SkillCatalogService } from './types/skill.js'
@@ -27,7 +29,6 @@ import type { ConversationNext } from './types/conversation.js'
 import type { SendResult } from './types/conversation.js'
 import type { ConversationStore } from './types/orca-domain.js'
 import type { TaskStateService } from './services/taskState.js'
-import type { IntentionStore } from './types/intention.js'
 import type { WorkingMemoryVersions } from './services/workingMemoryVersions.js'
 
 /**
@@ -127,7 +128,7 @@ declare module '@deepseek-ai/cordis' {
     conversationStore: ConversationStore
     taskState: TaskStateService
     intentionStore?: IntentionStore
-    workingMemoryVersions?: WorkingMemoryVersions
+    reminderStore?: ReminderStore
     contextAssembler: ContextAssembler
     shortTermMemory: ShortTermMemoryService
     cognitiveScheduler: CognitiveSchedulerService

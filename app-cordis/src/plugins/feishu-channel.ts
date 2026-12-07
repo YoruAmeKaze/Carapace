@@ -14,6 +14,7 @@ export interface FeishuMessageEvent {
   text: string
   /** Internal validation result set by feishu-channel after signature verification. */
   identityVerified?: boolean
+  directMessage?: boolean
 }
 
 /** 飞书图片消息事件（image-router 订阅，D-AGENT-13 通道① + D-AGENT-15 会话绑定路由） */
@@ -190,9 +191,9 @@ export function feishuChannel(ctx: Context, config: OrcaConfig) {
         ctx.logger.info('[feishu-channel] 空文本跳过: %s', eventId)
         return sendJson(res, 200, { ok: true, skipped: 'empty-text' })
       }
-      const msg: FeishuMessageEvent = { ...base, text: text.trim(), identityVerified: signed && encrypted && sender?.sender_type === 'user' }
+      const msg: FeishuMessageEvent = { ...base, text: text.trim(), identityVerified: signed && encrypted && sender?.sender_type === 'user', directMessage: message.chat_type === 'p2p' }
       if (msg.identityVerified && sender?.sender_type === 'user' && typeof openId === 'string' && openId && typeof chatId === 'string' && chatId && typeof msg.messageId === 'string' && msg.messageId) {
-        trustChannelMessage(msg, { senderId: openId, sessionId: `feishu:${chatId}`, messageId: msg.messageId, text: msg.text, receivedAt: Date.now() })
+        trustChannelMessage(msg, { senderId: openId, sessionId: `feishu:${chatId}`, messageId: msg.messageId, text: msg.text, receivedAt: Date.now(), directMessage: msg.directMessage === true })
       }
       sendJson(res, 200, { ok: true })
       if (/^确认\s+[a-f0-9]{24}$/u.test(msg.text)) {

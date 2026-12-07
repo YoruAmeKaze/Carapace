@@ -43,7 +43,8 @@ import type { OrcaEvent } from '../types/event.js'
 import type { ScheduledRule } from '../types/scheduled-rule.js'
 import type { IntentionStore } from '../types/intention.js'
 import type { AttentionItem } from '../types/attention.js'
-
+import type { ReminderStore } from '../services/reminderStore.js'
+import type { FeishuClient } from '../services/feishu.js'
 const CONFIRMATION_TIMEOUT_MS = 5 * 60_000
 
 function processIntentions(ctx: Context, bus: EventBus): void {
@@ -91,6 +92,27 @@ function processIntentions(ctx: Context, bus: EventBus): void {
     ctx.emit('orca/attention', item)
   }
 }
+export async function deliverDueReminders(ctx: Context, bus: EventBus): Promise<void> {
+  const store = ctx.get('reminderStore') as ReminderStore | undefined
+  if (!store) return
+  const due = store.claimDue(Date.now())
+  for (const reminder of due) {
+    try {
+      if (reminder.channel === 'feishu') {
+        const feishu = ctx.get('feishu') as FeishuClient | undefined
+        if (!feishu) throw new Error('Feishu sender unavailable')
+        await feishu.sendToChat(reminder.target, `提醒：${reminder.text}`)
+        store.markDelivered(reminder.id)
+      } else {
+        if (!store.enqueueDashboardDelivery(reminder)) throw new Error('Dashboard reminder queue unavailable')
+      }
+    } catch (error) {
+      store.markFailed(reminder.id, error instanceof Error ? error.message : String(error))
+      ctx.logger.warn('[scheduled-rule-registry] reminder delivery failed id=%s', reminder.id)
+    }
+  }
+}
+
 
 /**
  * 默认 test rule（Phase 7.1B 验证用）
@@ -163,6 +185,7 @@ export function scheduledRuleRegistry(ctx: Context, _config: OrcaConfig) {
         const detail = err instanceof Error ? err.message : String(err)
         ctx.logger.warn('[scheduled-rule-registry] intention tick 异常: %s', detail)
       }
+      void deliverDueReminders(ctx, bus).catch(err => ctx.logger.warn('[scheduled-rule-registry] reminder tick failed: %s', err instanceof Error ? err.message : String(err)))
     },
   )
 

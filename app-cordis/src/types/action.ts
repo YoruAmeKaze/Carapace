@@ -27,6 +27,9 @@
  * ```
  */
 
+import type { ChannelIdentity } from '../services/channelIdentity.js'
+import type { ReminderStore } from '../services/reminderStore.js'
+
 /** Globally registered action name. */
 export type ActionName = string
 
@@ -79,7 +82,6 @@ export interface ActionHandler {
   action: ActionName
   /** Runtime-enforced approval; never inferred from model output. */
   requiresConfirmation?: boolean
-  /** Prepare a read-only preview and bind its exact execution to the approval. */
   prepareConfirmation?(input: ActionExecution, identity: Readonly<import('../services/channelIdentity.js').ChannelIdentity>): Promise<{
     summary: string
     expiresAt: number
@@ -87,6 +89,8 @@ export interface ActionHandler {
   }>
   /** 可选的模型可见说明；未声明的内部 handler 不会作为可调用能力暴露给模型。 */
   llmDescription?: string
+  /** JSON Schema used to expose this handler through native LLM tool calling. */
+  parameters?: Record<string, unknown>
   /**
    * 执行该 action。
    *
